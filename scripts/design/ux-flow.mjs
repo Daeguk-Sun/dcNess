@@ -299,6 +299,18 @@ function orderNodes(arrows) {
     .map(([id]) => id);
 }
 
+// Card/README summary: declared travel order from the first arrow's origin.
+// A gap left by an excluded step starts a new segment so no move is implied.
+function travelSegments(arrows) {
+  const segments = [];
+  for (const arrow of arrows) {
+    const current = segments.at(-1);
+    if (current && current.at(-1) === arrow.from) current.push(arrow.to);
+    else segments.push([arrow.from, arrow.to]);
+  }
+  return segments;
+}
+
 export function resolveJourneys(model, screens) {
   if (!model.contract) return [];
   const declarations = parseJourneyDeclarations(model.markdown, model.contract);
@@ -309,6 +321,7 @@ export function resolveJourneys(model, screens) {
     if (!name) throw new Error(`여정 이름 소스에 ID가 없습니다: ${declaration.id}`);
     const arrows = [];
     const skipped = [];
+    const missingScreens = new Set();
     for (const step of declaration.steps) {
       const declared = `${step.fromAlias} --> ${step.toAlias}`;
       const candidates = model.flow.edges.filter(edge =>
@@ -334,6 +347,9 @@ export function resolveJourneys(model, screens) {
         [step.toAlias, to],
       ].filter(([, screenId]) => !screenId || !screens.has(screenId));
       if (missing.length) {
+        for (const [alias] of missing) {
+          missingScreens.add(model.flow.aliasToInventoryId.get(alias) ?? alias);
+        }
         skipped.push(
           `${declared} (확정본 없는 화면: ${missing.map(([alias]) => alias).join(', ')})`,
         );
@@ -355,11 +371,13 @@ export function resolveJourneys(model, screens) {
       file,
       arrows,
       nodes: orderNodes(arrows),
+      route: travelSegments(arrows).map(segment => segment.join(' → ')).join(' · '),
       skipped,
+      missingScreens: [...missingScreens],
       wanted: arrows.length >= 2,
       reason: arrows.length >= 2
         ? `확정본 사이 전이 ${arrows.length}개`
-        : `확정본 사이 전이 ${arrows.length}개(2개 미만)${skipped.length ? ` · 건너뛴 전이 ${skipped.length}개` : ''}`,
+        : `확정본 사이 전이 ${arrows.length}개 — 보드는 2개 이상 필요${skipped.length ? ` · 건너뛴 전이 ${skipped.length}개` : ''}`,
     };
   });
 }

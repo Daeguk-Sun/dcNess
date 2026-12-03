@@ -137,7 +137,7 @@ try {
   for (const name of stale) unlinkSync(join(boardsDir, name));
   console.log(`[journey-boards] ${targets.length}개 생성`);
   for (const target of targets) {
-    console.log(`  - ${target.name}: ${target.nodes.join(' → ')} (${target.arrows.length}전이)`);
+    console.log(`  - ${target.name}: ${target.route} (${target.arrows.length}전이)`);
   }
   const omitted = journeys.filter(journey => !journey.wanted);
   if (omitted.length) {
