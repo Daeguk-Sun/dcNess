@@ -41,3 +41,4 @@ jobs:
           node "$DESIGN_SCRIPTS/build-journey-boards.mjs" --project-root . --check
           node "$DESIGN_SCRIPTS/build-screen-states.mjs" --project-root . --check
           node "$DESIGN_SCRIPTS/build-design-index.mjs" --project-root . --check
+          node "$DESIGN_SCRIPTS/build-prototype.mjs" --project-root . --check

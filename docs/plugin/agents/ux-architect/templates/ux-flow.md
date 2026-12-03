@@ -42,6 +42,10 @@ stateDiagram-v2
 
 ### <screen-id>
 
+> 확정 목업(또는 손으로 만든 프로토타입의 그림)이 있는 화면은 얇은 형식이다. `Wireframe`·`Designer Notes` 절을 지우고 그림 기준 한 줄만 남긴다. `상태`는 나타나는 조건만, `Interaction`은 동작 규칙과 AC 매핑만 쓴다.
+>
+> - 그림 기준: `docs/design-variants/screens/<screen-id>.html`
+
 #### Wireframe
 
 ```text

@@ -1,6 +1,6 @@
 ---
 name: ux
-description: 구현 없이 목업과 흐름을 먼저 탐색하는 선행 디자인 utility. UX_FLOW(신규 화면 흐름) / UX_REFINE(기존 디자인 개선) 뒤 내부 canvas-design 을 얇게 감싸 drafts 반복 → 사용자 PICK → 확정본 승격 + 보드·진입점 재생성으로 끝낸다. 사용자가 "/ux", "ux", "화면 플로우 짜줘", "디자인 시안", "와이어프레임", "ux 다듬어", "디자인 개선", "레이아웃 개선", "디자인 시스템", "디자인 토큰", "베이스라인" 등을 말할 때 사용한다. 코드 구현은 `/impl`.
+description: 구현 없이 목업과 흐름을 먼저 탐색하는 선행 디자인 utility. UX_FLOW(신규 화면 흐름) / UX_REFINE(기존 디자인 개선) 뒤 내부 canvas-design 을 얇게 감싸 drafts 반복 → 사용자 PICK → 확정본 승격 + 보드·진입점 재생성으로 끝낸다. 사용자가 "/ux", "ux", "화면 플로우 짜줘", "디자인 시안", "와이어프레임", "ux 다듬어", "디자인 개선", "레이아웃 개선", "디자인 시스템", "디자인 토큰", "베이스라인", "프로토타입 생성", "프로토타입 만들어" 등을 말할 때 사용한다. 코드 구현은 `/impl`.
 ---
 
 # UX Skill — 선행 디자인 탐색 wrapper
@@ -24,7 +24,7 @@ description: 구현 없이 목업과 흐름을 먼저 탐색하는 선행 디자
 
 `/ux` 는 git-tracked 디자인 확정본을 만드는 action loop 다. Step 0 에서 공통 [`loop-procedure`](../../docs/plugin/loop-procedure.md#worktree-분기-action-루프-한정) 의 worktree 분기를 따른다. 사용자가 명시적으로 워크트리 제외를 요청하지 않는 한 worktree 에서 진행한다.
 
-canvas-design `PASS` 뒤 clean 이면 Step 7a 가 `/ux` 산출물만 명시 pathspec 으로 stage 해서 docs-only branch + PR 을 만든다. 포함 대상은 `docs/epics/<epic>/ux-flow.md`, 변경된 `docs/design.md`, `docs/design-variants/screens/**`, `docs/design-variants/boards/**`, `docs/design-variants/README.md`, `docs/design-variants/index.html`, 새로 seed 된 `docs/design-variants/_lib/**` 이다.
+canvas-design `PASS` 뒤 clean 이면 Step 7a 가 `/ux` 산출물만 명시 pathspec 으로 stage 해서 docs-only branch + PR 을 만든다. 포함 대상은 `docs/epics/<epic>/ux-flow.md`, 변경된 `docs/design.md`, `docs/design-variants/screens/**`, `docs/design-variants/boards/**`, `docs/design-variants/README.md`, `docs/design-variants/index.html`, `docs/design-variants/prototype.html`, 새로 seed 되거나 동기화된 `docs/design-variants/_lib/**` 이다.
 
 PR merge 와 main sync 를 확인한 뒤에만 완료를 보고한다. 후속 `/impl` 은 머지된 확정본만 `기준 있음` 으로 이어받는다. PR/CI/merge 실패 시 `/impl` 기준 있음으로 안내하지 않고 중지한다. 확정본을 uncommitted 상태로 남긴 채 종료하지 않는다.
 
@@ -34,8 +34,9 @@ PR merge 와 main sync 를 확인한 뒤에만 완료를 보고한다. 후속 `/
 |---|---|---|
 | **UX_FLOW** (ux-design-stage) | 신규 화면 플로우 정의 — PRD/스토리 화면 인벤토리 기반 와이어프레임 | ux-architect:UX_FLOW |
 | **UX_REFINE** (ux-refine-stage) | 기존 디자인의 레이아웃·비주얼 개선 (이미 화면 존재) | ux-architect:UX_REFINE |
+| **프로토타입 생성** | 확정 목업은 있고 프로토타입이 없거나 이동 표시가 빠진 기존 프로젝트 | 메인이 프로토타입 생성기 실행 |
 
-사용자 발화로 판정한다. "새 화면 / 플로우 / 와이어프레임" 은 UX_FLOW, "다듬어 / 개선 / refine / 레이아웃" 은 UX_REFINE 이다. "디자인 시스템 / 디자인 토큰 / 베이스라인" 류 요청은 ad-hoc `docs/design-refs/` 문서를 만들지 않고 `/ux` 로 받아 `docs/design.md` 기준 신호로 정리한다. 모호하면 사용자에게 한 번만 물어본다.
+사용자 발화로 판정한다. "새 화면 / 플로우 / 와이어프레임" 은 UX_FLOW, "다듬어 / 개선 / refine / 레이아웃" 은 UX_REFINE, "프로토타입 생성 / 프로토타입 만들어" 는 프로토타입 생성이다. "디자인 시스템 / 디자인 토큰 / 베이스라인" 류 요청은 ad-hoc `docs/design-refs/` 문서를 만들지 않고 `/ux` 로 받아 `docs/design.md` 기준 신호로 정리한다. 모호하면 사용자에게 한 번만 물어본다.
 
 ## Inputs
 
@@ -88,10 +89,22 @@ UX_FLOW 와 동일하되:
 - **Step 2.5 — 사용자 승인** (helper 비대상, 컨벤션 `user-approval-2.5`): ux-architect `UX_REFINE_READY` 후 canvas-design 진입 전 메인이 refine 결과 prose 발췌 + 진행 여부를 확인한다. 거절 시 ux-architect 재호출 (cycle ≤ 2).
 - 이후 공통 preflight → canvas-design wrapper → 필요 시 designer → 사용자 PICK → 확정본 승격 + 보드·진입점 재생성.
 
+## 절차 — 프로토타입 생성
+
+확정 목업이 이미 있는 프로젝트에서 사람용 프로토타입을 만든다. 확정본의 생김새는 바꾸지 않으므로 ux-architect 와 사용자 PICK 이 없다. 계약 진본은 [`design-variants.md`의 프로토타입](../../docs/plugin/design-variants.md#프로토타입)이다.
+
+1. **Step 0** — `begin-run ux` (entry_point=ux). 공통 preflight 로 seed 와 `_lib/` 엔진을 보장한다(엔진이 구버전이면 화면 안 클릭 이동이 동작하지 않는다).
+2. **Step 1 — 누락 목록** — 메인이 `node "$PLUGIN_ROOT/scripts/design/build-prototype.mjs" --project-root .` 를 실행해 "이동 표시 없는 전이" 목록을 받는다. 목록이 비면 Step 4 로 간다.
+3. **Step 2 — designer 보강** — mode 없는 foreground designer 에 목록을 넘긴다. designer 는 대상 확정본을 `drafts/<screen-id>-goto.html` 로 복사해 기존 요소에 `data-goto` 만 더하고, 누를 요소를 못 찾은 전이를 사유와 함께 보고한다.
+4. **Step 3 — 기계 검사와 이동** — 메인이 후보마다 `check-goto-only.mjs <후보> <확정본>` 을 실행한다. 통과한 후보만 `screens/<screen-id>.html` 로 이동한다. 실패하면 이동하지 않고 designer 를 다시 부르거나 사용자에게 보고한다.
+5. **Step 4 — 생성** — 생성기 4종을 실행하고 `--check` 를 통과시킨다. 남은 "이동 표시 없는 전이"와 designer 가 보고한 사유를 사용자에게 보인다.
+6. **Step 종료** — `end-run` 뒤 확정본·보드·입구 페이지·프로토타입을 한 PR 로 올려 merge → main sync.
+
 ## 종료 산출
 
 - 확정 목업 경로: `docs/design-variants/screens/<screen-id>.html`
 - 보드 진입점: `docs/design-variants/README.md`
+- 사람용 프로토타입: `docs/design-variants/prototype.html`
 - 핵심 node-id 매핑: `<data-node-id> -> 구현 컴포넌트/상태`
 - 부수 화면 text wireframe: `docs/epics/<epic>/ux-flow.md`
 

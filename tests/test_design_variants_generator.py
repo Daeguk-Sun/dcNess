@@ -270,6 +270,21 @@ class DesignVariantsGeneratorTests(unittest.TestCase):
         self._run("build-journey-boards.mjs")
         self._run("build-screen-states.mjs")
         self._run("build-design-index.mjs")
+        self._run("build-prototype.mjs")
+
+    def _add_gotos(self, screen_id: str, *targets: str) -> None:
+        path = self.design / "screens" / f"{screen_id}.html"
+        buttons = "".join(
+            f'<button data-goto="{target}">{target}</button>' for target in targets
+        )
+        html = path.read_text(encoding="utf-8")
+        path.write_text(html.replace("<script", buttons + "\n  <script", 1), encoding="utf-8")
+
+    def _prototype_data(self) -> dict:
+        text = (self.design / "prototype.html").read_text(encoding="utf-8")
+        start = text.index('<script type="application/json" id="dcness-prototype-data">')
+        body = text[start:].split(">", 1)[1].split("</script>", 1)[0]
+        return json.loads(body)
 
     def test_generic_journey_contract_generates_boards_without_story_convention(self) -> None:
         self._generate_all()
@@ -841,6 +856,7 @@ class DesignVariantsGeneratorTests(unittest.TestCase):
             self.design / "boards" / "screen-states.html",
             self.design / "README.md",
             self.design / "index.html",
+            self.design / "prototype.html",
         ]
         for output in outputs:
             with self.subTest(output=output.name):
@@ -886,6 +902,206 @@ class DesignVariantsGeneratorTests(unittest.TestCase):
         self.assertNotEqual(drift.returncode, 0)
         self.assertIn("DRIFT", drift.stderr)
 
+    def test_prototype_goto_marker_moves_to_declared_screen_and_variant(self) -> None:
+        self._add_gotos("home", "review", "home#desktop-ready")
+        self._run("build-prototype.mjs")
+
+        data = self._prototype_data()
+        self.assertEqual(
+            data["targets"]["review"],
+            {"kind": "screen", "screen": "review", "variant": "default",
+             "src": "screens/review.html#only=default"},
+        )
+        self.assertEqual(
+            data["targets"]["home#desktop-ready"]["src"],
+            "screens/home.html#only=desktop-ready",
+        )
+        # 시작 화면은 첫 전이의 출발 화면, 변형은 대표 변형이다.
+        self.assertEqual(data["start"], "home")
+        self.assertEqual(data["targets"]["home"]["variant"], "mobile-ready")
+        # 이동 표시가 없는 화면도 ux-flow 전이로 다음 화면을 고를 수 있다.
+        self.assertIn(
+            {"label": "알림 선택", "target": "review"},
+            data["outgoing"]["home"],
+        )
+
+        for broken in ("nowhere", "review#missing"):
+            with self.subTest(goto=broken):
+                self._add_gotos("detail", broken)
+                result = self._run("build-prototype.mjs", check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("data-goto", result.stderr)
+                self.assertIn(broken, result.stderr)
+                (self.design / "screens" / "detail.html").write_text(
+                    _screen("detail", [("default", "state=default")]),
+                    encoding="utf-8",
+                )
+
+    def test_prototype_external_transition_becomes_trigger_and_os_screen_placeholder(
+        self,
+    ) -> None:
+        self.ux_flow.write_text(
+            _ux_flow().replace(
+                "  Settings --> Detail: 설정 완료\n",
+                "  Settings --> Detail: 설정 완료\n"
+                '  state "OS 알림 설정" as OS_settings\n'
+                "  OS_push --> Detail: 알림 탭\n"
+                "  Review --> OS_settings: 설정 화면 열기\n",
+            ),
+            encoding="utf-8",
+        )
+        self._add_gotos("review", "OS_settings", "Settings")
+        self._run("build-prototype.mjs")
+
+        data = self._prototype_data()
+        self.assertEqual(
+            data["triggers"],
+            [{"label": "알림 탭", "source": "OS_push", "target": "detail"}],
+        )
+        self.assertEqual(data["targets"]["OS_settings"]["kind"], "placeholder")
+        self.assertEqual(data["targets"]["OS_settings"]["title"], "OS 알림 설정")
+        self.assertEqual(data["targets"]["OS_settings"]["reason"], "external")
+        # 인벤토리에 있지만 확정본이 없는 화면은 외부 화면과 구분한다.
+        self.assertEqual(data["targets"]["Settings"]["kind"], "placeholder")
+        self.assertEqual(data["targets"]["Settings"]["reason"], "missing-mockup")
+        self.assertIn("알림 탭", (self.design / "prototype.html").read_text(encoding="utf-8"))
+
+    def test_prototype_start_uses_unlabeled_start_transition(self) -> None:
+        self.ux_flow.write_text(
+            _ux_flow().replace(
+                "  Home --> Review: 알림 선택\n",
+                "  [*] --> Review\n  Home --> Review: 알림 선택\n",
+            ),
+            encoding="utf-8",
+        )
+        self._run("build-prototype.mjs")
+        self.assertEqual(self._prototype_data()["start"], "review")
+
+    def test_prototype_start_keeps_declared_start_without_mockup(self) -> None:
+        self.ux_flow.write_text(
+            _ux_flow().replace(
+                "  Home --> Review: 알림 선택\n",
+                "  [*] --> Settings\n  Home --> Review: 알림 선택\n",
+            ),
+            encoding="utf-8",
+        )
+        self._run("build-prototype.mjs")
+        data = self._prototype_data()
+        self.assertEqual(data["start"], "Settings")
+        self.assertEqual(data["targets"]["Settings"]["kind"], "placeholder")
+        # 확정본 없는 앱 화면에서도 다음 화면으로 갈 수 있어야 한다.
+        self.assertEqual(
+            data["outgoing"]["Settings"],
+            [{"label": "설정 완료", "target": "detail"}],
+        )
+
+    def test_prototype_alias_with_different_targets_across_flows_fails(self) -> None:
+        other = self.project / "docs" / "epics" / "epic-other" / "ux-flow.md"
+        other.parent.mkdir(parents=True)
+        other.write_text(
+            _second_ux_flow().replace(
+                '  state "상세 (S03)" as Detail\n',
+                '  state "상세 (S03)" as Detail\n  state "상세 (S03)" as Settings\n'
+                "  Review --> Settings: 다른 epic 의 설정\n",
+            ),
+            encoding="utf-8",
+        )
+        self._add_gotos("review", "Settings")
+        result = self._run_no_flow("build-prototype.mjs", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Settings", result.stderr)
+        self.assertIn("화면 ID", result.stderr)
+
+    def test_prototype_app_screen_without_mockup_is_not_external(self) -> None:
+        self.ux_flow.write_text(
+            _ux_flow()
+            .replace(
+                "| S04 | 설정 | 사용자 설정 | `docs/design-variants/screens/settings.html` |\n",
+                "| S04 | 설정 | 사용자 설정 | `docs/design-variants/screens/settings.html` |\n"
+                "| S05 | 프로필 | 사용자 정보 | 확정본 없음 |\n",
+            )
+            .replace(
+                "  Settings --> Detail: 설정 완료\n",
+                "  Settings --> Detail: 설정 완료\n"
+                '  state "프로필 (S05)" as Profile\n'
+                "  Review --> Profile: 프로필 열기\n"
+                "  Profile --> Detail: 프로필 저장\n",
+            ),
+            encoding="utf-8",
+        )
+        self._run("build-prototype.mjs")
+
+        data = self._prototype_data()
+        self.assertEqual(data["triggers"], [])
+        self.assertEqual(data["targets"]["Profile"]["reason"], "missing-mockup")
+
+    def test_prototype_check_detects_mockup_change_until_regenerated(self) -> None:
+        self._run("build-prototype.mjs")
+        text = (self.design / "prototype.html").read_text(encoding="utf-8")
+        self.assertIn("재생성", text)
+        self.assertIn("ux-flow.md", text)
+        self.assertRegex(text, r"진본 해시: [a-f0-9]{12}")
+        self._run("build-prototype.mjs", "--check")
+
+        self._add_gotos("review", "detail")
+        drift = self._run("build-prototype.mjs", "--check", check=False)
+        self.assertNotEqual(drift.returncode, 0)
+        self.assertIn("DRIFT", drift.stderr)
+
+        self._run("build-prototype.mjs")
+        self._run("build-prototype.mjs", "--check")
+
+    def test_prototype_lists_transitions_without_goto_marker(self) -> None:
+        self._add_gotos("home", "review")
+        result = self._run("build-prototype.mjs")
+
+        data = self._prototype_data()
+        self.assertEqual(
+            data["unmarked"],
+            [
+                {"screen": "review", "label": "검토 완료", "target": "detail"},
+                {"screen": "home", "label": "설정 열기", "target": "Settings"},
+            ],
+        )
+        self.assertIn("이동 표시 없는 전이 2개", result.stdout)
+        self.assertIn("review: 검토 완료 → detail", result.stdout)
+
+    def test_goto_only_check_accepts_added_markers_and_rejects_other_changes(self) -> None:
+        screen = self.design / "screens" / "review.html"
+        original = screen.read_text(encoding="utf-8")
+        draft = self.design / "drafts" / "review-goto.html"
+        draft.write_text(
+            original.replace(
+                '<section data-variant="default"',
+                '<section data-goto="detail" data-variant="default"',
+            ),
+            encoding="utf-8",
+        )
+
+        def check() -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                ["node", str(SCRIPTS / "check-goto-only.mjs"), str(draft), str(screen)],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+
+        accepted = check()
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+
+        draft.write_text(
+            draft.read_text(encoding="utf-8").replace(">default<", ">changed<"),
+            encoding="utf-8",
+        )
+        rejected = check()
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("data-goto 외의 변경", rejected.stderr)
+
+    def test_index_links_prototype_as_human_entry(self) -> None:
+        self._generate_all()
+        self.assertIn('href="prototype.html"', (self.design / "index.html").read_text(encoding="utf-8"))
+        self.assertIn("prototype.html", (self.design / "README.md").read_text(encoding="utf-8"))
+
     def test_release_artifact_packages_plugin_owned_generators(self) -> None:
         manifest = json.loads(
             (ROOT / "scripts" / "release_artifact.json").read_text(encoding="utf-8")
@@ -899,6 +1115,7 @@ class DesignVariantsGeneratorTests(unittest.TestCase):
             "build-journey-boards.mjs",
             "build-screen-states.mjs",
             "build-design-index.mjs",
+            "build-prototype.mjs",
         ):
             self.assertIn(generator, doc_sync)
 

@@ -15,7 +15,7 @@ PRD와 현재 UI 상태를 화면 흐름, wireframe, interaction, system-level d
 
 - 필수: UX_FLOW 는 전역 최소 `docs/index.md`, `docs/prd.md`, `docs/conventions.md` 와 epic 고정 `docs/epics/<epic>/stories.md`, 대상 `docs/epics/<epic>/ux-flow.md`
 - 필수: 그 외 모드는 모드별 입력 문서
-- 상황별: `docs/design.md`, 기존 화면 코드, 메인이 전달한 참고 디자인 시스템 신호
+- 상황별: `docs/design.md`, 기존 화면 코드, 메인이 전달한 참고 디자인 시스템 신호, 확정 목업 `docs/design-variants/screens/<screen-id>.html`, 메인이 전달한 손으로 만든 프로토타입 경로(1회 입력)
 - 참고: [`templates/ux-flow.md`](templates/ux-flow.md), [`templates/refine-report.md`](templates/refine-report.md)
 
 ## 판단 축
@@ -34,7 +34,11 @@ PRD와 현재 UI 상태를 화면 흐름, wireframe, interaction, system-level d
 1. 모드를 확인하고 입력이 충분한지 본다.
 2. 화면 인벤토리와 전이 개요를 먼저 잡고, 각 화면의 `hi-fi 목업 필요` 를 `필요/불필요` 로 표시한다. `확정 목업 경로` 는 아직 canvas-design 확정본이 없으면 `확정본 없음` 으로 둔다.
 3. 프로젝트의 여정 단위·이름 소스를 선언하고 검수할 여정 후보와 경로를 제시한다. 메인이 사용자 PICK을 받아 확정한다.
-4. 화면별 wireframe, 상태, interaction을 작성한다.
+4. 화면별 정의를 작성한다. 형식은 화면의 그림 기준이 있는지로 정한다.
+   - 확정 목업이 있는 화면(또는 손으로 만든 프로토타입이 그 화면을 그린 경우)은 얇은 형식으로 쓴다. 화면 그림을 글로 반복하면 두 곳 중 한 곳만 고쳐져 어긋나기 때문이다.
+     - 남김: 화면 인벤토리 행(확정 목업 경로), 화면 전이, 상태가 나타나는 조건, 동작 규칙(입력 처리·계산·순서), AC ↔ 화면 매핑, 미결 항목, `#### 확정 목업`의 node-id 매핑
+     - 뺌: `#### Wireframe`, `#### Designer Notes`, 상태 설명 중 생김새(색·크기·간격·배치) 부분. 대신 확정 목업 경로나 프로토타입 화면 위치 한 줄을 적는다
+   - 그림 기준이 없는 화면은 wireframe, 상태, interaction 을 글로 쓴다.
 5. system-level design token이 필요하거나 참고 디자인 시스템 신호가 전달됐으면 ux-architect 권한 영역 안에서 `docs/design.md` 를 갱신한다.
 6. 변경분만 다루는 모드에서는 기존 문서 전체를 다시 쓰지 않는다.
 7. 결론 전 판단 축을 자기 점검한다.
@@ -43,6 +47,7 @@ PRD와 현재 UI 상태를 화면 흐름, wireframe, interaction, system-level d
 
 - 모든 대상 화면이 인벤토리와 흐름에 연결된다.
 - 핵심 상태와 회복 경로가 빠지지 않는다.
+- 확정 목업이 있는 화면은 얇은 형식이며 Wireframe·Designer Notes 를 다시 쓰지 않는다.
 - designer가 작업할 수 있는 화면별 지시와 우선순위가 있고, `hi-fi 목업 필요` 가 `필요` 인 화면만 시안 대상으로 분리된다.
 - 화면 인벤토리에는 화면별 `확정 목업 경로` 자리가 있고, stage 1 작성 시 확정본이 없으면 `확정본 없음` 이 명시된다.
 - 여정 절 인식 규칙과 이름 소스가 프로젝트 산출물에 선언되고, 이름을 경로 절에 중복하지 않는다.

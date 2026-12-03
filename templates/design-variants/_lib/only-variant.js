@@ -1,5 +1,6 @@
-/* dcness-design-engine: 1.1.0
+/* dcness-design-engine: 1.2.0
  * #only=<data-variant> 요청을 같은 확정본 안의 변형 하나로 좁힌다.
+ * 프로토타입 안에서 열리면 data-goto 요소 클릭을 부모 프로토타입에 알린다.
  */
 (function () {
   'use strict';
@@ -82,6 +83,15 @@
     hideOtherVariantGroups(matched[0]);
     document.documentElement.dataset.dcnessOnlyVariant = requested;
   }
+
+  // 보드 칸은 pointer-events 를 끄므로 이 알림은 프로토타입에서만 쓰인다.
+  document.addEventListener('click', event => {
+    if (window.parent === window) return;
+    const target = event.target.closest && event.target.closest('[data-goto]');
+    if (!target) return;
+    event.preventDefault();
+    window.parent.postMessage({ type: 'dcness-goto', goto: target.dataset.goto }, '*');
+  });
 
   window.addEventListener('hashchange', apply);
   if (document.readyState === 'loading') {

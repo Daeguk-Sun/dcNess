@@ -17,6 +17,7 @@
 docs/design-variants/
 ├── index.html
 ├── README.md
+├── prototype.html
 ├── boards/
 │   ├── journey-<journey-id>.html
 │   └── screen-states.html
@@ -32,6 +33,7 @@ docs/design-variants/
 | `boards/` | 저니 N개와 변형 전수 1개 | 생성기 |
 | `README.md` | cold-start agent용 전체 좌표 | 생성기 |
 | `index.html` | 사람용 두 갈래 입구 | 생성기 |
+| `prototype.html` | 사람이 눌러 보며 시나리오를 검수하는 프로토타입 | 생성기 |
 | `drafts/` | PICK 대기 후보 | designer |
 | `_lib/` | 서비스 공통 보드 엔진 | plugin 배포본 |
 
@@ -56,6 +58,55 @@ docs/design-variants/
 - 보드 칸(iframe) 안에서는 스크롤 막대를 그리지 않는다(`scrollbar-width: none`, `::-webkit-scrollbar { display: none }`). 칸은 보고한 자연 크기로 잡혀 스크롤할 내용이 없다. 스크롤 막대가 자리를 차지하는 환경(운영체제 설정 "스크롤 막대 항상 표시")에서는 크기를 맞추기 전에 생긴 세로 막대가 폭을 줄여 가로 막대를 만들고, 가로 막대가 높이를 줄여 세로 막대를 유지한다. 같은 크기는 다시 보고하지 않으므로 이 상태가 풀리지 않는다. 확정본을 iframe 밖에서 직접 열면 스크롤 막대는 그대로 보인다.
 
 designer는 PICK 설명을 HTML 밖의 보고에 둔다. 확정본 형식을 바꾸는 draft 전용 마커나 `draft N` 라벨을 HTML에 넣지 않는다. 승격은 같은 깊이의 `drafts/`에서 `screens/`로 이동하는 것으로 끝나며, 같은 화면의 탈락 후보만 제거한다.
+
+## 프로토타입
+
+화면 그림의 진본은 확정 목업 하나다. 프로토타입은 확정 목업과 ux-flow 화면 전이에서 생성하는 결과물이며 손으로 고치지 않는다. 클라이언트·사용자 피드백은 확정 목업이나 ux-flow 를 고친 뒤 다시 생성해 반영한다. 반대 방향(프로토타입을 진본으로 두고 확정 목업을 뽑는 방식)은 쓰지 않는다. 상태가 클릭과 스크립트 뒤에 숨어 모든 변형을 빠짐없이 뽑았는지 확인할 수 없기 때문이다.
+
+- 용도: 확정 목업은 agent 가 화면 ID·변형·node-id 로 찾아 쓰는 개발 기준이고, 프로토타입은 사람이 눌러 보며 시나리오를 검수하는 화면이다.
+- 위치: `docs/design-variants/prototype.html` 한 파일. 화면은 `screens/<screen-id>.html#only=<variant>` 로 불러오며 화면 사본을 갖지 않는다.
+- 시작 화면: ux-flow 의 `[*] --> <화면>` 전이(라벨 없어도 됨). 그 화면에 확정본이 없으면 자리표시로 시작한다. 시작 전이가 없으면 첫 전이의 출발 화면이다.
+
+### 이동 표시
+
+확정본 안에서 누르면 다른 화면이나 변형으로 가는 요소에 `data-goto` 를 선언한다.
+
+| 값 | 뜻 |
+|---|---|
+| `<screen-id>` | 그 화면의 대표 변형으로 이동 |
+| `<screen-id>#<variant>` | 그 화면의 지정 변형으로 이동(같은 화면 안 상태 전환 포함) |
+| `<ux-flow 별칭>` | 화면 흐름의 별칭. 확정본이 있는 화면이면 그 화면으로, 없으면 자리표시로 이동(예: `OS_exactalarm`) |
+| `back` | 직전 화면으로 돌아감 |
+
+생성기는 모든 `data-goto` 를 확인하고, 없는 화면·변형·별칭을 가리키거나 여러 ux-flow 에서 서로 다른 대상을 가리키는 별칭을 쓰면 생성을 실패시킨다. 그 경우 화면 ID 를 쓴다. 클릭은 `_lib/only-variant.js` 가 프로토타입 안에서만 부모에게 알린다. 보드 칸은 클릭을 받지 않으므로 보드 동작은 바뀌지 않는다.
+
+### 생성 범위
+
+| 포함 | 방법 |
+|---|---|
+| 표시 데이터 | 확정본에 그려진 예시 데이터를 그대로 보인다 |
+| 화면 이동 | `data-goto` 클릭, 그리고 화면 옆 "이 화면에서 가는 곳" 목록(ux-flow 전이 라벨) |
+| 외부 상황 재현 버튼 | 출발점이 인벤토리에 없는 별칭인 전이(예: `OS_notification --> C18: 알림 탭`)를 버튼으로 만들고, 누르면 도착 화면의 대표 변형으로 이동한다 |
+| OS 화면 자리표시 | 확정본이 없는 대상(외부 화면, 확정본 없는 앱 화면)은 이름과 사유를 보이는 자리표시로 보인다. 확정본 없는 앱 화면의 자리표시에도 그 화면에서 나가는 전이 목록을 보여 다음 화면으로 갈 수 있다 |
+
+| 제외 | 대신 |
+|---|---|
+| 화면 사이 데이터 반영(저장하면 목록에 새 항목이 생김) | 저장 뒤 모습을 확정본 변형으로 그리고 `data-goto` 로 연결한다 |
+| 입력 처리(시간 자동 계산 등) | ux-flow 의 동작 규칙으로 남긴다 |
+
+### 이동 표시 없는 전이
+
+생성기는 ux-flow 전이 중 출발 화면 확정본에 같은 대상을 가리키는 `data-goto` 가 없는 전이를 "이동 표시 없는 전이"로 stdout 과 `prototype.html` 데이터(`unmarked`)에 출력한다. 생성을 실패시키지 않는다. 이 전이는 화면 안에서 누를 수 없고 옆 목록으로만 이동한다. 새 확정본에서는 누락 검사로, `data-goto` 가 없는 기존 확정본에서는 보강 대상 목록으로 쓴다.
+
+보강은 생김새를 바꾸지 않는 작업이라 사용자 PICK 이 필요 없다. 대신 기계 검사로 확인한다.
+
+1. designer 가 대상 확정본을 `drafts/<screen-id>-goto.html` 로 복사하고, 목록의 전이에 해당하는 기존 요소에 `data-goto` 속성만 더한다. 누를 요소를 찾지 못한 전이는 사유와 함께 보고한다.
+2. 메인이 `node "$CLAUDE_PLUGIN_ROOT/scripts/design/check-goto-only.mjs" drafts/<screen-id>-goto.html screens/<screen-id>.html` 를 실행한다. 두 파일에서 `data-goto` 속성을 모두 지운 결과가 같아야 통과한다.
+3. 통과한 후보만 `screens/<screen-id>.html` 로 이동하고 네 생성기를 다시 실행한다.
+
+### 손으로 만든 프로토타입
+
+확정 목업보다 먼저 손으로 만든 프로토타입이 있으면 확정 목업을 만들 때의 1회 입력으로만 쓴다. designer 는 그 프로토타입을 기준 소스(`user-provided`)로 보고 확정본 후보를 만들고, 확정 뒤에는 생성된 `prototype.html` 이 그 역할을 대신한다. 손으로 만든 파일은 `prototype.html` 과 다른 이름이어야 생성기가 덮어쓰지 않는다.
 
 ## 여정 선언
 
@@ -96,9 +147,12 @@ designer는 PICK 설명을 HTML 밖의 보고에 둔다. 확정본 형식을 바
 | `scripts/design/build-journey-boards.mjs` | `boards/journey-*.html` 생성·삭제 |
 | `scripts/design/build-screen-states.mjs` | `boards/screen-states.html` |
 | `scripts/design/build-design-index.mjs` | `README.md`, `index.html`, 프로젝트 문서의 포인터 한 줄 |
-| `scripts/design/ux-flow.mjs` | 세 생성기의 공용 모델 |
+| `scripts/design/build-prototype.mjs` | `prototype.html` |
+| `scripts/design/ux-flow.mjs` | 생성기의 공용 모델 |
 
-각 생성기는 project root 아래의 모든 `docs/epics/**/ux-flow.md`를 합집합으로 읽고 `--check`에서 현재 산출물과 재생성 결과를 비교한다. `--ux-flow`는 경로 검증과 단일 flow 외부 사용을 위한 선택 인자이며, 프로젝트 안의 flow 하나를 지정해도 전역 산출물을 부분 생성하지 않는다. 여정 ID가 여러 flow에서 겹치면 epic 경로를 파일명에 붙여 충돌을 피한다. ux-flow 또는 screen 변경 경로는 세 생성과 세 검사를 함께 수행한다. doc-sync CI도 같은 검사를 실행한다.
+`scripts/design/check-goto-only.mjs` 는 생성기가 아니라 [이동 표시 보강](#이동-표시-없는-전이) 후보를 확인하는 검사다.
+
+각 생성기는 project root 아래의 모든 `docs/epics/**/ux-flow.md`를 합집합으로 읽고 `--check`에서 현재 산출물과 재생성 결과를 비교한다. `--ux-flow`는 경로 검증과 단일 flow 외부 사용을 위한 선택 인자이며, 프로젝트 안의 flow 하나를 지정해도 전역 산출물을 부분 생성하지 않는다. 여정 ID가 여러 flow에서 겹치면 epic 경로를 파일명에 붙여 충돌을 피한다. ux-flow 또는 screen 변경 경로는 네 생성과 네 검사를 함께 수행한다. doc-sync CI도 같은 검사를 실행한다.
 
 전이 개요는 `## 화면 흐름` 아래 mermaid 블록에서 읽는다. 그 제목이 없으면 `stateDiagram` 선언 줄이 있는 첫 mermaid 블록에서 읽는다. 전이 개요가 없는 ux-flow(변경분만 적은 뒤 epic 문서 등)는 건너뛰고 건너뛴 경로를 stderr 에 출력한다. 건너뛴 문서의 화면 인벤토리와 여정 선언도 읽지 않는다. 읽을 수 있는 전이 개요가 프로젝트에 하나도 없으면 생성기는 실패하지 않고 화면 상태 보드와 진입점만 만든다.
 
@@ -119,12 +173,12 @@ designer는 PICK 설명을 HTML 밖의 보고에 둔다. 확정본 형식을 바
 
 ## 엔진 배포
 
-seed는 엔진 4파일, 빈 변형 전수 보드, `.gitignore`, `drafts/.gitkeep`만 제공한다. 저니 보드와 두 진입점은 프로젝트 진본을 읽은 뒤 생성한다.
+seed는 엔진 4파일, 빈 변형 전수 보드, `.gitignore`, `drafts/.gitkeep`만 제공한다. 저니 보드, 두 진입점, 프로토타입은 프로젝트 진본을 읽은 뒤 생성한다. 엔진 `only-variant.js` 는 프로토타입 안에서 `data-goto` 클릭을 부모에게 알리는 역할도 맡으므로, 엔진을 동기화하지 않은 기존 프로젝트에서는 화면 안 클릭 이동이 동작하지 않는다(옆 목록 이동은 동작한다).
 
 프로젝트는 `_lib/`를 수정하지 않는다. 생성기는 배포본과 다른 엔진을 경고하되 자동 덮어쓰지 않는다. 갱신은 canvas-design에서 명시적으로 수행한다. canvas-design은 실행 1단계에서 배포본과 다른 엔진 파일을 배포본으로 교체한다. 플러그인 업데이트 뒤 기존 프로젝트는 `/ux` 또는 canvas-design을 한 번 거치면 확정 목업을 고치지 않고 새 엔진을 받는다. 기존 단일 `canvas.html` 프로젝트는 강제 마이그레이션하지 않으며, 새 계약으로 전환할 때만 새 구조를 생성한다.
 
 ## 진입점
 
-`README.md`는 한 파일만 읽어도 화면·변형·전이·여정·보드·미생성 사유·진본과 파생 관계·draft 의미를 알 수 있게 한다. `index.html`은 같은 모델을 사람용 여정/화면 두 갈래로 표현한다. 보드를 만들지 않은 여정은 두 진입점 모두 여정당 한 행으로 ux-flow 경로·여정 이름·사유·확정본 없는 화면 ID 를 보인다. `index.html` 은 이 표를 접기(`<details>`) 안에 둔다. 확정본 없는 화면 ID 는 그 화면에 확정 목업이 생기면 보드가 생길 수 있는 위치를 알린다.
+`README.md`는 한 파일만 읽어도 화면·변형·전이·여정·보드·미생성 사유·진본과 파생 관계·draft 의미를 알 수 있게 한다. `index.html`은 같은 모델을 사람용 여정/화면 두 갈래로 표현하고, 사람의 첫 입구로 `prototype.html` 링크를 맨 위에 둔다. 보드를 만들지 않은 여정은 두 진입점 모두 여정당 한 행으로 ux-flow 경로·여정 이름·사유·확정본 없는 화면 ID 를 보인다. `index.html` 은 이 표를 접기(`<details>`) 안에 둔다. 확정본 없는 화면 ID 는 그 화면에 확정 목업이 생기면 보드가 생길 수 있는 위치를 알린다.
 
 프로젝트 `CLAUDE.md`와 `docs/index.md`는 `docs/design-variants/README.md`를 가리키는 포인터만 둔다. 생성 진입점에 계약을 손으로 추가하지 않는다.

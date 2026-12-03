@@ -568,6 +568,62 @@ async function main() {
     assert.equal(padded.scrollbarWidth, 'none', JSON.stringify(padded));
     assert.ok(padded.reports <= 3, `frame size did not converge: ${JSON.stringify(padded)}`);
 
+    // 프로토타입: 확정본 안의 이동 표시를 누르면 선언한 화면·변형으로 넘어간다.
+    // inbox → 넓은 화면(wide) → review 로 이동해, 넓은 화면이 늘린 칸 크기가 다음 화면에 남지 않는지 본다.
+    const inboxNow = await readFile(inboxPath, 'utf8');
+    await writeFile(
+      inboxPath,
+      inboxNow.replace(
+        '<section data-variant="mobile-ready"',
+        '<section data-goto="wide" data-variant="mobile-ready"',
+      ),
+    );
+    await writeFile(
+      path.join(screens, 'wide.html'),
+      screenHtml('wide', [{ id: 'default', axes: 'state=default' }])
+        .replace('body { width: 260px;', 'body { width: 900px;')
+        .replace('<section data-variant="default"', '<section data-goto="review" data-variant="default"'),
+    );
+    requireSuccess(runGenerator(project, uxPath, 'build-prototype.mjs'), 'build-prototype');
+    const prototypePath = path.join(design, 'prototype.html');
+    const prototypeHtml = await readFile(prototypePath, 'utf8');
+    await writeFile(prototypePath, prototypeHtml.replace('</body>', `<script>
+(async function () {
+  const frame = () => document.getElementById('screen');
+  const wait = () => fetch('${PROBE_WAIT_PATH}', { cache: 'no-store' });
+  const visited = [];
+  let wideWidth = null;
+  for (let attempt = 0; attempt < 80 && !frame().getAttribute('src').includes('review.html'); attempt += 1) {
+    await wait();
+    const doc = frame().contentDocument;
+    const marker = doc?.querySelector('[data-goto]:not([hidden])');
+    const src = frame().getAttribute('src');
+    if (src.includes('wide.html') && frame().style.width !== '900px') continue;
+    if (src.includes('wide.html')) wideWidth = frame().style.width;
+    if (marker && doc.readyState === 'complete') { visited.push(src); marker.click(); }
+  }
+  for (let attempt = 0; attempt < 10; attempt += 1) await wait();
+  document.documentElement.dataset.smoke = encodeURIComponent(JSON.stringify({
+    visited,
+    wideWidth,
+    src: frame().getAttribute('src'),
+    width: frame().style.width,
+    now: document.getElementById('now').textContent,
+  }));
+})();
+</script>
+</body>`));
+    const prototype = smokeData(await dumpDom(
+      chrome,
+      profile,
+      `${base}/docs/design-variants/prototype.html`,
+    ));
+    assert.equal(prototype.visited.length, 2, JSON.stringify(prototype));
+    assert.equal(prototype.wideWidth, '900px', JSON.stringify(prototype));
+    assert.equal(prototype.src, 'screens/review.html#only=default', JSON.stringify(prototype));
+    assert.match(prototype.now, /검토/, JSON.stringify(prototype));
+    assert.notEqual(prototype.width, '900px', `stale frame size kept: ${JSON.stringify(prototype)}`);
+
     const invalid = await dumpDom(
       chrome,
       profile,

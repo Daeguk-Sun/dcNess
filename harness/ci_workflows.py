@@ -37,6 +37,7 @@ _DOC_SYNC_FILES = (
     "scripts/design/build-journey-boards.mjs",
     "scripts/design/build-screen-states.mjs",
     "scripts/design/build-design-index.mjs",
+    "scripts/design/build-prototype.mjs",
     # ux-flow.mjs 가 프로젝트 엔진 사본과 비교하려고 런타임에 읽는 원본.
     "templates/design-variants/_lib/canvas.js",
     "templates/design-variants/_lib/only-variant.js",
