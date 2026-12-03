@@ -5,7 +5,7 @@
 ## 모든 에이전트(사람 포함) 강제 절차
 
 1. 반드시 **branch → PR → merge** 로 진행한다 (main 직접 commit 금지)
-2. **commit 직전**: git pre-commit hook 자동 실행 (main-block + pytest).
+2. **commit 직전**: git pre-commit hook 자동 실행 (main-block). 전체 단위 테스트는 PR CI 가 실행한다.
 3. **PR**: `.github/PULL_REQUEST_TEMPLATE.md` 체크리스트 작성.
 
 ## 금지

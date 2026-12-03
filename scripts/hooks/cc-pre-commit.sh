@@ -4,7 +4,7 @@
 #
 # 입력: stdin JSON ({"tool_name":"Bash","tool_input":{"command":"..."}})
 # 동작:
-#   - git commit     → main 직접 commit 차단 + pytest 게이트
+#   - git commit     → main 직접 commit 차단 (전체 unit test 는 PR CI 에서만 실행)
 #   - git checkout -b / git switch -c → 브랜치명 git-spec 룰 검증
 #   - gh pr create   → PR 제목 git-spec 룰 검증
 # 종료 코드:
@@ -62,11 +62,6 @@ case "$CMD_FIRST_LINE" in
       echo "ERROR: main 직접 commit 금지. branch 만든 후 commit + PR." >&2
       echo "  git checkout -b feature/<name>" >&2
       exit 2
-    fi
-    if [ -f scripts/check_python_tests.sh ]; then
-      if ! sh scripts/check_python_tests.sh; then
-        exit 2
-      fi
     fi
     ;;
 

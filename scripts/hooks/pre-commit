@@ -6,7 +6,7 @@
 #
 # 게이트:
 #   1. main 직접 commit 차단 (모든 commit — 외부 활성 프로젝트 포함, /init-dcness 배포)
-#   2. python-tests (scripts/check_python_tests.sh 존재 시에만 — 사실상 dcness self 전용)
+#   전체 unit test 는 커밋 전에 실행하지 않는다 — dcness self 는 PR CI(python-tests.yml)가 실행.
 
 set -e
 
@@ -61,11 +61,4 @@ if [ "$current_branch" = "main" ]; then
   echo "  git checkout -b feature/<name>" >&2
   echo "  git commit ..." >&2
   exit 1
-fi
-
-if [ -f scripts/check_python_tests.sh ]; then
-  if ! sh scripts/check_python_tests.sh; then
-    record_guard_hit "python_tests" "pre-commit python test gate failed"
-    exit 1
-  fi
 fi

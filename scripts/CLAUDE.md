@@ -16,8 +16,7 @@ helper, 배포용 wrapper를 고칠 때의 컴퍼스다.
 - [check_git_naming.mjs](check_git_naming.mjs), [check_pr_body.mjs](check_pr_body.mjs),
   [check_public_surface.mjs](check_public_surface.mjs), [check_cross_refs.mjs](check_cross_refs.mjs):
   CI와 local gate의 핵심 checker.
-- [check_python_tests.sh](check_python_tests.sh), [check_static_quality.sh](check_static_quality.sh):
-  Python test/static-quality 실행 wrapper.
+- [check_static_quality.sh](check_static_quality.sh): Python static-quality 실행 wrapper.
 - [pr-create.sh](pr-create.sh), [pr-finalize.sh](pr-finalize.sh), [pr-trailer.sh](pr-trailer.sh):
   PR 생성/마감/trailer 보조 흐름.
 - [dcness-helper](dcness-helper), [dcness-context-docs](dcness-context-docs),

@@ -636,9 +636,6 @@ class SurfaceDocsSyncTests(unittest.TestCase):
         python_workflow = (
             ROOT / ".github" / "workflows" / "python-tests.yml"
         ).read_text(encoding="utf-8")
-        pre_commit_gate = (
-            ROOT / "scripts" / "check_python_tests.sh"
-        ).read_text(encoding="utf-8")
 
         for path in (
             "scripts/check_design_artifact_structure.mjs",
@@ -650,7 +647,6 @@ class SurfaceDocsSyncTests(unittest.TestCase):
                 self.assertIn(path, doc_sync_workflow)
 
         self.assertIn("scripts/dcness-story-runner", python_workflow)
-        self.assertIn("scripts/dcness-story-runner", pre_commit_gate)
 
     def test_issue_810_tech_review_skill_supports_epic_option4(self) -> None:
         """#810 AC7 — /tech-review skill must define both root and epic invocation contracts."""
