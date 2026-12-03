@@ -301,6 +301,44 @@ class StopHookContractTests(unittest.TestCase):
         self.assertEqual(handle_stop("invalid"), 0)  # type: ignore[arg-type]
         self.assertEqual(handle_stop({"stop_hook_active": True}), 0)
 
+    def test_steps_recorded_after_run_finished_do_not_block_stop(self) -> None:
+        """종료된 run 뒤에 쌓인 검증 기록이 이미 끝난 작업의 Stop 을 막지 않는다."""
+        with TemporaryDirectory() as td:
+            base = Path(td)
+            rid = "run-13490001"
+            transition(
+                self.sid,
+                "run_started",
+                run_id=rid,
+                entry_point="impl",
+                lane="lite",
+                acceptance_required=True,
+                base_dir=base,
+            )
+            transition(self.sid, "run_completed", run_id=rid, base_dir=base)
+            prose = "검증 완료\n\nPASS\n"
+            prose_path = run_dir(self.sid, rid, base_dir=base) / "impl-validator.md"
+            prose_path.write_text(prose, encoding="utf-8")
+            transition(
+                self.sid,
+                "step_completed",
+                run_id=rid,
+                agent="impl-validator",
+                mode=None,
+                enum="PROSE_LOGGED",
+                prose=prose,
+                prose_path=prose_path,
+                base_dir=base,
+            )
+            env = {"DCNESS_SESSION_ID": self.sid, "DCNESS_RUN_ID": rid}
+            output = StringIO()
+            with patch.dict(os.environ, env, clear=False), patch(
+                "harness.session_state_cli._cli_end_run", return_value=0
+            ) as end_run, redirect_stdout(output):
+                self.assertEqual(handle_stop({}, base_dir=base), 0)
+            self.assertEqual(output.getvalue(), "")
+            end_run.assert_not_called()
+
     def test_middle_step_pass_keeps_run_open_without_block(self) -> None:
         with TemporaryDirectory() as td:
             base = Path(td)
