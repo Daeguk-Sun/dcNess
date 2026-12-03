@@ -753,9 +753,11 @@ def _collect_ui_evidence(
                     "sha256": evidence_hash,
                 }
             )
+        owner = {"scenario_id": str(step["scenario_id"]).strip()} if "scenario_id" in step else {}
         collected_steps.append(
             {
                 "step_id": step["step_id"],
+                **owner,
                 "description": step["description"],
                 "target_ac": [str(item).strip() for item in step["target_ac"]],
                 "final": step["final"],
@@ -1995,18 +1997,22 @@ def _journey_runs(project_root: Path, journey_id: str) -> list[dict[str, Any]]:
     # main worktree) is a duplicate; distinct runs may share an id and second.
     seen: set[Path] = set()
     paths = [
-        path
+        (root, path)
         for root in _history_roots(project_root)
         if (root / EVIDENCE_ROOT_REL).is_dir()
         for path in sorted((root / EVIDENCE_ROOT_REL).rglob("receipt.json"))
     ]
-    for path in paths:
+    owners: dict[tuple[Path, str], dict[str, str]] = {}
+    for root, path in paths:
         if path.is_symlink() or path.resolve() in seen:
             continue
         seen.add(path.resolve())
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
-            run = _run_summary(payload, journey_id)
+            config_rel = str(payload.get("config_path") or "") if isinstance(payload, dict) else ""
+            if (root, config_rel) not in owners:
+                owners[(root, config_rel)] = _manifest_step_owners(root, config_rel)
+            run = _run_summary(payload, journey_id, owners[(root, config_rel)])
         except (
             OSError,
             ValueError,
@@ -2030,7 +2036,29 @@ def _journey_runs(project_root: Path, journey_id: str) -> list[dict[str, Any]]:
     return runs
 
 
-def _run_summary(payload: object, journey_id: str) -> Optional[dict[str, Any]]:
+def _manifest_step_owners(root: Path, config_rel: str) -> dict[str, str]:
+    """Screen step -> scenario from the tracked manifest, for receipts without owners.
+
+    Advisory: an unreadable or foreign manifest gives no owners, and a failed
+    screen without an owner then counts against every executed scenario.
+    """
+    if not config_rel:
+        return {}
+    try:
+        manifest = json.loads((root / config_rel).read_text(encoding="utf-8"))
+        steps = manifest["ui_evidence"]["steps"]
+        return {
+            str(step["step_id"]).strip(): str(step["scenario_id"]).strip()
+            for step in steps
+            if isinstance(step, dict) and step.get("scenario_id")
+        }
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def _run_summary(
+    payload: object, journey_id: str, step_owners: Optional[dict[str, str]] = None
+) -> Optional[dict[str, Any]]:
     if not isinstance(payload, dict) or payload.get("receipt_type") != RECEIPT_TYPE:
         return None
     outcome = payload.get("outcome")
@@ -2040,11 +2068,25 @@ def _run_summary(payload: object, journey_id: str) -> Optional[dict[str, Any]]:
     measured = _parse_ts(measured_at) if isinstance(measured_at, str) else None
     if measured is None:
         return None
-    executed = [item for item in _dict_items(payload.get("scenarios")) if item.get("executed")]
-    failed_scenarios = [
-        str(item.get("scenario_id")) for item in executed if item.get("exit_code") != 0
-    ]
+    declared = _dict_items(payload.get("scenarios"))
+    executed = [_norm_id(item.get("scenario_id")) for item in declared if item.get("executed")]
+    failed = {
+        _norm_id(item.get("scenario_id"))
+        for item in declared
+        if item.get("executed") and item.get("exit_code") != 0
+    }
+    owned, unowned = _screen_failure_owners(payload, step_owners or {})
+    # A screen gap of a scenario that never ran observed nothing about it.
+    failed |= owned & set(executed)
     reasons = {str(item) for item in payload.get("failure_reasons") or []}
+    if declared:
+        # Anything but scenario exits and screens the run could attribute shakes
+        # every scenario it executed: cleanup, a mock boundary, an unowned screen.
+        run_level = outcome == "FAIL" and (
+            bool(reasons - _SCENARIO_ATTRIBUTABLE_REASONS) or unowned
+        )
+    else:
+        run_level = outcome == "FAIL"
     return {
         "measured": measured,
         "measured_at": measured_at,
@@ -2055,18 +2097,68 @@ def _run_summary(payload: object, journey_id: str) -> Optional[dict[str, Any]]:
         "partial": payload.get("partial") is True,
         "duration_ms": _run_duration_ms(payload),
         "failure_signal": _failure_signal(payload) if outcome == "FAIL" else None,
-        "passed_scenarios": [
-            str(item.get("scenario_id")) for item in executed if item.get("exit_code") == 0
-        ],
-        "failed_scenarios": failed_scenarios,
-        "declared_scenarios": [
-            str(item.get("scenario_id")) for item in _dict_items(payload.get("scenarios"))
-        ],
-        # A failure that is not just "these scenarios exited non-zero" (start,
-        # health, cleanup, screen evidence, layout) is not tied to one scenario.
-        "run_level_failure": outcome == "FAIL"
-        and not (failed_scenarios and reasons <= {"journey_failed"}),
+        "passed_scenarios": [item for item in executed if item not in failed],
+        "failed_scenarios": [item for item in executed if item in failed],
+        "executed_scenarios": executed,
+        "declared_scenarios": [_norm_id(item.get("scenario_id")) for item in declared],
+        "run_level_failure": run_level,
     }
+
+
+def _norm_id(value: object) -> str:
+    return str(value).strip() if value is not None else ""
+
+
+# Reasons a scenario manifest can pin on the scenario whose exit or screen failed.
+_SCENARIO_ATTRIBUTABLE_REASONS = frozenset(
+    {
+        "journey_failed",
+        "ui_evidence_missing",
+        "ux_integrity_report_missing",
+        "ux_integrity_report_invalid",
+        "ux_integrity_occluded",
+        "ux_integrity_chrome_overlap",
+        "ux_integrity_element_missing",
+    }
+)
+
+
+def _screen_failure_owners(
+    payload: dict[str, Any], step_owners: dict[str, str]
+) -> tuple[set[str], bool]:
+    """Scenarios owning a failed screen, and whether some failed screen has no owner.
+
+    A receipt step names its scenario; a receipt written before that field
+    existed is matched through the manifest's steps. A failed layout snapshot
+    belongs to the scenario of the screen step it judges.
+    """
+    ui_evidence = payload.get("ui_evidence")
+    ux_integrity = payload.get("ux_integrity")
+    steps = _dict_items(ui_evidence.get("steps") if isinstance(ui_evidence, dict) else None)
+    # Ids are compared the way the contract check normalized them.
+    owner_of = {
+        _norm_id(step.get("step_id")): _norm_id(step.get("scenario_id"))
+        or step_owners.get(_norm_id(step.get("step_id")), "")
+        for step in steps
+    }
+    failed_steps = {
+        _norm_id(step.get("step_id"))
+        for step in steps
+        if any(item.get("present") is not True for item in _dict_items(step.get("evidence")))
+    }
+    for snapshot in _dict_items(
+        ux_integrity.get("snapshots") if isinstance(ux_integrity, dict) else None
+    ):
+        report = snapshot.get("layout_report")
+        if (isinstance(report, dict) and report.get("present") is False) or any(
+            not element.get("evaluated")
+            or element.get("within_safe_area") is not True
+            or element.get("occluded_by")
+            for element in _dict_items(snapshot.get("elements"))
+        ):
+            failed_steps.add(_norm_id(snapshot.get("step_id")))
+    owners = {owner_of.get(step) or step_owners.get(step) or "" for step in failed_steps}
+    return owners - {""}, "" in owners
 
 
 def _dict_items(value: object) -> list[dict[str, Any]]:
@@ -2241,7 +2333,9 @@ def _unresolved_failure(
     failing: dict[str, tuple[int, dict[str, Any]]] = {}
     for index, run in enumerate(later_runs):
         if run["run_level_failure"]:
-            for target in {*wanted, *run["declared_scenarios"]}:
+            # A scenario the run never reached observed nothing and keeps its result.
+            hit = run["executed_scenarios"] if run["declared_scenarios"] else wanted
+            for target in hit:
                 failing[target] = (index, run)
             continue
         if run["outcome"] == "PASS" and not run["declared_scenarios"]:
@@ -2269,10 +2363,7 @@ def _latest_results(
             latest["journey"] = {"run_id": run["run_id"], "result": run["outcome"]}
             continue
         for scenario_id in targets:
-            if run["run_level_failure"] and (
-                scenario_id in run["declared_scenarios"]
-                or scenario_id in run["passed_scenarios"]
-            ):
+            if run["run_level_failure"] and scenario_id in run["executed_scenarios"]:
                 latest[scenario_id] = {"run_id": run["run_id"], "result": "FAIL"}
             elif scenario_id in run["passed_scenarios"]:
                 latest[scenario_id] = {"run_id": run["run_id"], "result": "PASS"}

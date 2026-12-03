@@ -497,7 +497,7 @@ class SkipRecordTests(unittest.TestCase):
         self.assertIn("later-partial-fail", output)
         self.assertNotIn("nothing backs this skip", output)
 
-    def test_a_run_level_failure_after_the_basis_is_a_fact_for_every_scenario(self) -> None:
+    def test_a_run_that_never_reached_the_scenarios_is_not_a_later_failure(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             _write_config(root, _config())
@@ -513,8 +513,12 @@ class SkipRecordTests(unittest.TestCase):
                 root, "skip-one", basis_run="full-pass", scenarios=["scenario-one"]
             )
 
+        # Health failed before any scenario ran, so it observed nothing about them.
         self.assertEqual(record["basis"]["run_id"], "full-pass")
-        self.assertEqual(record["later_failure"]["run_id"], "health-fail")
+        self.assertNotIn("later_failure", record)
+        self.assertEqual(
+            record["latest_results"], {"scenario-one": {"run_id": "full-pass", "result": "PASS"}}
+        )
 
     def test_a_run_level_failure_is_not_reported_as_a_scenario_pass(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
