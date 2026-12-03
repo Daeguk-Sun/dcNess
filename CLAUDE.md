@@ -52,6 +52,8 @@
 ### 작업 모드
 
 - **메인 Claude 직접 작업** — 설계·구현·검증 sub-agent 위임 강제 **없음**.
+- **기본 구현 절차 = `kkomkkom-impl` 스킬** — 이슈·기능·버그 구현은 이 스킬 절차(실존 검증 → worktree 격리 → 테스트 선작성 → 로컬 게이트 → commit → PR → codex 독립 리뷰 최대 3회 근본원인 수정)로 진행한다. 하위 agent 에 구현을 맡길 때도 같은 절차를 지시하고, 작성자 자기 검증만으로 PR 을 마감하지 않는다. 사소한 docs-only 변경은 리뷰 생략 가능하되 생략 사유를 PR 본문에 적는다.
+  - **머지 예외**: 스킬의 "머지 전 정지"는 dcNess 자체 작업에 적용하지 않는다. codex 리뷰 PASS + CI PASS 뒤 아래 [작업 절차](#작업-절차-모든-변경-공통) 3번대로 `pr-finalize.sh` 로 즉시 머지한다.
 - **Document Sync 거버넌스만 강제** — 외부 배포 경로([추가한 기능은 반드시 배포 경로에도 포함](#추가한-기능은-반드시-배포-경로에도-포함)) 정합 검증은 필수.
 
 ### dcness 강제 원칙 (룰 추가·설계 시 가드레일)
@@ -80,7 +82,7 @@
 
 1. **수정 작업**.
 2. **commit 직전**: git pre-commit hook 자동 게이트 (main-block + pytest).
-3. **branch → PR → regular merge** (직접 `main` push 금지). CI PASS 후 메인이 즉시 머지 — *사용자 수동 승인 대기 X*.
+3. **branch → PR → regular merge** (직접 `main` push 금지). codex 독립 리뷰 PASS + CI PASS 후 메인이 즉시 머지 — *사용자 수동 승인 대기 X*.
 4. **종료 시 ExitWorktree** — squash 흡수 검사 후 자동 `keep`/`remove` ([`docs/plugin/loop-procedure.md` worktree 분기](docs/plugin/loop-procedure.md#worktree-분기-action-루프-한정)).
 
 GitHub issue 를 대상으로 하는 dcness self 구현은 진입 때 읽은 본문을 target GitHub issue AC snapshot 으로 보관하고, 항목별 구현·검증 증거를 대조한다. close 전 `[command]`/`[agent-read]` typed AC 를 모두 충족·체크한 body 가 `node scripts/check_issue_body.mjs --body-file <issue-body.md> --acceptance-only --require-complete` 의 정확한 `PASS`를 받아야 한다. AC가 없거나 검증 주체가 미기재된 body는 close 전에 현행 typed AC로 갱신하며, agent가 의미를 임의 추론해 체크하지 않는다. 미충족·미체크 상태로 clean 마감하거나 merge하지 않고, 사람 확인이 남으면 `human verification 대기`로 보고한다.
