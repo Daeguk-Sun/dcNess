@@ -83,6 +83,7 @@ class CodexValidatorWrapperTests(unittest.TestCase):
                 textwrap.dedent(
                     """\
                     #!/bin/sh
+                    [ "$1" = "begin-step" ] && exit 0
                     printf '%s\\n' "$*" > "$HELPER_ARGS"
                     while [ "$#" -gt 0 ]; do
                       case "$1" in
@@ -208,6 +209,7 @@ class CodexValidatorWrapperTests(unittest.TestCase):
                 textwrap.dedent(
                     """\
                     #!/bin/sh
+                    [ "$1" = "begin-step" ] && exit 0
                     while [ "$#" -gt 0 ]; do
                       case "$1" in
                         --prose-file)
@@ -308,6 +310,7 @@ class CodexValidatorWrapperTests(unittest.TestCase):
                 textwrap.dedent(
                     """\
                     #!/bin/sh
+                    [ "$1" = "begin-step" ] && exit 0
                     while [ "$#" -gt 0 ]; do
                       case "$1" in
                         --prose-file)
@@ -421,6 +424,7 @@ class CodexValidatorWrapperTests(unittest.TestCase):
                 textwrap.dedent(
                     """\
                     #!/bin/sh
+                    [ "$1" = "begin-step" ] && exit 0
                     while [ "$#" -gt 0 ]; do
                       case "$1" in
                         --prose-file)
@@ -519,6 +523,7 @@ class CodexValidatorWrapperTests(unittest.TestCase):
                 textwrap.dedent(
                     """\
                     #!/bin/sh
+                    [ "$1" = "begin-step" ] && exit 0
                     printf '%s\\n' "$*" > "$HELPER_ARGS"
                     while [ "$#" -gt 0 ]; do
                       case "$1" in
@@ -587,6 +592,124 @@ class CodexValidatorWrapperTests(unittest.TestCase):
             self.assertEqual(
                 residue, [], f"wrapper left temp residue after timeout: {residue}"
             )
+
+
+class CodexValidatorStepLifecycleTests(unittest.TestCase):
+    """Codex validator 경로도 Claude Agent 경로처럼 시작·완료 step 기록을 남긴다."""
+
+    FAKE_CODEX = textwrap.dedent(
+        """\
+        #!/bin/sh
+        if [ "$1" = "--help" ]; then
+          echo "Usage: codex [OPTIONS]"
+          exit 0
+        fi
+        if [ "$1" = "exec" ] && [ "${2:-}" = "--help" ]; then
+          echo "Usage: codex exec"
+          exit 0
+        fi
+        out=""
+        while [ "$#" -gt 0 ]; do
+          case "$1" in
+            --output-last-message)
+              out="$2"
+              shift 2
+              ;;
+            *)
+              shift
+              ;;
+          esac
+        done
+        cat >/dev/null
+        printf 'Codex prose\\n\\nPASS\\n' > "$out"
+        """
+    )
+
+    def _run(self, *, begin_first: bool) -> tuple[subprocess.CompletedProcess, list[dict]]:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            project = tmp / "project"
+            project.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+            state_base = project / ".claude" / "harness-state"
+            sid, rid = "sid-lifecycle", "run-1349abcd"
+            transition(
+                sid,
+                "run_started",
+                run_id=rid,
+                base_dir=state_base,
+                entry_point="impl",
+                lane="lite",
+            )
+            if begin_first:
+                transition(
+                    sid,
+                    "step_started",
+                    run_id=rid,
+                    base_dir=state_base,
+                    agent="impl-validator",
+                    mode=None,
+                )
+
+            prompt_file = tmp / "prompt.md"
+            prompt_file.write_text("Review this implementation.\n", encoding="utf-8")
+            bin_dir = tmp / "bin"
+            bin_dir.mkdir()
+            codex = bin_dir / "codex"
+            codex.write_text(self.FAKE_CODEX, encoding="utf-8")
+            codex.chmod(0o755)
+
+            env = os.environ.copy()
+            env.pop("DCNESS_SESSION_ID", None)
+            env.pop("DCNESS_RUN_ID", None)
+            env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
+            result = subprocess.run(
+                [
+                    str(WRAPPER),
+                    "impl-validator",
+                    "--prompt-file",
+                    str(prompt_file),
+                    "--project-root",
+                    str(project),
+                ],
+                capture_output=True,
+                env=env,
+                text=True,
+                cwd=project,
+            )
+            ledger_file = state_base / ".sessions" / sid / "runs" / rid / "ledger.jsonl"
+            events = []
+            if ledger_file.exists():
+                events = [
+                    json.loads(line)
+                    for line in ledger_file.read_text(encoding="utf-8").splitlines()
+                    if line.strip()
+                ]
+            return result, events
+
+    @staticmethod
+    def _validator_events(events: list[dict], kind: str) -> list[dict]:
+        return [
+            event
+            for event in events
+            if event.get("event") == kind and event.get("agent") == "impl-validator"
+        ]
+
+    def test_records_step_start_and_completion_without_drift_warning(self) -> None:
+        result, events = self._run(begin_first=False)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("DRIFT WARN", result.stderr)
+        self.assertEqual(len(self._validator_events(events, "step_started")), 1)
+        self.assertEqual(len(self._validator_events(events, "step_completed")), 1)
+
+    def test_reuses_step_already_started_by_caller(self) -> None:
+        result, events = self._run(begin_first=True)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("DRIFT WARN", result.stderr)
+        self.assertEqual(len(self._validator_events(events, "step_started")), 1)
+        self.assertEqual(len(self._validator_events(events, "step_completed")), 1)
 
 
 class CodexWorkerWrapperTests(unittest.TestCase):
@@ -1641,6 +1764,7 @@ class CodexValidatorWrapperMktempTests(unittest.TestCase):
                 textwrap.dedent(
                     """\
                     #!/bin/sh
+                    [ "$1" = "begin-step" ] && exit 0
                     while [ "$#" -gt 0 ]; do
                       case "$1" in
                         --prose-file)

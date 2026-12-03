@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run a dcNess read-only validation agent through Codex and store prose via
-# dcness-helper end-step. The current begin-step remains the caller's duty.
+# dcness-helper end-step. The wrapper records begin-step unless the caller already
+# opened the same agent/mode step.
 
 set -uo pipefail
 
@@ -36,7 +37,8 @@ If the $CODEX_HOME/skills copy is stale, the wrapper ignores it and prints a
 refresh warning. If the plugin bundle skill is unavailable, it falls back to
 $CODEX_HOME/skills.
 
-Then it stores the final prose with:
+Before Codex starts, the wrapper records begin-step <agent> [MODE] unless the
+caller already opened the same step. Then it stores the final prose with:
   dcness-helper end-step <agent> [MODE] --provider codex-headless --prose-file "$TMP_PROSE"
 
 Raw Codex session logs are preserved under the active run directory. The main
@@ -169,6 +171,54 @@ fi
 cd "$PROJECT_ROOT"
 
 dcness_resolve_headless_context "dcness-codex-validator" "$PROJECT_ROOT" "$SCRIPT_DIR"
+
+# Claude Agent 경로는 begin-step 또는 SubagentStart 훅이 step 시작을 기록한다. Codex 경로에는
+# 그 훅이 없으므로 wrapper 가 같은 시작 기록을 남긴다. 호출자가 같은 agent/mode 로 이미
+# begin-step 을 열었으면(마감 시퀀스의 candidate freeze 등) 그 step 을 그대로 쓴다.
+ensure_validator_step() {
+  local state=""
+
+  [ "${DCNESS_HEADLESS_CONTEXT_DEGRADED:-0}" = "1" ] && return 0
+  state="$(
+    PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
+      python3 - "$RESOLVED_SID" "$RESOLVED_RID" "$AGENT" "$MODE" <<'PY'
+import sys
+from harness import ledger
+
+sid, rid, agent, mode = sys.argv[1:5]
+last_started = None
+for event in ledger.read_events(sid, rid):
+    if event.get("event") == "step_started":
+        last_started = event
+    elif event.get("event") in {
+        "step_completed",
+        "step_aborted",
+        "run_blocked",
+        "run_finished",
+    }:
+        last_started = None
+if (
+    last_started is not None
+    and last_started.get("agent") == agent
+    and (last_started.get("mode") or "") == mode
+):
+    print("active")
+else:
+    print("missing")
+PY
+  )" || return $?
+  [ "$state" = "active" ] && return 0
+  if [ -n "$MODE" ]; then
+    "$HELPER" begin-step "$AGENT" "$MODE" >/dev/null
+  else
+    "$HELPER" begin-step "$AGENT" >/dev/null
+  fi
+}
+
+if ! ensure_validator_step; then
+  echo "[dcness-codex-validator] begin-step failed; Codex validation not started" >&2
+  exit 1
+fi
 
 git_status_without_harness_state() {
   git -C "$PROJECT_ROOT" status --porcelain=v1 -uall 2>/dev/null \
