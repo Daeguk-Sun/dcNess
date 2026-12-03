@@ -1555,8 +1555,9 @@ def handle_stop(
 
     Stop hook 으로 *코드 강제 승격*:
     1. stop_hook_active=true → 무한 루프 방지, skip
-    2. active_runs[rid] 슬롯 부재 → skip. finalized-only 상태는 run_finished 가
-       없으면 end-run 후보로 유지하고, run_finished 가 있으면 이미 종료로 skip
+    2. active_runs[rid] 슬롯 부재 또는 completed_at(end-run 완료) → skip. finalized-only
+       상태는 run_finished 가 없으면 end-run 후보로 유지하고, run_finished 가 있으면
+       이미 종료로 skip
     3. live.json.current_step 이 마지막 step 이후 새 begin-step 을 가리키면
        진행 중 → skip. 새 begin-step 판정은 begin 당시 step_completed 개수와
        현재 개수의 짝으로 확인한다.
@@ -1621,6 +1622,10 @@ def handle_stop(
     slot = active.get(rid) if isinstance(active, dict) else None
     if not isinstance(slot, dict):
         return 0  # begin-run 미호출 — skip
+    if slot.get("completed_at"):
+        # end-run 으로 이미 닫힌 run. 종료 뒤 같은 run 에 쌓인 추가 검증 기록은
+        # 마감 판정 대상이 아니므로 이미 끝난 작업의 Stop 을 막지 않는다.
+        return 0
     if slot.get("finalized_at"):
         # 이슈 #587 — finalize-run 됐어도 end-run(run_finished) 미호출이면 run-review 의
         # list_runs(run_finished 요구)에서 안 보인다. ledger 에 run_finished 가 이미
@@ -2035,7 +2040,7 @@ def _holds_auto_end_run(
             )
         reason = (
             "[dcness Stop hook · close validation sequence] "
-            f"{detail}. 다음: {recovery}."
+            f"{detail}. 다음: {recovery}. (판정 대상 session={sid}, run={rid})"
         )
         print(json.dumps({"decision": "block", "reason": reason}))
         return True

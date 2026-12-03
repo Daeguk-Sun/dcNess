@@ -135,6 +135,9 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
         reason = json.loads(stdout.getvalue())["reason"]
         self.assertIn("impl-validator is not terminal PASS", reason)
         self.assertIn("product-acceptance를 시작하지 말고", reason)
+        # 막힌 run 을 사용자가 바로 찾도록 판정 대상 session/run id 를 표시한다.
+        self.assertIn(SID, reason)
+        self.assertIn(RID, reason)
 
     def test_acceptance_fail_preserves_validator_for_unchanged_tree_transient(
         self,
