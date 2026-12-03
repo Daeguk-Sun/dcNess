@@ -469,6 +469,85 @@ class PrFinalizePostMergeWorktreeTests(unittest.TestCase):
             )
             self.assertTrue(feature.exists())
 
+    AUTO_MERGE_NOT_ALLOWED = (
+        "GraphQL: Auto merge is not allowed for this repository (enablePullRequestAutoMerge)"
+    )
+
+    def _set_merge_state(self, bin_dir: Path, state_line: str) -> None:
+        """`gh pr view --json mergeable,...` 가 `state_line` 을 돌려주도록 fake gh 를 바꾼다."""
+        gh = bin_dir / "gh"
+        general = "  'pr merge 123 '*) exit 0 ;;\n"
+        text = gh.read_text(encoding="utf-8")
+        gh.write_text(
+            text.replace(
+                general,
+                "  'pr view 123 --json mergeable,mergeStateStatus,reviewDecision '*)"
+                f" echo '{state_line}' ;;\n" + general,
+            ),
+            encoding="utf-8",
+        )
+
+    def _merge_calls(self, gh_log: Path) -> list[str]:
+        return [
+            c
+            for c in gh_log.read_text(encoding="utf-8").splitlines()
+            if c.startswith("pr merge 123")
+        ]
+
+    def test_auto_merge_not_allowed_merges_mergeable_pr_with_checked_head(self) -> None:
+        """auto-merge 비허용 저장소에서도 머지 가능한 PR 은 검사한 head 로 일반 머지한다 (#1347)."""
+        with tempfile.TemporaryDirectory() as td:
+            root, feature, _origin, origin_head = self._init_repo_with_remote_ahead(td)
+            bin_dir = Path(td) / "bin"
+            bin_dir.mkdir()
+            gh_log = self._write_fake_gh(bin_dir, buckets=["pass"], rollup_len=1)
+            self._reject_auto_merge(bin_dir, self.AUTO_MERGE_NOT_ALLOWED)
+            self._set_merge_state(bin_dir, "MERGEABLE CLEAN NONE")
+
+            result = self._run_finalize(feature, bin_dir)
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                self._merge_calls(gh_log),
+                [
+                    "pr merge 123 --auto --merge --match-head-commit abc123",
+                    "pr merge 123 --merge --match-head-commit abc123",
+                ],
+            )
+            self.assertEqual(
+                subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip(),
+                origin_head,
+            )
+            self.assertFalse(feature.exists(), result.stdout + result.stderr)
+
+    def test_auto_merge_not_allowed_unmergeable_pr_reports_cause_without_merge(self) -> None:
+        """auto-merge 비허용 + 머지 불가 PR 은 머지하지 않고 원인을 구분해 알린다 (#1347)."""
+        cases = (
+            ("CONFLICTING DIRTY NONE", "충돌"),
+            ("MERGEABLE BLOCKED REVIEW_REQUIRED", "리뷰"),
+            ("MERGEABLE UNSTABLE NONE", "검사"),
+            ("UNKNOWN UNKNOWN NONE", "머지 가능 상태"),
+        )
+        for state_line, cause in cases:
+            with self.subTest(state=state_line), tempfile.TemporaryDirectory() as td:
+                _root, feature, _origin, _origin_head = self._init_repo_with_remote_ahead(td)
+                bin_dir = Path(td) / "bin"
+                bin_dir.mkdir()
+                gh_log = self._write_fake_gh(bin_dir, buckets=["pass"], rollup_len=1)
+                self._reject_auto_merge(bin_dir, self.AUTO_MERGE_NOT_ALLOWED)
+                self._set_merge_state(bin_dir, state_line)
+
+                result = self._run_finalize(feature, bin_dir)
+
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(
+                    self._merge_calls(gh_log),
+                    ["pr merge 123 --auto --merge --match-head-commit abc123"],
+                )
+                self.assertIn(cause, result.stderr)
+                self.assertNotIn("auto-merge 토글 실패", result.stderr)
+                self.assertTrue(feature.exists())
+
     def _init_repo_with_remote_ahead(self, td: str) -> tuple[Path, Path, Path, str]:
         root = Path(td) / "repo"
         origin = Path(td) / "origin.git"

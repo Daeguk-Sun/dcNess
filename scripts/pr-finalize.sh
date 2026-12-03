@@ -477,15 +477,56 @@ require_default_base
 # 거부 메시지는 두 가지가 관측됐고, 둘 다 예약 없이 바로 머지할 수 있다는 뜻이다:
 #   - "Pull request is in clean status" — PR 이 이미 검사 통과 + mergeable
 #   - "Protected branch rules not configured for this branch" — base 에 보호 규칙 없음
-# 이 두 경우만 검사한 head 로 즉시 머지 fallback 한다. 그 밖의 거부는 머지하지 않는다.
+# 이 두 경우만 검사한 head 로 즉시 머지 fallback 한다.
+# 저장소 설정에서 auto-merge 가 꺼져 있으면 "Auto merge is not allowed for this repository"
+# 로 거부된다. 이때는 PR 의 현재 머지 가능 상태를 확인해, 머지 가능할 때만 즉시 머지하고
+# 충돌·리뷰 필요·검사 미통과 등은 원인을 구분해 알린 뒤 머지하지 않는다.
+# 그 밖의 거부는 머지하지 않는다.
+immediate_merge() {
+  gh pr merge "$PR" --merge --match-head-commit "$HEAD_SHA" >&2 || {
+    echo "[pr-finalize] ERROR: 즉시 머지 fallback 실패" >&2
+    exit 1
+  }
+}
+
+merge_when_auto_merge_not_allowed() {
+  local state mergeable merge_state review
+  state=$(gh pr view "$PR" --json mergeable,mergeStateStatus,reviewDecision \
+    -q '"\(.mergeable) \(.mergeStateStatus) \(.reviewDecision // "NONE")"' 2>/dev/null || true)
+  read -r mergeable merge_state review <<EOF
+$state
+EOF
+  local reason=""
+  if [ "$mergeable" = "CONFLICTING" ] || [ "$merge_state" = "DIRTY" ]; then
+    reason="base 브랜치와 충돌합니다. 충돌을 해소한 뒤 다시 실행하세요"
+  elif [ "$review" = "REVIEW_REQUIRED" ] || [ "$review" = "CHANGES_REQUESTED" ]; then
+    reason="리뷰 승인이 필요합니다 (reviewDecision=$review)"
+  elif [ "$merge_state" = "UNSTABLE" ]; then
+    reason="통과하지 않은 검사가 있습니다 (mergeStateStatus=UNSTABLE)"
+  elif [ "$merge_state" = "BEHIND" ]; then
+    reason="base 브랜치보다 뒤처져 있습니다. base 를 반영한 뒤 다시 실행하세요"
+  elif [ "$merge_state" = "BLOCKED" ]; then
+    reason="필수 리뷰·검사 등 브랜치 보호 조건을 충족하지 않았습니다 (mergeStateStatus=BLOCKED)"
+  elif [ "$merge_state" = "DRAFT" ]; then
+    reason="초안(draft) PR 입니다"
+  elif [ "$mergeable" != "MERGEABLE" ] || { [ "$merge_state" != "CLEAN" ] && [ "$merge_state" != "HAS_HOOKS" ]; }; then
+    reason="머지 가능 상태를 확인하지 못했습니다 (mergeable=${mergeable:-?} mergeStateStatus=${merge_state:-?}). 잠시 뒤 다시 실행하세요"
+  fi
+  if [ -n "$reason" ]; then
+    echo "[pr-finalize] ERROR: 저장소가 auto-merge 를 허용하지 않고, PR #$PR 은 지금 머지할 수 없습니다 — $reason. 머지하지 않았습니다" >&2
+    exit 1
+  fi
+  echo "[pr-finalize] 저장소가 auto-merge 를 허용하지 않음 — PR 이 머지 가능 상태라 즉시 머지" >&2
+  immediate_merge
+}
+
 echo "[pr-finalize] PR #$PR — 검사한 head ${HEAD_SHA} 로 머지 (auto-merge 토글 ON)" >&2
 MERGE_ERR=$(gh pr merge "$PR" --auto --merge --match-head-commit "$HEAD_SHA" 2>&1 >/dev/null) || {
   if echo "$MERGE_ERR" | grep -q -e "clean status" -e "Protected branch rules not configured"; then
     echo "[pr-finalize] auto-merge 예약 불필요 ($MERGE_ERR) — 즉시 머지 fallback" >&2
-    gh pr merge "$PR" --merge --match-head-commit "$HEAD_SHA" >&2 || {
-      echo "[pr-finalize] ERROR: 즉시 머지 fallback 실패" >&2
-      exit 1
-    }
+    immediate_merge
+  elif echo "$MERGE_ERR" | grep -q "Auto merge is not allowed"; then
+    merge_when_auto_merge_not_allowed
   else
     echo "[pr-finalize] ERROR: auto-merge 토글 실패: $MERGE_ERR" >&2
     exit 1
