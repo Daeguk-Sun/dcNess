@@ -1,5 +1,6 @@
-/* dcness-design-engine: 1.1.0
+/* dcness-design-engine: 1.2.0
  * 확정본의 자연 크기를 부모 보드에 보고한다. 선언 크기는 사용하지 않는다.
+ * 기기 모드(only-variant.js 의 device=1)에서는 남은 기기 화면 요소의 크기를 보고한다.
  */
 (function () {
   'use strict';
@@ -67,17 +68,29 @@
     }));
   }
 
+  // 기기 모드는 기기 화면 하나만 남기므로 문서 크기가 아니라 그 요소의 크기가 자연 크기다.
+  // 문서 크기는 iframe viewport 보다 작게 측정되지 않아, 작은 기기 화면이 칸을 줄이지 못한다.
+  function deviceSize() {
+    if (document.documentElement.dataset.dcnessDevice !== 'frame') return null;
+    const frame = [...document.querySelectorAll('[data-device-frame]')]
+      .find(element => element.getClientRects().length);
+    if (!frame) return null;
+    const rect = frame.getBoundingClientRect();
+    return { width: Math.ceil(rect.width), height: Math.ceil(rect.height) };
+  }
+
   function measure() {
     const root = document.documentElement;
     const body = document.body;
-    const width = Math.ceil(Math.max(
+    const device = deviceSize();
+    const width = device ? device.width : Math.ceil(Math.max(
       root.scrollWidth,
       root.offsetWidth,
       body?.scrollWidth || 0,
       body?.offsetWidth || 0,
       contentWidth(root, body),
     ));
-    const height = Math.ceil(Math.max(
+    const height = device ? device.height : Math.ceil(Math.max(
       root.scrollHeight,
       root.offsetHeight,
       body?.scrollHeight || 0,
@@ -95,8 +108,11 @@
     }, '*');
   }
 
+  // 화면 갱신(rAF)이 멈춘 iframe 도 있다(예: 렌더링이 쉬는 겹쳐 띄움 칸). 타이머로도 한 번
+  // 재서 크기 보고가 화면 갱신에만 기대지 않게 한다. 같은 크기는 다시 보고하지 않는다.
   function schedule() {
     requestAnimationFrame(() => requestAnimationFrame(measure));
+    setTimeout(measure, 50);
   }
 
   hideFrameScrollbars();

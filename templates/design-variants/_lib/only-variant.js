@@ -1,5 +1,6 @@
-/* dcness-design-engine: 1.2.0
+/* dcness-design-engine: 1.3.0
  * #only=<data-variant> 요청을 같은 확정본 안의 변형 하나로 좁힌다.
+ * #only=<변형>&device=1 이면 그 변형 안의 data-device-frame 요소(기기 화면)만 남긴다.
  * 프로토타입 안에서 열리면 data-goto 요소 클릭을 부모 프로토타입에 알린다.
  */
 (function () {
@@ -9,8 +10,15 @@
   const STYLE_ID = 'dcness-only-variant-style';
   const HIDDEN_ATTR = 'data-dcness-hidden';
 
+  const DEVICE_STYLE_ID = 'dcness-device-style';
+  let deviceResets = [];
+
+  function hashParams() {
+    return new URLSearchParams(location.hash.replace(/^#/, ''));
+  }
+
   function requestedVariant() {
-    return new URLSearchParams(location.hash.replace(/^#/, '')).get('only');
+    return hashParams().get('only');
   }
 
   function warning(message) {
@@ -57,8 +65,60 @@
     }
   }
 
+  // 기기 모드가 바꾼 요소의 원래 style 속성 전체를 되돌린다. 개별 속성(margin-top 등)을
+  // shorthand 로 덮어도 원래 값이 사라지지 않게 속성 문자열 전체를 보관한다.
+  function clearDevice() {
+    for (const [element, style] of deviceResets) {
+      if (style === null) element.removeAttribute('style');
+      else element.setAttribute('style', style);
+    }
+    deviceResets = [];
+    document.getElementById(DEVICE_STYLE_ID)?.remove();
+    delete document.documentElement.dataset.dcnessDevice;
+  }
+
+  function forceStyle(element, property, value) {
+    if (!deviceResets.some(([saved]) => saved === element)) {
+      deviceResets.push([element, element.getAttribute('style')]);
+    }
+    element.style.setProperty(property, value, 'important');
+  }
+
+  // 기기 모드: 프로토타입이 사람에게 보여 줄 기기 화면만 남긴다. 변형 설명 칩·Show IDs
+  // 토글·바깥 배경은 검수용 장치라 숨긴다. data-device-frame 이 없는 확정본은 변형을
+  // 그대로 보인다(토글과 배경만 숨김).
+  function applyDevice(kept) {
+    const style = document.createElement('style');
+    style.id = DEVICE_STYLE_ID;
+    style.textContent = '#dcness-show-ids-toggle { display: none !important; }'
+      + ' html, body { background: transparent !important; }';
+    (document.head || document.documentElement).appendChild(style);
+    const frame = kept.matches('[data-device-frame]')
+      ? kept
+      : kept.querySelector('[data-device-frame]');
+    if (!frame) return;
+    ensureHiddenStyle();
+    for (let node = frame; node && node !== document.documentElement; node = node.parentElement) {
+      const parentElement = node.parentElement;
+      if (!parentElement) break;
+      for (const sibling of parentElement.children) {
+        if (sibling === node || ['SCRIPT', 'STYLE', 'LINK'].includes(sibling.tagName)) continue;
+        sibling.setAttribute(HIDDEN_ATTR, '');
+      }
+      // 기기 화면을 감싼 요소의 여백·배경·정렬을 지워 기기 화면이 왼쪽 위에 자연 크기로 놓이게 한다.
+      for (const [property, value] of [
+        ['display', 'block'], ['margin', '0'], ['padding', '0'], ['border', '0'],
+        ['background', 'transparent'], ['box-shadow', 'none'], ['width', 'auto'],
+        ['height', 'auto'], ['min-height', '0'], ['min-width', '0'],
+      ]) forceStyle(parentElement, property, value);
+    }
+    forceStyle(frame, 'margin', '0');
+    document.documentElement.dataset.dcnessDevice = 'frame';
+  }
+
   function apply() {
     document.getElementById(WARNING_ID)?.remove();
+    clearDevice();
     const requested = requestedVariant();
     const variants = [...document.querySelectorAll('[data-variant]')];
     variants.forEach(element => { element.hidden = false; });
@@ -82,6 +142,7 @@
     });
     hideOtherVariantGroups(matched[0]);
     document.documentElement.dataset.dcnessOnlyVariant = requested;
+    if (hashParams().get('device') === '1') applyDevice(matched[0]);
   }
 
   // 보드 칸은 pointer-events 를 끄므로 이 알림은 프로토타입에서만 쓰인다.

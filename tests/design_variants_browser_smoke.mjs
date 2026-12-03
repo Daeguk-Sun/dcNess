@@ -151,6 +151,81 @@ function paddedProbeHtml() {
 `;
 }
 
+// 기기 모드: 변형 설명 칩·Show IDs·바깥 배경을 숨기고 data-device-frame 요소만 남기는 확정본.
+function deviceScreenHtml() {
+  return `<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>device</title>
+  <style>
+    body { margin: 0; padding: 40px 20px; background: rgb(228, 228, 228); display: flex;
+      flex-direction: column; align-items: center; gap: 48px; font: 16px system-ui, sans-serif; }
+    .wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .chip { padding: 4px 8px; background: #fff; }
+    .phone { width: 300px; height: 500px; background: #fff; }
+  </style>
+</head>
+<body>
+<section data-variant="main" data-variant-values="state=main">
+  <div class="wrap" style="margin-top: 20px"><div class="chip">설명 칩</div><div class="phone" data-device-frame>폰 화면</div></div>
+</section>
+<section data-variant="other" data-variant-values="state=other">
+  <div class="wrap"><div class="chip">다른 칩</div><div class="phone" data-device-frame>다른 화면</div></div>
+</section>
+<script defer src="../_lib/only-variant.js"></script>
+<script defer src="../_lib/report-size.js"></script>
+<script defer src="../_lib/show-ids.js"></script>
+</body>
+</html>
+`;
+}
+
+function deviceProbeHtml() {
+  return `<!doctype html>
+<html><body>
+<iframe id="frame" style="width: 390px; height: 844px; border: 0"
+  src="device.html#only=main&device=1"></iframe>
+<script>
+  let report = null;
+  window.addEventListener('message', event => {
+    if (event.data?.type !== 'dcness-frame-size') return;
+    report = event.data;
+    const frame = document.getElementById('frame');
+    frame.style.width = report.width + 'px';
+    frame.style.height = report.height + 'px';
+  });
+  (async function () {
+    for (let attempt = 0; attempt < 50 && !report; attempt += 1) {
+      await fetch('${PROBE_WAIT_PATH}', { cache: 'no-store' });
+    }
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      await fetch('${PROBE_WAIT_PATH}', { cache: 'no-store' });
+    }
+    const doc = document.getElementById('frame').contentDocument;
+    const visible = element => Boolean(element && element.getClientRects().length);
+    const phone = doc.querySelector('[data-variant="main"] [data-device-frame]');
+    const rect = phone.getBoundingClientRect();
+    const deviceView = {
+      report: report && { width: report.width, height: report.height },
+      chips: [...doc.querySelectorAll('.chip')].filter(visible).map(chip => chip.textContent),
+      toggle: visible(doc.getElementById('dcness-show-ids-toggle')),
+      background: getComputedStyle(doc.body).backgroundColor,
+      phone: { visible: visible(phone), left: rect.left, top: rect.top },
+    };
+    // 기기 모드를 끄면 확정본의 원래 인라인 스타일이 그대로 돌아온다.
+    document.getElementById('frame').contentWindow.location.hash = 'only=main';
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await fetch('${PROBE_WAIT_PATH}', { cache: 'no-store' });
+    }
+    deviceView.restoredStyle = doc.querySelector('[data-variant="main"] .wrap').getAttribute('style');
+    document.documentElement.dataset.smoke = encodeURIComponent(JSON.stringify(deviceView));
+  })();
+</script>
+</body></html>
+`;
+}
+
 function uxFlow() {
   return `# UX flow
 
@@ -620,9 +695,144 @@ async function main() {
     ));
     assert.equal(prototype.visited.length, 2, JSON.stringify(prototype));
     assert.equal(prototype.wideWidth, '900px', JSON.stringify(prototype));
-    assert.equal(prototype.src, 'screens/review.html#only=default', JSON.stringify(prototype));
+    assert.equal(prototype.src, 'screens/review.html#only=default&device=1', JSON.stringify(prototype));
     assert.match(prototype.now, /검토/, JSON.stringify(prototype));
     assert.notEqual(prototype.width, '900px', `stale frame size kept: ${JSON.stringify(prototype)}`);
+
+    // 기기 모드: 폰 화면 요소만 남고 설명 칩·Show IDs·바깥 배경은 보이지 않는다.
+    await writeFile(path.join(fixtures, 'device.html'), deviceScreenHtml());
+    await writeFile(path.join(fixtures, 'device-probe.html'), deviceProbeHtml());
+    const device = smokeData(await dumpDom(
+      chrome,
+      profile,
+      `${base}/docs/design-variants/fixtures/device-probe.html`,
+    ));
+    assert.deepEqual(device.chips, [], JSON.stringify(device));
+    assert.equal(device.toggle, false, JSON.stringify(device));
+    assert.equal(device.background, 'rgba(0, 0, 0, 0)', JSON.stringify(device));
+    assert.deepEqual(device.phone, { visible: true, left: 0, top: 0 }, JSON.stringify(device));
+    assert.deepEqual(device.report, { width: 300, height: 500 }, JSON.stringify(device));
+    assert.equal(device.restoredStyle, 'margin-top: 20px', JSON.stringify(device));
+
+    // 사람용 프로토타입: 전이 목록·내부 ID 가 기본 화면에 없고, 도착 화면이 둘인 요소는
+    // 선택 창으로 고르며, 선언한 "겹쳐 띄움" 상황은 지금 화면 위에 뜬다.
+    await writeFile(
+      uxPath,
+      `${uxFlow()
+        .replace(
+          '  Review --> Done: 검토 완료\n',
+          '  Review --> Done: 검토 완료\n  Inbox --> Done: 바로 완료\n'
+            + '  state "배너 (S06)" as Banner\n  Banner --> Review: 배너 열기\n  Banner --> Done: 배너 완료\n',
+        )
+        .replace(
+          '| S05 |',
+          '| S06 | 배너 | 알림 배너 | `docs/design-variants/screens/banner.html` |\n| S05 |',
+        )}
+### 프로토타입
+
+- 시작: inbox
+- 상황: 큰 알림 → done (겹쳐 띄움)
+- 상황: 알림 도착 → banner (겹쳐 띄움)
+`,
+    );
+    const inboxChoice = (await readFile(inboxPath, 'utf8'))
+      .replace('data-goto="wide" ', 'data-goto="review done" ');
+    await writeFile(inboxPath, inboxChoice);
+    await writeFile(
+      path.join(screens, 'banner.html'),
+      screenHtml('banner', [{ id: 'default', axes: 'state=default' }])
+        .replace(
+          'banner · default</section>',
+          '<div data-device-frame data-goto="review done" style="width:240px;height:60px">새 알림</div></section>',
+        ),
+    );
+    requireSuccess(runGenerator(project, uxPath, 'build-prototype.mjs'), 'build-prototype');
+    const humanHtml = await readFile(prototypePath, 'utf8');
+    await writeFile(prototypePath, humanHtml.replace('</body>', `<script>
+(async function () {
+  const wait = () => fetch('${PROBE_WAIT_PATH}', { cache: 'no-store' });
+  const frame = () => document.getElementById('screen');
+  async function until(check) {
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      try { if (check()) return true; } catch {}
+      await wait();
+    }
+    return false;
+  }
+  const out = {};
+  await until(() => frame().contentDocument.readyState === 'complete'
+    && frame().contentDocument.querySelector('[data-goto="review done"]:not([hidden])'));
+  out.text = document.body.innerText;
+  frame().contentDocument.querySelector('[data-goto="review done"]').click();
+  await until(() => document.querySelectorAll('#sheet button').length > 0);
+  out.sheet = [...document.querySelectorAll('#sheet button')].map(item => item.textContent);
+  out.sheetParts = [...document.querySelectorAll('#sheet button')]
+    .filter(item => item.querySelector('.option-name'))
+    .map(item => [item.querySelector('.option-name').textContent, item.querySelector('.option-note')?.textContent ?? '']);
+  [...document.querySelectorAll('#sheet button')].find(item => item.textContent.includes('완료')).click();
+  await until(() => frame().getAttribute('src').includes('done.html'));
+  out.afterChoice = frame().getAttribute('src');
+  const overlay = () => document.getElementById('overlay-frame');
+  const situation = name => [...document.querySelectorAll('button')]
+    .find(item => item.textContent.includes(name)).click();
+  // 큰 겹쳐 띄움 화면 뒤에 작은 알림을 띄워도 이전 크기가 남지 않아야 한다.
+  situation('큰 알림');
+  const pressed = [...document.querySelectorAll('button')].find(item => item.textContent.includes('큰 알림'));
+  pressed.focus();
+  out.pressedColors = [getComputedStyle(pressed).color, getComputedStyle(pressed).backgroundColor];
+  await until(() => overlay().contentDocument.readyState === 'complete'
+    && overlay().style.width && overlay().style.width !== '240px');
+  out.bigWidth = overlay().style.width;
+  situation('알림 도착');
+  await until(() => overlay().contentDocument.readyState === 'complete'
+    && overlay().contentDocument.querySelector('[data-goto]')
+    && overlay().style.width === '240px');
+  out.overlaySize = [overlay().style.width, overlay().style.height];
+  out.overlayShown = document.getElementById('overlay').classList.contains('show');
+  out.underSrc = frame().getAttribute('src');
+  // 겹쳐 띄운 화면의 선택 창은 그 화면의 전이 라벨을 쓴다.
+  overlay().contentDocument.querySelector('[data-goto]').click();
+  await until(() => [...document.querySelectorAll('#sheet button')].some(item => item.textContent.includes('배너')));
+  out.overlaySheet = [...document.querySelectorAll('#sheet button')].map(item => item.textContent);
+  // 뒤로는 맨 위의 선택 창부터 닫고, 겹쳐 띄운 화면은 남긴다.
+  document.getElementById('back').click();
+  out.afterBack = [
+    document.getElementById('scrim').classList.contains('show'),
+    document.getElementById('overlay').classList.contains('show'),
+  ];
+  overlay().contentDocument.querySelector('[data-goto]').click();
+  await until(() => document.getElementById('scrim').classList.contains('show'));
+  [...document.querySelectorAll('#sheet button')].find(item => item.textContent.includes('배너 열기')).click();
+  await until(() => frame().getAttribute('src').includes('review.html'));
+  out.finalSrc = frame().getAttribute('src');
+  out.overlayAfter = document.getElementById('overlay').classList.contains('show');
+  document.documentElement.dataset.smoke = encodeURIComponent(JSON.stringify(out));
+})();
+</script>
+</body>`));
+    const human = smokeData(await dumpDom(
+      chrome,
+      profile,
+      `${base}/docs/design-variants/prototype.html`,
+    ));
+    for (const hidden of ['알림 선택', '검토 완료', 'S01', 'Inbox', '외부 상황']) {
+      assert.ok(!human.text.includes(hidden), `default view shows "${hidden}": ${JSON.stringify(human)}`);
+    }
+    assert.equal(human.sheet.length >= 2, true, JSON.stringify(human));
+    assert.ok(human.sheet.some(text => text.includes('알림 선택') && text.includes('검토')), JSON.stringify(human));
+    assert.match(human.afterChoice, /^screens\/done\.html#only=default/, JSON.stringify(human));
+    assert.equal(human.overlayShown, true, JSON.stringify(human));
+    assert.deepEqual(human.afterBack, [false, true], JSON.stringify(human));
+    // 선택 창: 큰 글씨 = 도착 화면 이름, 작은 글씨 = 전이 조건.
+    assert.deepEqual(human.sheetParts, [['검토', '알림 선택'], ['완료', '바로 완료']], JSON.stringify(human));
+    // 누른(포커스된) 상황 버튼의 글자가 배경과 같은 색이 되지 않는다.
+    assert.notEqual(human.pressedColors[0], human.pressedColors[1], JSON.stringify(human));
+    assert.ok(human.bigWidth, JSON.stringify(human));
+    assert.deepEqual(human.overlaySize, ['240px', '60px'], JSON.stringify(human));
+    assert.ok(human.overlaySheet.some(text => text.includes('배너 열기') && text.includes('검토')), JSON.stringify(human));
+    assert.match(human.underSrc, /^screens\/done\.html/, JSON.stringify(human));
+    assert.match(human.finalSrc, /^screens\/review\.html/, JSON.stringify(human));
+    assert.equal(human.overlayAfter, false, JSON.stringify(human));
 
     const invalid = await dumpDom(
       chrome,
