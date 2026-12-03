@@ -35,7 +35,16 @@
 4. 한 가지 완성된 draft 를 만든다.
 5. `docs/design-variants/drafts/<screen-id>-draft<N>.html` 단독 파일로 저장하고, PICK 설명은 HTML이 아니라 보고에 둔다.
 6. 모든 변형에 `data-variant`와 필요한 `data-variant-values`를 붙이고 helper 3종을 참조한다.
-7. 사용자 PICK 이후의 `screens/<screen-id>.html` 승격과 보드·진입점 재생성은 메인이 한다.
+7. ux-flow 화면 흐름에서 이 화면이 출발점인 전이마다 누르는 요소에 `data-goto` 를 붙인다(`<screen-id>`, `<screen-id>#<variant>`, ux-flow 별칭, `back`). 프로토타입은 이 표시로 화면 사이를 이동한다. 규칙 진본은 [`design-variants.md`의 이동 표시](../../design-variants.md#이동-표시)다.
+8. 사용자 PICK 이후의 `screens/<screen-id>.html` 승격과 보드·진입점·프로토타입 재생성은 메인이 한다.
+
+### 이동 표시 보강
+
+메인이 "이동 표시 없는 전이" 목록과 함께 보강을 맡기면 새 draft 를 만들지 않는다.
+
+1. 대상 확정본을 `docs/design-variants/drafts/<screen-id>-goto.html` 로 복사한다.
+2. 목록의 전이에 해당하는 기존 요소에 `data-goto` 속성만 더한다. 요소·문구·스타일·순서·공백을 바꾸지 않는다. 메인이 `data-goto` 를 지운 결과가 원본과 같은지 기계로 검사한다.
+3. 누를 요소를 찾지 못한 전이는 고치지 않고 화면·전이·사유를 보고한다(예: 버튼이 아닌 시스템 동작, 해당 변형이 그려져 있지 않음).
 
 ## 완료 기준
 
@@ -58,7 +67,7 @@
 
 ## 결론과 보고
 
-마지막 단락에 `PASS` 또는 `ESCALATE`를 쓴다. PASS에는 HTML draft 경로, 핵심 node-id, 다음 사용자 PICK 요청이 있어야 한다.
+마지막 단락에 `PASS` 또는 `ESCALATE`를 쓴다. PASS에는 HTML draft 경로, 핵심 node-id, 다음 사용자 PICK 요청이 있어야 한다. 이동 표시 보강의 PASS에는 후보 경로와 누를 요소를 찾지 못한 전이 목록이 있어야 하며 사용자 PICK 요청은 없다.
 
 ## 템플릿과 참고 문서
 

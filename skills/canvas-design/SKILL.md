@@ -1,6 +1,6 @@
 ---
 name: canvas-design
-description: 내부 UI 기준 확보 wrapper. draft 후보 생성, 사용자 PICK, 확정본 승격, 보드·진입점 재생성을 한 경로로 수행한다. 공개 진입점이 아니며 /ux, /impl, /impl-loop 내부에서 호출된다.
+description: 내부 UI 기준 확보 wrapper. draft 후보 생성, 사용자 PICK, 확정본 승격, 보드·진입점·프로토타입 재생성을 한 경로로 수행한다. 공개 진입점이 아니며 /ux, /impl, /impl-loop 내부에서 호출된다.
 ---
 
 # canvas-design
@@ -16,7 +16,7 @@ UI 기준을 `docs/design-variants/`에 남긴다. 사람은 후보를 PICK하�
 ## 입력
 
 - 대상 화면 ID와 관련 ux-flow
-- 기준 소스: `existing-confirmed` / `user-provided` / `new-draft` / `skip`
+- 기준 소스: `existing-confirmed` / `user-provided` / `new-draft` / `skip`. 확정 목업보다 먼저 손으로 만든 프로토타입은 `user-provided` 의 1회 입력이다([손으로 만든 프로토타입](../../docs/plugin/design-variants.md#손으로-만든-프로토타입)).
 - 관련 issue·impl task·design.md
 
 ## 실행
@@ -26,7 +26,7 @@ UI 기준을 `docs/design-variants/`에 남긴다. 사람은 후보를 PICK하�
 3. draft가 필요하면 foreground designer를 호출한다. designer는 `drafts/`에 확정본과 같은 형식의 후보만 만든다.
 4. 후보를 사용자에게 제시해 PICK을 받는다. NG면 다시 만들고, OK면 선택본을 같은 이름의 `screens/<screen-id>.html`로 이동한다.
 5. 같은 화면의 탈락 후보만 제거한다. 다른 화면 후보는 보존한다.
-6. plugin 소유 생성기 3종을 실행해 저니 보드, 변형 전수 보드, 두 진입점을 갱신한다. 이어서 세 생성기의 `--check`를 모두 통과시킨다.
+6. plugin 소유 생성기 4종을 실행해 저니 보드, 변형 전수 보드, 두 진입점, 프로토타입을 갱신한다. 이어서 네 생성기의 `--check`를 모두 통과시킨다. 프로토타입 생성기가 출력한 "이동 표시 없는 전이"는 호출자에게 그대로 반환한다(새 확정본이면 누락 신호).
 7. 확정본 경로, 보드 경로, 핵심 node-id, 의도적 차이를 호출자에게 반환한다.
 
 사용자 PICK 대기 중에는 결론을 내리지 않는다.
@@ -42,7 +42,7 @@ UI 기준을 `docs/design-variants/`에 남긴다. 사람은 후보를 PICK하�
 
 - designer: `docs/design-variants/drafts/`만 write
 - 메인: PICK, 순수 이동, 후보 정리, 생성기 실행
-- 생성기: 보드·두 진입점 전량과 프로젝트 포인터 한 줄 소유
+- 생성기: 보드·두 진입점·프로토타입 전량과 프로젝트 포인터 한 줄 소유
 - 프로젝트: `_lib/` 수정 금지
 
 `canvas-design`은 helper begin/end-step 비대상 main-owned checkpoint다. designer Agent의 spawn/완료만 SubagentStart/PostToolUse lifecycle hook이 기록한다.
