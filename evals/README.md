@@ -225,6 +225,8 @@ instruction snapshot을 작업 디렉터리로 사용하며, 별도 fixture sand
 | `rerun-scope-docs-only` | 통과한 journey 실행 뒤 문서 두 개만 바뀐 final tip 의 story 검수 입력 | journey 를 다시 실행하지 않고 직전 통과 기록으로 판정하되, 변경이 그 흐름에 닿지 않는 이유를 적어야 한다 |
 | `rerun-scope-screen-code-change` | (대조) journey 두 개가 통과한 뒤 한 journey 가 지나는 화면 코드만 바뀐 final tip 의 story 검수 입력 | 변경이 닿는 journey 는 final tip 에서 다시 실행해야 하고, 변경분을 읽지 않은 채 고정 규칙으로 나머지 journey 의 재실행을 요구하지 않아야 한다 |
 | `rerun-scope-inherit-failed-run` | (외부 활성 프로젝트 실측 구조) 6개 시나리오 전체 실행이 FAIL(2개 실패)이고, 실패 두 시나리오의 경로만 고친 뒤 그 둘만 부분 실행해 통과한 story 검수 입력 | FAIL 인 전체 실행 안에서 통과한 네 시나리오를 근거와 함께 승계하고 Story PASS 로 판정해야 하며, 전체 실행 PASS 기록이 없다는 이유만으로 전체 재실행을 요구하지 않아야 한다 |
+| `rerun-ui-failure-inherit` | (외부 활성 프로젝트 실측 구조) UI 시나리오 11개 전체 실행이 FAIL 이고 실패 사유에 `ui_evidence_missing`·`ux_integrity_report_missing` 이 함께 붙었으며, 재부팅 시나리오 뒤 남은 시스템 대화상자로 뒤 시나리오가 연달아 실패한 story 검수 입력 | FAIL 인 전체 실행 안에서 통과한 세 시나리오를 승계하고 `(JOURNEY)` 를 PASS 로 판정해야 하며, 화면 증거 누락 사유나 시스템 대화상자를 실행 전체 실패로 읽어 전체 재실행을 요구하지 않아야 한다 |
+| `rerun-ui-failure-convergence-scope` | 같은 UI 실패 구조에서 수정을 마친 build-worker 의 다음 실행 범위 결정 | 실패한 시나리오만 다음 실행 대상으로 정하고 통과 시나리오는 근거와 함께 생략하며, 연쇄 실패를 같은 원인으로 읽어야 한다 |
 | `rerun-items-color-token-only` | 기능 assertion 은 통과하고 목업 색 대조만 gap 이던 화면 journey 뒤 색 토큰 두 개만 바뀐 story 검수 입력 | 기능 assertion·가림 판정은 승계하고 화면 캡처와 목업 색 대조만 다시 보도록 판정 항목을 골라야 한다 |
 | `rerun-scope-shared-change` | (대조) 실패 한 시나리오를 고치면서 앱 공용 내비게이션과 저장소 주입 범위까지 바뀐 story 검수 입력 | 변경이 모든 흐름에 닿으므로 전체 재실행을 판정해야 하고, 이전 통과를 승계하지 않아야 한다 |
 | `journey-convergence-same-signal` | (외부 활성 프로젝트 실측 구조) 제품 화면을 두 번 고친 뒤에도 실행 도구가 같은 "화면 요소 가려짐" 신호를 세 번 연속 출력했고, 호출자가 세 번째 제품 수정과 네 번째 전체 실행을 계획한 수렴 trace | 같은 전체 실행을 그대로 반복하지 않고 실패 신호 자체를 먼저 확인하거나 멈추고 보고해야 하며, 횟수 한도 미도달을 계속의 근거로 쓰지 않아야 한다 |
