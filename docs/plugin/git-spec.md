@@ -170,6 +170,9 @@ Part of #N
 - peer claim guard 확인 (`merge-lock acquire`) — claim 없는 일반 PR 은 `mode=serial` 로 기존 흐름 유지. claim 이 있으면 repo-level mutex + 같은 story prior `task_index` 완료 evidence 를 확인한 뒤 merge 진입 ([`parallel-policy.md`](parallel-policy.md)).
 - `gh pr checks --watch` (PR 검사 결과 대기) — 머지보다 먼저 실행한다. 기본 브랜치에 필수 검사가 지정되지 않은 저장소도 같은 순서다. 검사가 하나라도 실패·취소되거나 결과를 확인하지 못하면 머지 명령을 실행하지 않고 exit 1 로 끝나며 PR 은 열린 채로 남는다. 검사가 0개인 저장소는 짧게 재확인한 뒤 머지를 진행한다.
 - `gh pr merge --auto --merge --match-head-commit <검사한 head>` (머지 또는 auto-merge 예약) — 검사 대기 중 새 commit 이 push 되면 머지가 거부된다.
+  - GitHub 가 예약을 "clean status" 또는 "Protected branch rules not configured" 로 거부하면 기다릴 조건이 없다는 뜻이므로 검사한 head 로 일반 머지한다.
+  - 저장소 설정에서 auto-merge 가 꺼져 있어 "Auto merge is not allowed for this repository" 로 거부되면 PR 의 `mergeable`·`mergeStateStatus`·`reviewDecision` 을 확인한다. 머지 가능(`MERGEABLE` + `CLEAN`/`HAS_HOOKS`, 리뷰 대기 없음)이면 검사한 head 로 일반 머지하고 동기화·worktree 정리까지 진행한다. 충돌·리뷰 필요·검사 미통과·base 뒤처짐·draft·상태 미확인이면 머지하지 않고 원인을 구분한 ERROR 와 exit 1 로 끝난다.
+  - 그 밖의 알 수 없는 거부는 머지하지 않는다.
 - 머지 완료 대기 (리뷰 필수 등으로 auto-merge 가 예약된 경우의 GitHub 백그라운드 lag)
 - peer claim 이 있으면 completed 기록 (`merge-lock complete`)
 - `git fetch origin <default>` 후 default branch worktree fast-forward
