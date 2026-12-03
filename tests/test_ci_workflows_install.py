@@ -264,7 +264,12 @@ class InstallTests(unittest.TestCase):
                 design / "screens" / f"{screen_id}.html",
                 _screen(screen_id, [("default", "state=default")]),
             )
-        generators = ("build-journey-boards.mjs", "build-screen-states.mjs", "build-design-index.mjs")
+        generators = (
+            "build-journey-boards.mjs",
+            "build-screen-states.mjs",
+            "build-design-index.mjs",
+            "build-prototype.mjs",
+        )
         for name in generators:
             # 사용자가 로컬에서 plugin 원본으로 파생 보드를 만든 상태.
             subprocess.run(

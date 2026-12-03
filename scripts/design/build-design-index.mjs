@@ -107,6 +107,7 @@ function renderReadme({ models, screens, journeys, transitionCount, command, sou
 - 화면 ${screens.size}개 · 변형 ${totalVariants}개 · 확정본 사이 전이 ${transitionCount}개
 - 여정 선언 ${journeys.length}개 · 보드 생성 ${built.length}개 · 미생성 ${omitted.length}개
 - 변형 전수 보드: [screen-states.html](boards/screen-states.html)
+- 프로토타입(사람이 눌러 보며 시나리오를 검수하는 화면, 확정 목업에서 생성): [prototype.html](prototype.html)
 
 ## 여정 보드 — 화면 사이
 
@@ -211,6 +212,7 @@ ${cards}${omittedList}  </section>`
   <header>
     <h1>${escapeHtml(project)} · 디자인 산출물</h1>
     <p>화면 ${screens.size} · 변형 ${totalVariants} · 전이 ${transitionCount} · 여정 보드 ${built.length}</p>
+    <p><a class="card" href="prototype.html"><span>시나리오 검수</span><strong>프로토타입 열기</strong><small>화면을 눌러 실제 이동 순서대로 확인합니다</small></a></p>
   </header>
   ${journeySection}
   <section>
