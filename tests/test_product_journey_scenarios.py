@@ -12,6 +12,7 @@ from harness.product_journey import (
     JourneyConfigError,
     main,
     read_receipts,
+    record_skip,
     run_from_config,
 )
 
@@ -553,6 +554,186 @@ class UiScenarioTests(unittest.TestCase):
                 root = Path(directory)
                 with self.assertRaisesRegex(JourneyConfigError, pattern):
                     run_from_config(root, config_path=_write_config(root, config))
+
+
+class UiFailureAttributionTests(unittest.TestCase):
+    """A UI scenario failure belongs to the scenario that owns the failing screen.
+
+    A failed UI scenario also leaves no screenshot or layout report, so its run
+    reports `ui_evidence_missing` next to `journey_failed`. That gap is the
+    failed scenario's own, and the scenarios that passed in the same run stay
+    a valid basis for the next re-run.
+    """
+
+    SPECS = [
+        ("flow-a", ["AC-1"], [("a-screen", "AC-1", True)]),
+        ("flow-b", ["AC-2"], [("b-screen", "AC-2", True)]),
+        ("flow-c", ["AC-3"], [("c-screen", "AC-3", True)]),
+    ]
+
+    def _config(self, *, broken: str | None = None, no_capture: str | None = None) -> dict[str, object]:
+        specs = []
+        for scenario_id, ac, steps in self.SPECS:
+            if scenario_id == no_capture:
+                steps = [(step_id, step_ac, False) for step_id, step_ac, _ in steps]
+            specs.append((scenario_id, ac, steps))
+        config = _ui_config(specs, ["AC-1", "AC-2", "AC-3"])
+        if broken is not None:
+            scenarios = config["scenarios"]
+            assert isinstance(scenarios, list)
+            for index, scenario in enumerate(scenarios):
+                if scenario["scenario_id"] == broken:
+                    # A failed scenario exits non-zero before it writes any screen.
+                    scenarios[index] = _scenario(broken, scenario["target_ac"], exit_code=1)
+        return config
+
+    def _run(self, root: Path, config: dict[str, object], run_id: str, minute: int) -> dict[str, object]:
+        result = run_from_config(
+            root,
+            config_path=_write_config(root, config),
+            run_id=run_id,
+            measured_at=f"2026-12-01T19:{minute:02d}:00Z",
+        )
+        return _receipt(result)
+
+    def _skip(self, root: Path, run_id: str, basis: str, scenarios: list[str]) -> dict[str, object]:
+        path = record_skip(
+            root,
+            config_path=root / CONFIG_PATH,
+            reason="변경이 이 흐름에 닿지 않는다",
+            scenarios=scenarios,
+            run_id=run_id,
+            basis_run=basis,
+        )
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_missing_screens_of_the_failed_scenario_leave_the_passed_ones_a_basis(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            receipt = self._run(root, self._config(broken="flow-b"), "full-fail", 3)
+            record = self._skip(root, "skip-passed", "full-fail", ["flow-a", "flow-c"])
+            failed = self._skip(root, "skip-failed", "full-fail", ["flow-b"])
+
+        self.assertIn("ui_evidence_missing", receipt["failure_reasons"])
+        self.assertIn("ux_integrity_report_missing", receipt["failure_reasons"])
+        self.assertEqual(
+            record["latest_results"],
+            {
+                "flow-a": {"run_id": "full-fail", "result": "PASS"},
+                "flow-c": {"run_id": "full-fail", "result": "PASS"},
+            },
+        )
+        self.assertNotIn("later_failure", record)
+        self.assertIs(record["basis"]["run_level_failure"], False)
+        self.assertEqual(
+            failed["latest_results"], {"flow-b": {"run_id": "full-fail", "result": "FAIL"}}
+        )
+
+    def test_a_passed_scenario_missing_its_own_screen_fails_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._run(root, self._config(), "full-pass", 1)
+            self._run(root, self._config(no_capture="flow-a"), "no-screen", 2)
+            record = self._skip(root, "skip-all", "full-pass", ["flow-a", "flow-b", "flow-c"])
+
+        self.assertEqual(
+            record["latest_results"],
+            {
+                "flow-a": {"run_id": "no-screen", "result": "FAIL"},
+                "flow-b": {"run_id": "no-screen", "result": "PASS"},
+                "flow-c": {"run_id": "no-screen", "result": "PASS"},
+            },
+        )
+        self.assertEqual(record["later_failure"]["run_id"], "no-screen")
+
+    def test_padded_screen_ids_are_attributed_like_the_contract_check(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self._config(no_capture="flow-a")
+            # The contract check strips these ids, so padded owners and snapshot steps are valid input.
+            for step in config["ui_evidence"]["steps"]:  # type: ignore[index]
+                step["scenario_id"] = f" {step['scenario_id']} "
+            for snapshot in config["ux_integrity"]["snapshots"]:  # type: ignore[index]
+                snapshot["step_id"] = f" {snapshot['step_id']} "
+            self._run(root, config, "padded", 1)
+            record = self._skip(root, "skip-a", "padded", ["flow-a", "flow-b"])
+
+        self.assertEqual(
+            record["latest_results"],
+            {
+                "flow-a": {"run_id": "padded", "result": "FAIL"},
+                "flow-b": {"run_id": "padded", "result": "PASS"},
+            },
+        )
+
+    def test_a_run_that_never_reached_any_scenario_keeps_earlier_results(self) -> None:
+        for phase in ("start", "health"):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                self._run(root, self._config(), "full-pass", 1)
+                broken = self._config()
+                commands = broken["commands"]
+                assert isinstance(commands, dict)
+                commands[phase] = (
+                    {**_command("raise SystemExit(7)"), "mode": "command"}
+                    if phase == "start"
+                    else _command("raise SystemExit(7)")
+                )
+                receipt = self._run(root, broken, "not-reached", 2)
+                _write_config(root, self._config())
+                record = self._skip(root, "skip-all", "full-pass", ["flow-a", "flow-b"])
+
+                self.assertEqual(receipt["outcome"], "FAIL")
+                self.assertEqual(
+                    record["latest_results"],
+                    {
+                        "flow-a": {"run_id": "full-pass", "result": "PASS"},
+                        "flow-b": {"run_id": "full-pass", "result": "PASS"},
+                    },
+                )
+                self.assertNotIn("later_failure", record)
+
+    def test_cleanup_failure_fails_every_scenario_the_run_executed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            broken = self._config()
+            commands = broken["commands"]
+            assert isinstance(commands, dict)
+            commands["cleanup"] = _command("raise SystemExit(5)")
+            self._run(root, broken, "cleanup-fail", 1)
+            _write_config(root, self._config())
+            record = self._skip(root, "skip-a", "cleanup-fail", ["flow-a"])
+
+        self.assertEqual(
+            record["latest_results"], {"flow-a": {"run_id": "cleanup-fail", "result": "FAIL"}}
+        )
+        self.assertIs(record["basis"]["run_level_failure"], True)
+
+    def test_receipts_without_step_owners_are_attributed_through_the_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            receipt = self._run(root, self._config(broken="flow-b"), "old-receipt", 3)
+            # Receipts written before steps carried their scenario have no owner field.
+            for step in receipt["ui_evidence"]["steps"]:  # type: ignore[index]
+                step.pop("scenario_id", None)
+            path = root / ".dcness-work/product-journey/old-receipt/receipt.json"
+            path.write_text(json.dumps(receipt), encoding="utf-8")
+            attributed = self._skip(root, "skip-a", "old-receipt", ["flow-a"])
+
+            # A failing screen the current manifest no longer declares has no owner.
+            renamed = self._config()
+            for item in (*renamed["ui_evidence"]["steps"], *renamed["ux_integrity"]["snapshots"]):  # type: ignore[index]
+                if item["step_id"] == "b-screen":
+                    item["step_id"] = "b-screen-v2"
+            _write_config(root, renamed)
+            unowned = self._skip(root, "skip-a2", "old-receipt", ["flow-a"])
+
+        self.assertEqual(
+            attributed["latest_results"], {"flow-a": {"run_id": "old-receipt", "result": "PASS"}}
+        )
+        self.assertEqual(
+            unowned["latest_results"], {"flow-a": {"run_id": "old-receipt", "result": "FAIL"}}
+        )
 
 
 if __name__ == "__main__":
