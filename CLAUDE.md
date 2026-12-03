@@ -81,7 +81,7 @@
 ## 작업 절차 (모든 변경 공통)
 
 1. **수정 작업**.
-2. **commit 직전**: git pre-commit hook 자동 게이트 (main-block + pytest).
+2. **commit 직전**: git pre-commit hook 자동 게이트 (main-block). 단위 테스트는 작업 agent 가 이번 변경이 닿는 테스트를 골라 실행한다. 영향이 넓거나 판단이 어려우면 전체 suite 를 실행한다. 전체 suite 는 PR CI 가 실행한다.
 3. **branch → PR → regular merge** (직접 `main` push 금지). codex 독립 리뷰 PASS + CI PASS 후 메인이 즉시 머지 — *사용자 수동 승인 대기 X*.
 4. **종료 시 ExitWorktree** — squash 흡수 검사 후 자동 `keep`/`remove` ([`docs/plugin/loop-procedure.md` worktree 분기](docs/plugin/loop-procedure.md#worktree-분기-action-루프-한정)).
 
@@ -91,7 +91,7 @@ GitHub issue 를 대상으로 하는 dcness self 구현은 진입 때 읽은 본
 
 - **main-block**: `scripts/hooks/pre-commit` — main 직접 commit 차단
 - **git-naming**: `scripts/hooks/commit-msg` (로컬) + `git-naming-validation.yml` (CI) — 브랜치·커밋·PR 제목 형식 강제
-- **pytest**: `scripts/check_python_tests.sh` (로컬 pre-commit) + `python-tests.yml` (CI — unittest discover, doc-path-integrity 포함) — harness/tests/agents 변경 시만
+- **pytest**: `python-tests.yml` (CI — 전체 unittest discover, doc-path-integrity 포함) — harness/tests/agents 변경 시만. 커밋 전 단계는 전체 suite 를 실행하지 않는다 — 관련 테스트 선택은 작업 agent 판단
 - **plugin-manifest**: `scripts/check_plugin_manifest.mjs` (CI `plugin-manifest.yml`) — `.claude-plugin/plugin.json` version / manifest 정합 검증
 - **pr-body**: `scripts/check_pr_body.mjs` (CI `pr-body-validation.yml`) — PR 본문 템플릿 충족 검증
 - **public-surface**: `scripts/check_public_surface.mjs` (CI `public-surface-validation.yml`) — 공개 workflow/command/agent 진입점 계약 검증
@@ -132,7 +132,6 @@ GitHub issue 를 대상으로 하는 dcness self 구현은 진입 때 읽은 본
 | [`PROGRESS.md`](PROGRESS.md) | 현재 상태·TODO·Blockers 확인 시 |
 | [`AGENTS.md`](AGENTS.md) | 외부 에이전트(Codex 등) 지침 수정 시 |
 | [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) | PR 체크리스트 확인 시 |
-| [`scripts/check_python_tests.sh`](scripts/check_python_tests.sh) | pytest 게이트 구현 참조 시 |
 | [`scripts/hooks/pre-commit`](scripts/hooks/pre-commit) | git pre-commit hook 수정 시 |
 | [`scripts/hooks/cc-pre-commit.sh`](scripts/hooks/cc-pre-commit.sh) | Claude Code PreToolUse hook 수정 시 |
 | [`docs/internal/doc-conventions.md`](docs/internal/doc-conventions.md) | 문서 섹션 참조·anchor 링크 표기 수정/리뷰 시 (cross-ref 게이트가 강제하는 규약 SSOT) |
@@ -152,6 +151,7 @@ cp scripts/hooks/pre-push .git/hooks/pre-push && chmod +x .git/hooks/pre-push
 cp scripts/hooks/post-checkout .git/hooks/post-checkout && chmod +x .git/hooks/post-checkout
 
 # 하네스 단위 테스트 실행 (Python 3.11 기준 — macOS system python3 는 3.9 일 수 있음)
+# 커밋 전 = 이번 변경이 닿는 테스트 모듈을 골라 실행 (영향이 넓으면 전체). PR CI = 전체 suite.
 python3.11 -m unittest discover -s tests -v < /dev/null   # stdin 리다이렉트 필수 — 안 닫으면 stdin 읽는 테스트가 무한 hang (#723)
 python3.11 -m unittest tests.test_signal_io -v   # 단일 모듈
 node scripts/check_public_surface.mjs
@@ -174,7 +174,7 @@ PYTHON_BIN=/tmp/dcness-quality-venv/bin/python bash scripts/check_static_quality
 1. git checkout -b {브랜치명} main         # git-spec §1 패턴
 2. (변경 작업)
 3. git add {파일}
-4. git commit -m "..."                      # hook 자동 게이트 (main-block + pytest)
+4. git commit -m "..."                      # hook 자동 게이트 (main-block)
 5. git push -u origin {브랜치명}
 6. gh pr create --title "..." --body "..."  # git-spec §4~§5 템플릿
 7. bash scripts/pr-finalize.sh              # 머지 + CI 대기 + main sync 자동 (한 명령)
