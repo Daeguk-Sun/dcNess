@@ -94,10 +94,10 @@ UX_FLOW 와 동일하되:
 확정 목업이 이미 있는 프로젝트에서 사람용 프로토타입을 만든다. 확정본의 생김새는 바꾸지 않으므로 ux-architect 와 사용자 PICK 이 없다. 계약 진본은 [`design-variants.md`의 프로토타입](../../docs/plugin/design-variants.md#프로토타입)이다.
 
 1. **Step 0** — `begin-run ux` (entry_point=ux). 공통 preflight 로 seed 와 `_lib/` 엔진을 보장한다(엔진이 구버전이면 화면 안 클릭 이동이 동작하지 않는다).
-2. **Step 1 — 누락 목록** — 메인이 `node "$PLUGIN_ROOT/scripts/design/build-prototype.mjs" --project-root .` 를 실행해 "이동 표시 없는 전이" 목록을 받는다. 목록이 비면 Step 4 로 간다.
-3. **Step 2 — designer 보강** — mode 없는 foreground designer 에 목록을 넘긴다. designer 는 대상 확정본을 `drafts/<screen-id>-goto.html` 로 복사해 기존 요소에 `data-goto` 만 더하고, 누를 요소를 못 찾은 전이를 사유와 함께 보고한다.
+2. **Step 1 — 누락 목록** — 메인이 `node "$PLUGIN_ROOT/scripts/design/build-prototype.mjs" --project-root .` 를 실행해 "이동 표시 없는 전이" 목록과 "기기 화면 표시 없는 확정본" 목록을 받는다. 두 목록이 모두 비면 Step 4 로 간다.
+3. **Step 2 — designer 보강** — mode 없는 foreground designer 에 목록을 넘긴다. designer 는 대상 확정본을 `drafts/<screen-id>-goto.html` 로 복사해 기존 요소에 `data-goto` 와 (없으면) 기기 화면 요소의 `data-device-frame` 만 더하고, 누를 요소를 못 찾은 전이를 사유와 함께 보고한다. 생성기가 알린 "기기 화면 표시 없는 확정본"도 이 보강 대상이다.
 4. **Step 3 — 기계 검사와 이동** — 메인이 후보마다 `check-goto-only.mjs <후보> <확정본>` 을 실행한다. 통과한 후보만 `screens/<screen-id>.html` 로 이동한다. 실패하면 이동하지 않고 designer 를 다시 부르거나 사용자에게 보고한다.
-5. **Step 4 — 생성** — 생성기 4종을 실행하고 `--check` 를 통과시킨다. 남은 "이동 표시 없는 전이"와 designer 가 보고한 사유를 사용자에게 보인다.
+5. **Step 4 — 생성** — ux-flow 에 `### 프로토타입` 절(시작 화면, 외부 상황 버튼)이 없으면 후보를 제안해 사용자 확인 뒤 적는다. 생성기 4종을 실행하고 `--check` 를 통과시킨다. 남은 "이동 표시 없는 전이"와 designer 가 보고한 사유를 사용자에게 보인다.
 6. **Step 종료** — `end-run` 뒤 확정본·보드·입구 페이지·프로토타입을 한 PR 로 올려 merge → main sync.
 
 ## 종료 산출

@@ -937,7 +937,7 @@ class DesignVariantsGeneratorTests(unittest.TestCase):
                     encoding="utf-8",
                 )
 
-    def test_prototype_external_transition_becomes_trigger_and_os_screen_placeholder(
+    def test_prototype_external_transition_is_placeholder_not_trigger_without_declaration(
         self,
     ) -> None:
         self.ux_flow.write_text(
@@ -954,17 +954,15 @@ class DesignVariantsGeneratorTests(unittest.TestCase):
         self._run("build-prototype.mjs")
 
         data = self._prototype_data()
-        self.assertEqual(
-            data["triggers"],
-            [{"label": "알림 탭", "source": "OS_push", "target": "detail"}],
-        )
+        # 외부 상황 버튼은 사람이 선언한 것만 보인다. 외부 출발 전이는 버튼이 되지 않는다.
+        self.assertEqual(data["triggers"], [])
         self.assertEqual(data["targets"]["OS_settings"]["kind"], "placeholder")
         self.assertEqual(data["targets"]["OS_settings"]["title"], "OS 알림 설정")
         self.assertEqual(data["targets"]["OS_settings"]["reason"], "external")
-        # 인벤토리에 있지만 확정본이 없는 화면은 외부 화면과 구분한다.
+        # 인벤토리에 있지만 확정본이 없는 화면은 외부 화면과 구분하고, 사람용 이름을 쓴다.
         self.assertEqual(data["targets"]["Settings"]["kind"], "placeholder")
         self.assertEqual(data["targets"]["Settings"]["reason"], "missing-mockup")
-        self.assertIn("알림 탭", (self.design / "prototype.html").read_text(encoding="utf-8"))
+        self.assertEqual(data["targets"]["Settings"]["title"], "설정")
 
     def test_prototype_start_uses_unlabeled_start_transition(self) -> None:
         self.ux_flow.write_text(
@@ -1066,6 +1064,214 @@ class DesignVariantsGeneratorTests(unittest.TestCase):
         self.assertIn("이동 표시 없는 전이 2개", result.stdout)
         self.assertIn("review: 검토 완료 → detail", result.stdout)
 
+    def test_prototype_uses_human_screen_names(self) -> None:
+        self._run("build-prototype.mjs")
+        data = self._prototype_data()
+        self.assertEqual(data["screens"]["review"]["name"], "검토")
+        self.assertEqual(data["screens"]["home"]["name"], "홈")
+        html = (self.design / "prototype.html").read_text(encoding="utf-8")
+        body = html.split("<body>", 1)[1].split('<script type="application/json"', 1)[0]
+        # 전이 목록은 기본 화면에 두지 않고, 닫힌 검수 보기 안에만 둔다.
+        self.assertNotIn("외부 상황 재현", body)
+        self.assertIn("<details", body)
+        # 상황 버튼은 마우스를 올리거나 누른 상태에서도 글자가 배경과 같은 색이 되지 않는다.
+        self.assertRegex(
+            html,
+            r"\.controls \.situation:hover[^{]*\{[^}]*color: #fff",
+        )
+
+    def test_prototype_multi_target_goto_becomes_choice(self) -> None:
+        self._add_gotos("home", "review Settings")
+        self._run("build-prototype.mjs")
+        data = self._prototype_data()
+        self.assertEqual(
+            data["targets"]["review Settings"],
+            {"kind": "choice", "options": ["review", "Settings"]},
+        )
+        self.assertEqual(data["labels"]["home>review"], "알림 선택")
+        self.assertEqual(data["labels"]["home>Settings"], "설정 열기")
+        self.assertEqual(data["unmarked"], [
+            {"screen": "review", "label": "검토 완료", "target": "detail"},
+        ])
+
+        # 공백이 든 변형 ID 는 한 대상으로 먼저 해석한다(기존 확정본 호환).
+        (self.design / "screens" / "review.html").write_text(
+            _screen("review", [("default", "state=default"), ("mobile ready", "state=ready")]),
+            encoding="utf-8",
+        )
+        self._add_gotos("detail", "review#mobile ready")
+        self._run("build-prototype.mjs")
+        self.assertEqual(
+            self._prototype_data()["targets"]["review#mobile ready"]["variant"], "mobile ready"
+        )
+        (self.design / "screens" / "detail.html").write_text(
+            _screen("detail", [("default", "state=default")]), encoding="utf-8"
+        )
+
+        self._add_gotos("detail", "review back")
+        result = self._run("build-prototype.mjs", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("back", result.stderr)
+
+    def test_prototype_start_prefers_start_with_mockup_then_declaration(self) -> None:
+        self.ux_flow.write_text(
+            _ux_flow().replace(
+                "  Home --> Review: 알림 선택\n",
+                "  [*] --> Settings\n  [*] --> Review: 세션 있음\n  Home --> Review: 알림 선택\n",
+            ),
+            encoding="utf-8",
+        )
+        self._run("build-prototype.mjs")
+        self.assertEqual(self._prototype_data()["start"], "review")
+
+        self.ux_flow.write_text(
+            self.ux_flow.read_text(encoding="utf-8")
+            + "\n### 프로토타입\n\n- 시작: home\n",
+            encoding="utf-8",
+        )
+        self._run("build-prototype.mjs")
+        self.assertEqual(self._prototype_data()["start"], "home")
+
+        # 시작 선언에 변형을 지정하면 그 변형으로 시작한다.
+        self.ux_flow.write_text(
+            self.ux_flow.read_text(encoding="utf-8").replace(
+                "- 시작: home\n", "- 시작: home#desktop-ready\n"
+            ),
+            encoding="utf-8",
+        )
+        self._run("build-prototype.mjs")
+        data = self._prototype_data()
+        self.assertEqual(data["start"], "home#desktop-ready")
+        self.assertEqual(data["targets"][data["start"]]["variant"], "desktop-ready")
+
+    def test_prototype_declared_situations_become_triggers(self) -> None:
+        self.ux_flow.write_text(
+            _ux_flow()
+            + "\n### 프로토타입\n\n"
+            "- 상황: 새 알림 도착 → review (겹쳐 띄움)\n"
+            "- 상황: 상세 바로 열기 → detail\n",
+            encoding="utf-8",
+        )
+        self._run("build-prototype.mjs")
+        data = self._prototype_data()
+        self.assertEqual(data["triggers"], [
+            {"name": "새 알림 도착", "target": "review", "overlay": True},
+            {"name": "상세 바로 열기", "target": "detail", "overlay": False},
+        ])
+
+        self.ux_flow.write_text(
+            _ux_flow() + "\n### 프로토타입\n\n- 상황: 깨진 선언 → nowhere\n",
+            encoding="utf-8",
+        )
+        result = self._run("build-prototype.mjs", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("nowhere", result.stderr)
+
+        # 공백이 든 변형 ID 도 선언 대상으로 쓸 수 있다.
+        (self.design / "screens" / "review.html").write_text(
+            _screen("review", [("default", "state=default"), ("mobile ready", "state=ready")]),
+            encoding="utf-8",
+        )
+        self.ux_flow.write_text(
+            _ux_flow() + "\n### 프로토타입\n\n"
+            "- 시작: review#mobile ready\n"
+            "- 상황: 공백 변형 → review#mobile ready (겹쳐 띄움)\n",
+            encoding="utf-8",
+        )
+        self._run("build-prototype.mjs")
+        data = self._prototype_data()
+        self.assertEqual(data["start"], "review#mobile ready")
+        self.assertEqual(data["triggers"], [
+            {"name": "공백 변형", "target": "review#mobile ready", "overlay": True},
+        ])
+
+        # back 은 시작 화면이 될 수 없다.
+        self.ux_flow.write_text(
+            _ux_flow() + "\n### 프로토타입\n\n- 시작: back\n", encoding="utf-8"
+        )
+        result = self._run("build-prototype.mjs", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("back", result.stderr)
+
+    def test_prototype_dedupes_same_transition_across_flows(self) -> None:
+        other = self.project / "docs" / "epics" / "epic-other" / "ux-flow.md"
+        other.parent.mkdir(parents=True)
+        other.write_text(_second_ux_flow(), encoding="utf-8")
+        self._run_no_flow("build-prototype.mjs")
+        data = self._prototype_data()
+        self.assertEqual(
+            [move["target"] for move in data["outgoing"]["home"]].count("review"), 1
+        )
+        self.assertEqual(
+            [move["target"] for move in data["outgoing"]["review"]].count("detail"), 1
+        )
+
+    def test_prototype_merges_external_alias_across_flows_and_uses_declared_label(self) -> None:
+        self.ux_flow.write_text(
+            _ux_flow().replace(
+                "  Settings --> Detail: 설정 완료\n",
+                "  Settings --> Detail: 설정 완료\n  Home --> OS_call: 전화\n",
+            ),
+            encoding="utf-8",
+        )
+        other = self.project / "docs" / "epics" / "epic-zz" / "ux-flow.md"
+        other.parent.mkdir(parents=True)
+        other.write_text(
+            _second_ux_flow().replace(
+                '  state "상세 (S03)" as Detail\n',
+                '  state "상세 (S03)" as Detail\n'
+                '  state "전화 통화 화면 (OS_call)" as OS_call\n'
+                "  Review --> OS_call: 전화 걸기\n",
+            ),
+            encoding="utf-8",
+        )
+        self._add_gotos("home", "OS_call")
+        self._run_no_flow("build-prototype.mjs")
+        data = self._prototype_data()
+        self.assertEqual(data["targets"]["OS_call"]["kind"], "placeholder")
+        self.assertEqual(data["targets"]["OS_call"]["title"], "전화 통화 화면")
+
+    def test_prototype_names_drop_revision_notes_and_prefer_latest_epic(self) -> None:
+        self.ux_flow.write_text(
+            _ux_flow()
+            .replace("| S02 | 검토 |", "| S02 | 검토 (신규, 2026-12-01 사용자 확정) |")
+            .replace(
+                "  Settings --> Detail: 설정 완료\n",
+                "  Settings --> Detail: 설정 완료\n  Home --> OS_role: 기본 앱 아님\n",
+            ),
+            encoding="utf-8",
+        )
+        self._run("build-prototype.mjs")
+        data = self._prototype_data()
+        self.assertEqual(data["screens"]["review"]["name"], "검토")
+        # 라벨 선언이 없는 외부 화면은 내부 별칭 대신 사람용 일반 이름을 쓴다.
+        self.assertEqual(data["targets"]["OS_role"]["title"], "앱 밖 화면")
+
+        other = self.project / "docs" / "epics" / "epic-zz" / "ux-flow.md"
+        other.parent.mkdir(parents=True)
+        other.write_text(
+            _second_ux_flow().replace("| S02 | 검토 |", "| S02 | 검토함 (S1 증분) (개정) |"),
+            encoding="utf-8",
+        )
+        self._run_no_flow("build-prototype.mjs")
+        self.assertEqual(self._prototype_data()["screens"]["review"]["name"], "검토함")
+
+    def test_prototype_back_marker_covers_transition_to_previous_screen(self) -> None:
+        self.ux_flow.write_text(
+            _ux_flow().replace(
+                "  Review --> Detail: 검토 완료\n",
+                "  Review --> Detail: 검토 완료\n  Review --> Home: 닫기\n",
+            ),
+            encoding="utf-8",
+        )
+        self._add_gotos("home", "review Settings")
+        self._add_gotos("review", "back")
+        self._run("build-prototype.mjs")
+        unmarked = self._prototype_data()["unmarked"]
+        # review 로 오는 전이(Home --> Review)가 있으므로 back 이 Review --> Home 을 덮는다.
+        self.assertNotIn({"screen": "review", "label": "닫기", "target": "home"}, unmarked)
+        self.assertIn({"screen": "review", "label": "검토 완료", "target": "detail"}, unmarked)
+
     def test_goto_only_check_accepts_added_markers_and_rejects_other_changes(self) -> None:
         screen = self.design / "screens" / "review.html"
         original = screen.read_text(encoding="utf-8")
@@ -1073,7 +1279,7 @@ class DesignVariantsGeneratorTests(unittest.TestCase):
         draft.write_text(
             original.replace(
                 '<section data-variant="default"',
-                '<section data-goto="detail" data-variant="default"',
+                '<section data-goto="detail" data-device-frame data-variant="default"',
             ),
             encoding="utf-8",
         )

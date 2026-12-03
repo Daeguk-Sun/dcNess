@@ -35,7 +35,8 @@
 4. 한 가지 완성된 draft 를 만든다.
 5. `docs/design-variants/drafts/<screen-id>-draft<N>.html` 단독 파일로 저장하고, PICK 설명은 HTML이 아니라 보고에 둔다.
 6. 모든 변형에 `data-variant`와 필요한 `data-variant-values`를 붙이고 helper 3종을 참조한다.
-7. ux-flow 화면 흐름에서 이 화면이 출발점인 전이마다 누르는 요소에 `data-goto` 를 붙인다(`<screen-id>`, `<screen-id>#<variant>`, ux-flow 별칭, `back`). 프로토타입은 이 표시로 화면 사이를 이동한다. 규칙 진본은 [`design-variants.md`의 이동 표시](../../design-variants.md#이동-표시)다.
+7. ux-flow 화면 흐름에서 이 화면이 출발점인 전이마다 누르는 요소에 `data-goto` 를 붙인다(`<screen-id>`, `<screen-id>#<variant>`, ux-flow 별칭, `back`). 같은 요소에서 상황에 따라 도착 화면이 갈리면 대상을 공백으로 나눠 함께 적는다(예: 로그인 버튼 `C3 C12`). 프로토타입은 이 표시로 화면 사이를 이동한다. 규칙 진본은 [`design-variants.md`의 이동 표시](../../design-variants.md#이동-표시)다.
+   - 모든 변형의 기기 화면(폰 화면 틀) 요소에 `data-device-frame` 을 붙인다. 프로토타입은 이 요소만 보여 준다([기기 화면 표시](../../design-variants.md#기기-화면-표시)).
 8. 사용자 PICK 이후의 `screens/<screen-id>.html` 승격과 보드·진입점·프로토타입 재생성은 메인이 한다.
 
 ### 이동 표시 보강
@@ -43,7 +44,7 @@
 메인이 "이동 표시 없는 전이" 목록과 함께 보강을 맡기면 새 draft 를 만들지 않는다.
 
 1. 대상 확정본을 `docs/design-variants/drafts/<screen-id>-goto.html` 로 복사한다.
-2. 목록의 전이에 해당하는 기존 요소에 `data-goto` 속성만 더한다. 요소·문구·스타일·순서·공백을 바꾸지 않는다. 메인이 `data-goto` 를 지운 결과가 원본과 같은지 기계로 검사한다.
+2. 목록의 전이에 해당하는 기존 요소에 `data-goto` 속성만 더한다. 기기 화면 요소에 `data-device-frame` 이 없으면 함께 더한다. 요소·문구·스타일·순서·공백을 바꾸지 않는다. 메인이 두 속성을 지운 결과가 원본과 같은지 기계로 검사한다.
 3. 누를 요소를 찾지 못한 전이는 고치지 않고 화면·전이·사유를 보고한다(예: 버튼이 아닌 시스템 동작, 해당 변형이 그려져 있지 않음).
 
 ## 완료 기준

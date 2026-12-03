@@ -36,7 +36,7 @@
 | 진행 순서 검사 | `strict conveyor`, `strict-conveyor`, `conveyor` | active run 안에서 호출 적합성과 lifecycle identity를 검사하는 hook/helper 영역. mode 없는 foreground Claude Agent는 actual spawn/완료 hook, modeful·headless는 explicit helper 경계를 쓴다. | 진행 순서 검사는 설계 선행조건이나 current mode/agent identity가 맞지 않으면 차단한다. | [`hooks.md`](hooks.md#catastrophic-gatesh), [`loop-procedure.md`](loop-procedure.md#표준-1-step-시퀀스-per-agent-의무) |
 | 하네스 경량화 실험 | `ablation` | 반복 비용이 있는 선택형 절차를 줄여도 품질 경계가 유지되는지 격리 fixture의 동일 task baseline/variant로 비교하는 승인형 실험. | 첫 1+1 결과가 명확하면 추가 trial 없이 유지·줄이기 후보·보류로 보고한다. | [`outcome-scorecard.md`](outcome-scorecard.md#개인-경량화-판단) |
 | 확정 목업 | `시안`(PICK 으로 확정한 뒤를 가리킬 때) | 사용자 PICK 으로 확정한 정적 화면 프레임 모음 `docs/design-variants/screens/<screen-id>.html`. 화면 그림의 유일한 진본이며 agent 가 화면 ID·변형·node-id 로 찾아 쓰는 개발 기준이다. | build-worker 는 확정 목업의 시각 속성을 대조한다. | [`design-variants.md`](design-variants.md#화면-확정본) |
-| 프로토타입 | `목업`, `인터랙티브 목업`(클릭 가능한 HTML 을 가리킬 때) | 확정 목업과 ux-flow 화면 전이에서 생성하는 클릭 가능한 HTML `docs/design-variants/prototype.html`. 사람이 시나리오를 검수하는 화면이며 손으로 고치지 않는다. 업계 표준 구분 wireframe < mockup < prototype 을 따른다. | 피드백은 확정 목업을 고친 뒤 프로토타입을 다시 생성해 반영한다. | [`design-variants.md`](design-variants.md#프로토타입) |
+| 프로토타입 | `목업`, `인터랙티브 목업`(클릭 가능한 HTML 을 가리킬 때) | 확정 목업과 ux-flow 화면 전이에서 생성하는 클릭 가능한 HTML `docs/design-variants/prototype.html`. 사람이 폰 화면 하나만 보고 눌러 가며 시나리오를 검수하는 화면이며 손으로 고치지 않는다. 업계 표준 구분 wireframe < mockup < prototype 을 따른다. | 피드백은 확정 목업을 고친 뒤 프로토타입을 다시 생성해 반영한다. | [`design-variants.md`](design-variants.md#프로토타입) |
 | 운영 성과 요약 | `scorecard` | 과정·Agent 작업 효율·실제 제품 결과를 서로 대체하지 않고 나란히 보는 사용자-facing 요약. | 제품 결과가 없으면 다른 축으로 채우지 않고 측정 불가로 표시한다. | [`outcome-scorecard.md`](outcome-scorecard.md) |
 
 ## 수용 기준 계층
