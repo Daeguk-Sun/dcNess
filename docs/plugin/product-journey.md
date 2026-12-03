@@ -124,14 +124,14 @@ start가 실패하거나 service가 유예 시간 안에 종료되면 `app_not_s
   "scenarios": [
     {
       "scenario_id": "login-flow",
-      "description": "새 계정으로 로그인하면 홈으로 진입한다",
+      "description": "새 계정으로 로그인하면 홈으로 진입한다. 지나는 경로: 로그인 화면, 인증 API, 세션 저장, 홈 화면 진입",
       "argv": ["maestro", "test", "app/.maestro/login.yaml"],
       "timeout_sec": 300,
       "target_ac": ["AC-LOGIN-1"]
     },
     {
       "scenario_id": "home-flow",
-      "description": "홈에서 최근 항목 목록이 보인다",
+      "description": "홈에서 최근 항목 목록이 보인다. 지나는 경로: 홈 화면, 최근 항목 저장소 조회, 목록 표시",
       "argv": ["maestro", "test", "app/.maestro/home.yaml"],
       "timeout_sec": 300,
       "target_ac": ["AC-HOME-1"]
@@ -144,6 +144,7 @@ start가 실패하거나 service가 유예 시간 안에 종료되면 `app_not_s
 |---|---|
 | 선언 | `scenarios`와 `commands.journey`는 함께 쓸 수 없다. 시나리오를 선언하면 `commands`에는 `start`·`health`·`cleanup`만 둔다 |
 | 시나리오 항목 | `scenario_id`(journey_id와 같은 문자 규칙, 매니페스트 안에서 유일), `description`, `argv`, `timeout_sec`(1800초 이하), `target_ac` |
+| `description` | 시나리오가 확인하는 동작과 함께, 그 흐름이 지나는 화면·상태·데이터·외부 연동을 제품 언어로 적는다. 다시 실행할지 판단할 때 변경이 이 시나리오에 닿는지 읽는 재료다. helper는 이 내용을 해석하지 않으며, 경로 목록과 변경 파일을 기계적으로 대조하는 데 쓰지 않는다 |
 | AC 담당 | 각 시나리오의 `target_ac`는 top-level `target_ac` 안의 값이다. top-level AC는 모두 시나리오 하나 이상이 담당해야 하고, top-level `target_ac`에 같은 AC를 두 번 쓰지 않는다 |
 | UI 화면 단계 | `boundary=ui`이면 각 `ui_evidence.steps[]`에 그 화면을 남기는 시나리오의 `scenario_id`를 적는다. 단계의 `target_ac`는 그 시나리오가 담당하는 AC여야 한다. 시나리오가 없는 매니페스트의 단계에는 `scenario_id`를 쓰지 않는다 |
 | 실행 순서 | `start` → `health` → 시나리오를 선언 순서대로 → `cleanup`. `start`와 `cleanup`은 한 번씩만 실행한다. 시나리오 하나가 실패해도 다음 시나리오를 계속 실행한다 |
@@ -166,7 +167,7 @@ start가 실패하거나 service가 유예 시간 안에 종료되면 `app_not_s
 - 선택한 시나리오의 AC에 `FAIL`이 없으면 exit 0이다.
 - 이 receipt는 `partial=true`로 남는다. 부분 실행 receipt는 Epic 결과 요약과 outcome scorecard가 읽지 않는다. 수렴과 acceptance에서 나머지 시나리오를 다시 실행할지는 agent가 변경분을 읽고 정한다([다시 실행할지 판단하는 재료](#다시-실행할지-판단하는-재료)). 전체 통과 receipt가 한 번도 없는 journey는 Epic 결과 요약·scorecard 집계에서 통과로 세지 않는다. Story 검수 판정은 이 집계와 별개로 시나리오별 통과 기록을 근거로 할 수 있다.
 
-`scenarios`가 없는 기존 매니페스트는 `commands.journey` 하나로 지금과 같이 실행·판정한다.
+`scenarios`가 없는 기존 매니페스트는 `commands.journey` 하나로 지금과 같이 실행·판정한다. 이런 매니페스트는 일부만 다시 실행할 수 없다. 다시 실행해야 하는데 변경이 그 안의 일부 흐름에만 닿으면, agent는 전체를 그대로 실행하기 전에 그 매니페스트를 시나리오로 나눌지 판단한다. 나누는 비용(대본을 흐름별로 쪼개고 담당 AC와 시작 상태를 적는 작업)과 앞으로 반복될 전체 실행 비용을 비교해 정한다. 한 번만 실행하고 다시 쓰지 않을 매니페스트라면 나누지 않아도 된다. 여러 매니페스트를 일괄 변환하는 도구는 두지 않는다. 대본의 어느 구간이 어느 AC를 확인하는지는 읽고 판단해야 하기 때문이다.
 
 ### `(JOURNEY)` flow 설계 경계
 
