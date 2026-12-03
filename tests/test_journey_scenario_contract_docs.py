@@ -66,7 +66,7 @@ class ScenarioContractDocumentTests(unittest.TestCase):
         text = self._read("docs/plugin/agents/product-acceptance/product-acceptance-agent.md")
         self.assertIn("같은 판단을 시나리오 단위로 한다", text)
         self.assertIn("`partial=true`이며 전체 실행 receipt가 아니다", text)
-        self.assertIn("그 receipt가 없으면 전체 시나리오를 실행한다", text)
+        self.assertIn("통과 기록이 없는 시나리오는 실행한다", text)
         self.assertIn("`ac_results`", text)
 
 

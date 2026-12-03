@@ -59,6 +59,11 @@ FIXED_CONDITION_PHRASES = (
     "hotfix로 stale이면",
     "최대 3회",
     "재리뷰 한도는 현행 3회",
+    # 도구 출력이 생략을 기계적으로 막던 문장. 생략 여부는 agent 가 정한다.
+    "근거가 없다고 출력하면",
+    "직전 전체 통과 receipt이고",
+    # 설계 문서가 실행 범위를 전체로 고정하던 문장.
+    "전체 시나리오 실행 receipt",
 )
 NUMERIC_LIMIT = re.compile(r"(≤\s*\d|\d\s*cycle|cycle\s*≤)")
 
@@ -98,6 +103,21 @@ class SharedCriteriaTests(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
         self.assertIsNone(NUMERIC_LIMIT.search(text))
+
+    def test_shared_doc_lets_the_agent_choose_the_basis_items_and_test_scope(self) -> None:
+        text = read(SHARED)
+        for needle in (
+            "결과가 FAIL 인 전체 실행 안에서 통과한 시나리오",
+            "매니페스트가 바뀌었다는 사실만으로 근거가 사라지지 않는다",
+            "도구는 근거를 고르거나 거부하지 않는다",
+            "이 집계 규칙은 Story 검수 판정과 별개다",
+            "### 다시 볼 판정 항목을 고른다",
+            "### 수정 중간 단계의 테스트 범위",
+            "이번 변경이 닿는 테스트를 먼저 골라 실행한다",
+            "마감 직전 커밋에서는 프로젝트의 전체 test·lint·build 를 1회 실행",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
 
     def test_shared_doc_does_not_force_an_output_format(self) -> None:
         text = read(SHARED)
@@ -146,7 +166,11 @@ class GuideAdoptionTests(unittest.TestCase):
         for needle in (
             "변경분을 읽고",
             "같은 커밋에서 실패한 대상을 변경이 없다는 이유로 건너뛰지 않는다",
-            "`skip`이 근거가 없다고 출력하면 생략하지 않고 실행한다",
+            "`skip`이 출력하는 대상별 최근 결과와 근거 뒤 실패 기록은 판단 재료다",
+            "--basis-run <근거 실행 id>",
+            "근거 있는 승계 PASS로 덮이면 Story 판정은 PASS다",
+            "Story 판정 기준이 아니다",
+            "판정 항목(기능 assertion, 화면 증거, 가림 판정, 목업 대조)",
             "닿지 않는다는 근거를 댈 수 있으면 다시 실행하지 않고",
             "dcness-product-journey skip",
             "변경분을 계산할 수 없으면 전체를 실행한다",
@@ -165,6 +189,9 @@ class GuideAdoptionTests(unittest.TestCase):
             "더 싼 관찰",
             "관찰 수단부터 보강",
             "누적 실행 횟수와 시간",
+            "--basis-run <근거 실행 id>",
+            "이번 변경이 닿는 테스트를 먼저 골라 실행한다",
+            "전체 test·lint·build 를 1회 실행",
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
@@ -174,6 +201,57 @@ class GuideAdoptionTests(unittest.TestCase):
         self.assertIn("이 순서는 종료 게이트가 강제한다", text)
         self.assertIn("각 단계가 실제로 무엇을 다시 실행·검토할지는 변경분을 읽고 정한다", text)
         self.assertIn("문서만 바뀐 변경처럼 실행 경로에 닿지 않는 변경은 journey를 다시 실행할 이유가 아니다", text)
+
+
+class ImplPathScopeTests(unittest.TestCase):
+    """/impl 경로와 구현 검증 agent 도 실행 범위를 agent 판단으로 둔다."""
+
+    def test_impl_finish_picks_journey_scenarios_and_runs_the_full_suite_once(self) -> None:
+        text = read("skills/impl/impl-finish.md")
+        for needle in (
+            "REQ 에 적힌 매니페스트를 그대로 전부 실행하지 않는다",
+            "rerun-judgment.md",
+            "프로젝트 전체 test·lint·build 는 마감 candidate 에서 1회 실행한다",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+
+    def test_both_impl_validator_providers_leave_run_scope_to_judgment(self) -> None:
+        for path in (
+            "docs/plugin/agents/impl-validator/impl-validator-agent.md",
+            "codex/skills/dcness-impl-validator/SKILL.md",
+        ):
+            with self.subTest(path=path):
+                text = read(path)
+                self.assertIn("전체 실행을 마감 조건으로 요구하지 않는다", text)
+                self.assertIn("근거 없이 실행·승계 모두에서 빠졌을 때만 지적한다", text)
+
+    def test_impl_task_template_does_not_fix_the_run_scope(self) -> None:
+        text = read("docs/plugin/agents/module-architect/templates/impl-task.md")
+        self.assertIn("실행 범위를 정하지 않는다", text)
+        self.assertIn("rerun-judgment.md", text)
+
+    def test_legacy_manifest_split_is_judged_not_converted_in_bulk(self) -> None:
+        journey = read("docs/plugin/product-journey.md")
+        self.assertIn("전체 실행 전에 시나리오로 나눌지 판단한다", read(SHARED))
+        self.assertIn("그 매니페스트를 시나리오로 나눌지 판단한다", journey)
+        self.assertIn("일괄 변환하는 도구는 두지 않는다", journey)
+
+    def test_scenario_description_names_the_path_it_passes_through(self) -> None:
+        for path in (
+            "docs/plugin/product-journey.md",
+            "docs/plugin/agents/module-architect/module-architect-agent.md",
+            "docs/plugin/agents/module-architect/templates/impl-task.md",
+            BUILD_WORKER,
+        ):
+            with self.subTest(path=path):
+                self.assertIn("지나는 화면·상태·데이터·외부 연동", read(path))
+        self.assertIn("기계적으로 대조하는 데 쓰지 않는다", read("docs/plugin/product-journey.md"))
+
+    def test_shared_doc_scopes_the_full_run_to_this_work(self) -> None:
+        text = read(SHARED)
+        self.assertIn("여기서 전체는 이번 작업이 확인해야 하는 대상 전체다", text)
+        self.assertIn("메인 worktree 양쪽의 실행 기록을 읽는다", text)
 
 
 class CommandExampleTests(unittest.TestCase):

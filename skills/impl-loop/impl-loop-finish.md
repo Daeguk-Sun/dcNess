@@ -63,7 +63,7 @@ HELPER="$PLUGIN_ROOT/scripts/dcness-helper"
 
 - 수렴 build-worker가 non-PASS로 끝난 뒤 사용자가 수렴 재개를 고르면, 같은 명령에 `--rework --resume-provider <직전 수렴 provider>`를 붙여 같은 run에 새 수렴 step을 연다. `journey_deferred`처럼 run에 저장된 마감 상태를 잃으므로 run을 닫고 새로 열지 않는다. 그 run을 이어 쓸 수 없는 세션에서는 chain이 새 run을 만들지 않고 멈춘다.
 - 첫 실행 PASS면 끝내고, 실패하면 실행 → 관찰 → 배관 수정 → 재실행한다.
-- 시나리오 매니페스트이면 재실행은 `--scenario`로 실패한 시나리오만 한다. 수렴 PASS 전에 이미 통과한 다른 시나리오를 다시 실행할지는 build-worker가 이번 수정이 그 시나리오에 닿는지 읽고 정하며, 다시 실행하지 않은 시나리오는 이유를 남긴다. 부분 실행 receipt는 전체 실행 receipt가 아니다.
+- 시나리오 매니페스트이면 재실행은 `--scenario`로 실패한 시나리오만 한다. 수렴 PASS 전에 이미 통과한 다른 시나리오를 다시 실행할지는 build-worker가 이번 수정이 그 시나리오에 닿는지 읽고 정하며, 다시 실행하지 않은 시나리오는 근거 실행과 이유를 남긴다. 실패한 전체 실행 안에서 통과한 시나리오도 그 시나리오의 가장 최근 결과이면 근거가 된다. 부분 실행 receipt는 전체 실행 receipt가 아니다.
 - story-local production 수정은 해당 story branch에 commit하고 downstream branch를 restack한다.
 - 다중 story의 cross-cutting production 수정과 tracked flow/manifest 보정은 QA branch가 소유한다.
 - `journey_deferred`는 수렴·sealed journey 실행 비발동이며 종료 조건의 수렴 PASS Must 비대상이다. 해당 issue에 `Closes`를 붙이지 않는다.
@@ -106,7 +106,7 @@ local-only/ignored Root는 code PR에 강제 포함하지 않고 canonical local
 
 Cartography sync와 commit이 끝난 clean tracked tree에서 HEAD와 `HEAD^{tree}`를 candidate identity로 고정한다. 이 고정은 현재 run이 `--acceptance-required`로 열려 있을 때만 일어나므로, 리뷰·검수 step을 열기 전에 그 표시가 있는지 확인한다. 표시가 없으면 `begin-step`이 경고를 내고 candidate를 기록하지 않는다. **표시 없는 run은 종료 게이트의 마감 진단 대상이 아니므로 이 경고가 유일한 신호다** — 무시하고 진행하면 마감 판정이 candidate 대조 없이 지나간다. 경고를 보면 그 자리에서 `begin-run` 또는 `next-task`를 `--acceptance-required`로 다시 열고 리뷰·검수 step을 연다. 표시는 있는데 candidate가 비었거나 일부만 기록된 상태로 마감까지 가면 종료 게이트가 「기록되지 않음」으로 막으며, 이때도 해결은 시퀀스 반복이 아니라 run을 올바르게 다시 여는 것이다. 먼저 mode 없는 `impl-validator` step을 열고 holistic review를 완료한다. validator가 terminal `PASS`가 아니면 product-acceptance를 시작하지 않고 finding을 same implementation owner에게 돌린다. PASS일 때만 같은 HEAD/tree에서 `product-acceptance:{STORY_ACCEPTANCE|EPIC_ACCEPTANCE}` step을 열어 sealed Journey를 실행한다. 두 Agent는 한 세션에서 동시에 호출하지 않는다. 값싼 read-only review를 비싼 device/Journey 검수보다 앞세워 초회 FAIL 때 acceptance 실행과 token을 버리지 않는 fail-fast 계약이다.
 
-story/epic 마감마다 read-only `product-acceptance`를 수행한다. product-acceptance는 외부 상태 변경(`gh` issue/PR mutation, push, merge)을 하지 않는다. UI면 확정 목업 경로, 구현 화면 스크린샷, 화면 증거, 검수 시드의 입력 형태를 포함해 화면 증거 부재와 목업 불일치를 판정한다. 확정 목업이 있으면 목업 상태 프레임마다 대응 화면 증거를 넣고, product-acceptance가 요소별 시각 속성 일치/불일치 목록을 남겼는지 확인한다. 그 목록 없이 받은 PASS는 UI evidence 누락과 같다. 자동 journey는 product-acceptance가 직전 통과 receipt 이후의 변경분을 읽고 final tip에서 다시 실행할 journey·시나리오를 스스로 고른다. 메인은 범위를 좁혀 처방하지 않고, 전체 실행으로 올리는 것도 막지 않는다. 다시 실행하지 않은 대상은 이유와 직전 통과 receipt가 보고에 있어야 한다. mock-only, app-not-started, assertion 미평가, UI evidence 누락은 PASS가 아니다.
+story/epic 마감마다 read-only `product-acceptance`를 수행한다. product-acceptance는 외부 상태 변경(`gh` issue/PR mutation, push, merge)을 하지 않는다. UI면 확정 목업 경로, 구현 화면 스크린샷, 화면 증거, 검수 시드의 입력 형태를 포함해 화면 증거 부재와 목업 불일치를 판정한다. 확정 목업이 있으면 목업 상태 프레임마다 대응 화면 증거를 넣고, product-acceptance가 요소별 시각 속성 일치/불일치 목록을 남겼는지 확인한다. 그 목록 없이 받은 PASS는 UI evidence 누락과 같다. 자동 journey는 product-acceptance가 직전 통과 receipt 이후의 변경분을 읽고 final tip에서 다시 실행할 journey·시나리오를 스스로 고른다. 메인은 범위를 좁혀 처방하지 않고, 전체 실행으로 올리는 것도 막지 않는다. 다시 실행하지 않은 대상은 이유와 근거로 삼은 통과 실행이 보고에 있어야 한다. 모든 대상 AC가 이번 실행 PASS 또는 근거 있는 승계 PASS로 덮이면 Story 검수 PASS로 판정할 수 있고, 다시 볼 판정 항목도 product-acceptance가 변경의 성격을 읽고 고른다. mock-only, app-not-started, assertion 미평가, UI evidence 누락은 PASS가 아니다.
 
 impl-validator는 계획 대비 구현 정합과 merge candidate diff 위험을 맡는다. 여러 PR이 합쳐진 story 동작과 여러 story가 합쳐진 epic 동작의 사용자 관찰 가능 동작은 마감 product-acceptance가 맡는다.
 
