@@ -372,7 +372,27 @@ class JourneyHistoryTests(unittest.TestCase):
 
 
 class SkipRecordTests(unittest.TestCase):
-    def test_skip_record_keeps_the_reason_and_the_pass_it_relies_on(self) -> None:
+    """The agent decides what to skip; the record keeps its decision and the facts it weighed."""
+
+    def _skip(
+        self,
+        root: Path,
+        run_id: str,
+        *,
+        basis_run: str | None = None,
+        scenarios: list[str] | None = None,
+    ) -> dict[str, object]:
+        path = record_skip(
+            root,
+            config_path=root / CONFIG_PATH,
+            reason="변경이 닿지 않는다",
+            scenarios=scenarios,
+            run_id=run_id,
+            basis_run=basis_run,
+        )
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_skip_record_keeps_the_reason_and_the_run_the_agent_named(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             head = _git_project(root)
@@ -382,6 +402,7 @@ class SkipRecordTests(unittest.TestCase):
                 config_path=root / CONFIG_PATH,
                 reason="문서만 바뀌어 이 흐름이 지나는 화면 코드에 닿지 않는다",
                 run_id="skip-1",
+                basis_run="pass-run",
             )
             record = json.loads(path.read_text(encoding="utf-8"))
             valid = read_receipts(root)
@@ -396,51 +417,61 @@ class SkipRecordTests(unittest.TestCase):
         self.assertEqual(record["basis"]["code_revision"], head)
         self.assertEqual([item["run_id"] for item in valid], ["pass-run"])
 
-    def test_skip_relies_on_the_pass_written_last_within_one_second(self) -> None:
-        same_second = "2026-07-10T00:00:00Z"
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            mock.patch("harness.product_journey._now_iso", return_value=same_second),
-        ):
+    def test_a_scenario_that_passed_inside_a_failed_run_can_be_the_basis(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            _write_config(root, _config())
-            _run(root, "b-first-pass", measured_at=same_second)
-            _run(root, "a-second-pass", measured_at=same_second)
-            record = json.loads(
-                record_skip(
-                    root, config_path=root / CONFIG_PATH, reason="문서만 바뀌었다"
-                ).read_text(encoding="utf-8")
+            _write_config(root, _config(exits=(0, 3)))
+            _run(root, "full-fail", measured_at="2026-07-10T00:00:00Z")
+            record = self._skip(
+                root, "skip-one", basis_run="full-fail", scenarios=["scenario-one"]
             )
 
-        self.assertEqual(record["basis"]["run_id"], "a-second-pass")
+        self.assertEqual(record["basis"]["run_id"], "full-fail")
+        self.assertEqual(record["basis"]["outcome"], "FAIL")
+        self.assertEqual(
+            record["latest_results"],
+            {"scenario-one": {"run_id": "full-fail", "result": "PASS"}},
+        )
+        self.assertNotIn("later_failure", record)
 
-    def test_a_later_failure_of_the_target_leaves_the_skip_without_a_basis(self) -> None:
+    def test_a_manifest_change_after_the_run_does_not_erase_the_basis(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _write_config(root, _config())
+            _run(root, "full-pass", measured_at="2026-07-10T00:00:00Z")
+            grown = _config()
+            scenarios = grown["scenarios"]
+            assert isinstance(scenarios, list)
+            scenarios.append(_scenario("scenario-three", ["AC-3"]))
+            grown["target_ac"] = ["AC-1", "AC-2", "AC-3"]
+            _write_config(root, grown)
+            record = self._skip(
+                root, "skip-one", basis_run="full-pass", scenarios=["scenario-one"]
+            )
+            valid = [item["run_id"] for item in read_receipts(root)]
+
+        # The aggregate no longer counts the old receipt, but the agent's basis stays.
+        self.assertEqual(valid, [])
+        self.assertEqual(record["basis"]["run_id"], "full-pass")
+
+    def test_a_later_failure_is_kept_as_a_fact_and_the_basis_stays(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             _write_config(root, _config())
             _run(root, "full-pass", measured_at="2026-07-10T00:00:00Z")
             _write_config(root, _config(exits=(0, 3)))
-            _run(root, "later-fail", measured_at="2026-07-10T00:01:00Z")
             _run(
                 root,
                 "later-partial-fail",
-                measured_at="2026-07-10T00:02:00Z",
+                measured_at="2026-07-10T00:01:00Z",
                 scenarios=["scenario-two"],
             )
-
-            def _skip(run_id: str, scenarios: list[str] | None) -> dict[str, object]:
-                path = record_skip(
-                    root,
-                    config_path=root / CONFIG_PATH,
-                    reason="변경이 닿지 않는다",
-                    scenarios=scenarios,
-                    run_id=run_id,
-                )
-                return json.loads(path.read_text(encoding="utf-8"))
-
-            whole = _skip("skip-whole", None)
-            failed_one = _skip("skip-two", ["scenario-two"])
-            untouched_one = _skip("skip-one", ["scenario-one"])
+            failed_one = self._skip(
+                root, "skip-two", basis_run="full-pass", scenarios=["scenario-two"]
+            )
+            untouched = self._skip(
+                root, "skip-one", basis_run="full-pass", scenarios=["scenario-one"]
+            )
             stream = io.StringIO()
             with contextlib.redirect_stdout(stream):
                 code = main(
@@ -449,21 +480,24 @@ class SkipRecordTests(unittest.TestCase):
                         "--project-root", str(root),
                         "--config", str(root / CONFIG_PATH),
                         "--reason", "변경이 닿지 않는다",
+                        "--scenario", "scenario-two",
+                        "--basis-run", "full-pass",
                     ]
                 )
 
-        # The journey and scenario-two failed after the pass: the pass no longer backs them.
-        self.assertIsNone(whole["basis"])
-        self.assertEqual(whole["unresolved_failure"]["run_id"], "later-partial-fail")
-        self.assertIsNone(failed_one["basis"])
-        self.assertEqual(failed_one["unresolved_failure"]["run_id"], "later-partial-fail")
-        # scenario-one passed in every run that executed it.
-        self.assertEqual(untouched_one["basis"]["run_id"], "full-pass")
-        self.assertNotIn("unresolved_failure", untouched_one)
+        self.assertEqual(failed_one["basis"]["run_id"], "full-pass")
+        self.assertEqual(failed_one["later_failure"]["run_id"], "later-partial-fail")
+        self.assertEqual(
+            failed_one["latest_results"]["scenario-two"],
+            {"run_id": "later-partial-fail", "result": "FAIL"},
+        )
+        self.assertNotIn("later_failure", untouched)
         self.assertEqual(code, 0)
-        self.assertIn("failed after the last full PASS", stream.getvalue())
+        output = stream.getvalue()
+        self.assertIn("later-partial-fail", output)
+        self.assertNotIn("nothing backs this skip", output)
 
-    def test_a_run_level_failure_after_the_pass_blocks_every_scenario(self) -> None:
+    def test_a_run_level_failure_after_the_basis_is_a_fact_for_every_scenario(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             _write_config(root, _config())
@@ -475,60 +509,14 @@ class SkipRecordTests(unittest.TestCase):
             _write_config(root, broken)
             _run(root, "health-fail", measured_at="2026-07-10T00:01:00Z")
             _write_config(root, _config())
-            record = json.loads(
-                record_skip(
-                    root,
-                    config_path=root / CONFIG_PATH,
-                    reason="변경이 닿지 않는다",
-                    scenarios=["scenario-one"],
-                ).read_text(encoding="utf-8")
+            record = self._skip(
+                root, "skip-one", basis_run="full-pass", scenarios=["scenario-one"]
             )
 
-        self.assertIsNone(record["basis"])
-        self.assertEqual(record["unresolved_failure"]["run_id"], "health-fail")
+        self.assertEqual(record["basis"]["run_id"], "full-pass")
+        self.assertEqual(record["later_failure"]["run_id"], "health-fail")
 
-    def test_only_a_target_that_passed_again_gets_its_basis_back(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            _write_config(root, _config())
-            _run(root, "full-pass", measured_at="2026-07-10T00:00:00Z")
-            broken = _config(exits=(0, 3))
-            commands = broken["commands"]
-            assert isinstance(commands, dict)
-            commands["cleanup"] = _command("raise SystemExit(5)")
-            _write_config(root, broken)
-            # scenario-two fails and cleanup fails in the same run.
-            _run(root, "two-and-cleanup-fail", measured_at="2026-07-10T00:01:00Z")
-            _write_config(root, _config(exits=(0, 3)))
-            _run(
-                root,
-                "one-passes-again",
-                measured_at="2026-07-10T00:02:00Z",
-                scenarios=["scenario-one"],
-            )
-
-            def _skip(run_id: str, scenarios: list[str]) -> dict[str, object]:
-                path = record_skip(
-                    root,
-                    config_path=root / CONFIG_PATH,
-                    reason="변경이 닿지 않는다",
-                    scenarios=scenarios,
-                    run_id=run_id,
-                )
-                return json.loads(path.read_text(encoding="utf-8"))
-
-            still_failing = _skip("skip-two", ["scenario-two"])
-            passed_again = _skip("skip-one", ["scenario-one"])
-            both = _skip("skip-both", ["scenario-one", "scenario-two"])
-
-        self.assertIsNone(still_failing["basis"])
-        self.assertEqual(
-            still_failing["unresolved_failure"]["run_id"], "two-and-cleanup-fail"
-        )
-        self.assertEqual(passed_again["basis"]["run_id"], "full-pass")
-        self.assertIsNone(both["basis"])
-
-    def test_journey_without_scenarios_needs_a_later_pass_to_clear_a_failure(self) -> None:
+    def test_journey_without_scenarios_reports_its_latest_outcome(self) -> None:
         def _plain(exit_code: int) -> dict[str, object]:
             payload = _config()
             del payload["scenarios"]
@@ -543,35 +531,23 @@ class SkipRecordTests(unittest.TestCase):
             _run(root, "pass-1", measured_at="2026-07-10T00:00:00Z")
             _write_config(root, _plain(4))
             _run(root, "fail-2", measured_at="2026-07-10T00:01:00Z")
-            blocked = json.loads(
-                record_skip(
-                    root, config_path=root / CONFIG_PATH, reason="변경이 닿지 않는다", run_id="skip-a"
-                ).read_text(encoding="utf-8")
-            )
-            _write_config(root, _plain(0))
-            _run(root, "pass-3", measured_at="2026-07-10T00:03:00Z")
-            cleared = json.loads(
-                record_skip(
-                    root, config_path=root / CONFIG_PATH, reason="변경이 닿지 않는다", run_id="skip-b"
-                ).read_text(encoding="utf-8")
-            )
+            record = self._skip(root, "skip-a", basis_run="pass-1")
 
-        self.assertIsNone(blocked["basis"])
-        self.assertEqual(blocked["unresolved_failure"]["run_id"], "fail-2")
-        self.assertEqual(cleared["basis"]["run_id"], "pass-3")
-        self.assertNotIn("unresolved_failure", cleared)
+        self.assertEqual(record["basis"]["run_id"], "pass-1")
+        self.assertEqual(record["later_failure"]["run_id"], "fail-2")
+        self.assertEqual(
+            record["latest_results"], {"journey": {"run_id": "fail-2", "result": "FAIL"}}
+        )
+        self.assertNotIn("scenarios", record)
 
-    def test_skip_record_can_name_only_some_scenarios(self) -> None:
+    def test_skip_without_a_named_basis_records_none_and_rejects_unknown_runs(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             _write_config(root, _config())
-            path = record_skip(
-                root,
-                config_path=root / CONFIG_PATH,
-                reason="scenario-one 화면은 바뀌지 않았다",
-                scenarios=["scenario-one"],
-            )
-            record = json.loads(path.read_text(encoding="utf-8"))
+            _run(root, "full-pass", measured_at="2026-07-10T00:00:00Z")
+            record = self._skip(root, "skip-none", scenarios=["scenario-one"])
+            with self.assertRaises(JourneyConfigError):
+                self._skip(root, "skip-bad", basis_run="no-such-run")
             with self.assertRaises(JourneyConfigError):
                 record_skip(
                     root,
@@ -582,11 +558,14 @@ class SkipRecordTests(unittest.TestCase):
             with self.assertRaises(JourneyConfigError):
                 record_skip(root, config_path=root / CONFIG_PATH, reason="  ")
 
-        self.assertEqual(record["scenarios"], ["scenario-one"])
-        # No full PASS exists yet, so the record says it has nothing to rely on.
+        # The tool does not pick a basis on the agent's behalf.
         self.assertIsNone(record["basis"])
+        self.assertEqual(
+            record["latest_results"],
+            {"scenario-one": {"run_id": "full-pass", "result": "PASS"}},
+        )
 
-    def test_cli_skip_writes_the_record_and_reports_a_missing_basis(self) -> None:
+    def test_cli_skip_writes_the_record_and_reports_the_facts(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             _write_config(root, _config())
@@ -608,7 +587,7 @@ class SkipRecordTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertTrue(written)
-        self.assertIn("no earlier full PASS", stream.getvalue())
+        self.assertIn("no basis run named", stream.getvalue())
         self.assertEqual(missing_reason, 2)
 
 

@@ -164,7 +164,7 @@ start가 실패하거나 service가 유예 시간 안에 종료되면 `app_not_s
 - 이때도 `start`·`health`·`cleanup`은 한 번씩 실행한다. UI 경계이면 선택한 시나리오의 화면 단계만 판정한다.
 - 담당 시나리오 중 실행하지 않은 것이 있는 AC는 `NOT_RUN`이다. 다만 실행한 시나리오가 실패했거나 그 시나리오의 화면 증거·UX 정합성 판정이 실패하면 그 AC는 `FAIL`이다.
 - 선택한 시나리오의 AC에 `FAIL`이 없으면 exit 0이다.
-- 이 receipt는 `partial=true`로 남는다. 부분 실행 receipt는 Epic 결과 요약과 outcome scorecard가 읽지 않는다. 수렴과 acceptance에서 나머지 시나리오를 다시 실행할지는 agent가 변경분을 읽고 정한다([다시 실행할지 판단하는 재료](#다시-실행할지-판단하는-재료)). 전체 통과 receipt가 한 번도 없는 journey는 전체 시나리오를 실행해야 통과로 집계된다.
+- 이 receipt는 `partial=true`로 남는다. 부분 실행 receipt는 Epic 결과 요약과 outcome scorecard가 읽지 않는다. 수렴과 acceptance에서 나머지 시나리오를 다시 실행할지는 agent가 변경분을 읽고 정한다([다시 실행할지 판단하는 재료](#다시-실행할지-판단하는-재료)). 전체 통과 receipt가 한 번도 없는 journey는 Epic 결과 요약·scorecard 집계에서 통과로 세지 않는다. Story 검수 판정은 이 집계와 별개로 시나리오별 통과 기록을 근거로 할 수 있다.
 
 `scenarios`가 없는 기존 매니페스트는 `commands.journey` 하나로 지금과 같이 실행·판정한다.
 
@@ -353,11 +353,14 @@ helper는 무엇을 다시 실행할지 정하지 않는다. 그 판단은 실�
   --project-root "$PROJECT_ROOT" \
   --config app/.maestro/dcness-journey.json \
   --reason "문서만 바뀌어 이 흐름이 지나는 화면 코드에 닿지 않는다" \
-  --scenario login-flow
+  --scenario login-flow \
+  --basis-run run-1700000000
 ```
 
 - `--reason`은 필수다. `--scenario`를 생략하면 journey 전체를 다시 실행하지 않았다는 기록이다.
-- 기록은 `evidence_dir/<run-id>/skip.json`에 남고, 기록 시점의 `code_revision`·`uncommitted_changes`, 이유, 대상 시나리오, 근거로 삼은 가장 최근 전체 통과 receipt(`basis`)를 담는다. 전체 통과 receipt가 없으면 `basis`는 `null`이고 helper가 그 사실을 출력한다. 전체 통과 receipt가 있어도 그 뒤에 같은 대상이 실패한 전체·부분 실행이 있고 다시 통과한 기록이 없으면 `basis`는 `null`이며, 그 실패 실행을 `unresolved_failure`로 기록하고 출력한다. 앱 미기동·준비 확인·정리 실패·화면 증거 누락처럼 시나리오 하나에 묶이지 않는 실패는 모든 시나리오에 적용한다. 통과는 그 대상의 가장 최근 결과일 때만 근거가 된다.
+- `--basis-run`은 agent가 근거로 삼은 실행 id다. 전체·부분 실행, PASS·FAIL 실행 모두 지목할 수 있다(FAIL 실행 안에서 통과한 시나리오를 근거로 쓸 때). 같은 journey에 없는 실행 id이면 계약 오류(exit 2)다. 생략하면 `basis`는 `null`로 남는다.
+- 기록은 `evidence_dir/<run-id>/skip.json`에 남고, 기록 시점의 `code_revision`·`uncommitted_changes`, 이유, 대상 시나리오, 지목한 근거 실행(`basis`: run id·커밋·outcome·부분 실행 여부), 대상별 가장 최근 실행 결과(`latest_results`)를 담는다. 근거 실행 뒤에 대상이 실패하고 다시 통과하지 않은 실행이 있으면 `later_failure`로 함께 기록한다. 앱 미기동·준비 확인·정리 실패·화면 증거 누락처럼 시나리오 하나에 묶이지 않는 실패는 모든 시나리오에 적용한다.
+- 도구는 근거를 고르거나 비우지 않는다. 실행 뒤 매니페스트가 바뀌어 receipt가 집계에서 빠져도 지목한 근거는 그대로 기록한다. `latest_results`와 `later_failure`는 판단 재료이며, 생략할지는 agent가 [재실행 판단 기준](agents/_shared/rerun-judgment.md)으로 정한다.
 - 이 기록은 receipt가 아니다. Epic 결과 요약과 outcome scorecard는 읽지 않으며, 통과 수에도 실행 수에도 들어가지 않는다. 다시 실행하지 않은 대상이 이후 실패했는지는 같은 `journey_id`의 뒤따르는 receipt와 이 기록을 시간 순으로 맞춰 확인한다.
 
 repository operations의 `harness/outcome_scorecard.py`는 helper receipt 중 구조가 유효하고 snapshot cutoff 안에 있는 것만 읽는다. scorecard 구현은 release artifact에 포함되지 않으며 plug-in runtime이 이를 import하지 않는다. journey PASS/전체 실행 수와 제품 AC passed/total을 각각 보존하며 guard·validator·PR 지표를 제품 outcome 분자에 넣지 않는다.

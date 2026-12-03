@@ -2014,6 +2014,7 @@ def _run_summary(payload: object, journey_id: str) -> Optional[dict[str, Any]]:
         "measured_at": measured_at,
         "finished_at": str(payload.get("finished_at") or ""),
         "run_id": str(payload.get("run_id") or ""),
+        "code_revision": str(payload.get("code_revision") or _UNKNOWN_REVISION),
         "outcome": outcome,
         "partial": payload.get("partial") is True,
         "duration_ms": _run_duration_ms(payload),
@@ -2217,6 +2218,23 @@ def _unresolved_failure(
     return max(blocking, key=lambda item: item[0])[1] if blocking else None
 
 
+def _latest_results(
+    history: list[dict[str, Any]], targets: Optional[list[str]]
+) -> dict[str, dict[str, str]]:
+    """Each target's most recent executed result, oldest-first history in."""
+    latest: dict[str, dict[str, str]] = {}
+    for run in history:
+        if targets is None:
+            latest["journey"] = {"run_id": run["run_id"], "result": run["outcome"]}
+            continue
+        for scenario_id in targets:
+            if scenario_id in run["passed_scenarios"]:
+                latest[scenario_id] = {"run_id": run["run_id"], "result": "PASS"}
+            elif scenario_id in run["failed_scenarios"]:
+                latest[scenario_id] = {"run_id": run["run_id"], "result": "FAIL"}
+    return latest
+
+
 def record_skip(
     project_root: Path | str,
     *,
@@ -2225,12 +2243,15 @@ def record_skip(
     scenarios: Optional[list[str]] = None,
     run_id: Optional[str] = None,
     recorded_at: Optional[str] = None,
+    basis_run: Optional[str] = None,
 ) -> Path:
     """Record that a journey (or some scenarios) was deliberately not re-run.
 
-    The record names the reason and the full PASS it relies on, so a later
-    failure of a skipped target can be traced back to this decision. It is not
-    a receipt: the Epic summary and the scorecard never read it.
+    The record keeps the agent's reason, the run the agent says it relies on
+    (full or partial, PASS or FAIL), each target's latest result, and any
+    failure of a target after that run. These are facts for the agent's
+    judgment, not a verdict. It is not a receipt: the Epic summary and the
+    scorecard never read it.
     """
     root, resolved_config, config, evidence_root = validate_config(
         project_root, config_path=config_path
@@ -2253,42 +2274,33 @@ def record_skip(
     if _parse_ts(selected_recorded_at) is None:
         raise JourneyConfigError("recorded_at must be ISO-8601")
     journey_id = config["journey_id"]
-    passes = [
-        receipt
-        for receipt in read_receipts(root)
-        if receipt["journey_id"] == journey_id and receipt["outcome"] == "PASS"
-    ]
+    history = _journey_runs(root, journey_id)
+    # The agent names the run it relies on; the tool records that choice and the
+    # facts around it, and never picks or vetoes a basis on the agent's behalf.
     basis: Optional[dict[str, Any]] = None
-    if passes:
-        latest = max(
-            passes,
-            key=lambda item: (
-                _parse_ts(item["measured_at"]),
-                str(item.get("finished_at") or ""),
-                _written_ns(root / item["receipt_path"]),
-                str(item["run_id"]),
-            ),
+    later_failure: Optional[dict[str, Any]] = None
+    if basis_run is not None:
+        position = next(
+            (index for index, run in enumerate(history) if run["run_id"] == basis_run),
+            None,
         )
+        if position is None:
+            raise JourneyConfigError(f"basis run not found for this journey: {basis_run}")
+        named = history[position]
         basis = {
-            "run_id": latest["run_id"],
-            "measured_at": latest["measured_at"],
-            "code_revision": latest.get("code_revision", _UNKNOWN_REVISION),
-            "receipt_path": latest["receipt_path"],
+            "run_id": named["run_id"],
+            "measured_at": named["measured_at"],
+            "code_revision": named["code_revision"],
+            "outcome": named["outcome"],
+            "partial": named["partial"],
         }
-    unresolved: Optional[dict[str, Any]] = None
-    if basis is not None:
-        history = _journey_runs(root, journey_id)
-        position = max(
-            (index for index, run in enumerate(history) if run["run_id"] == basis["run_id"]),
-            default=len(history) - 1,
-        )
         failure = _unresolved_failure(history[position + 1 :], skipped)
         if failure is not None:
-            unresolved = {
+            later_failure = {
                 "run_id": failure["run_id"],
                 "measured_at": failure["measured_at"],
             }
-            basis = None
+    latest_results = _latest_results(history, skipped)
     run_dir = evidence_root / selected_run_id
     try:
         run_dir.mkdir(parents=True, exist_ok=False)
@@ -2305,11 +2317,12 @@ def record_skip(
         "uncommitted_changes": _uncommitted_changes(root),
         "reason": reason.strip(),
         "basis": basis,
+        "latest_results": latest_results,
     }
     if skipped is not None:
         record["scenarios"] = skipped
-    if unresolved is not None:
-        record["unresolved_failure"] = unresolved
+    if later_failure is not None:
+        record["later_failure"] = later_failure
     path = run_dir / "skip.json"
     _write_receipt(path, record)
     return path
@@ -2346,6 +2359,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         default=None,
         help="scenario that was not re-run (repeatable); omit for the whole journey",
     )
+    skip_parser.add_argument(
+        "--basis-run",
+        default=None,
+        help="run id the skip relies on (full or partial, PASS or FAIL)",
+    )
     validate_parser = subparsers.add_parser(
         "validate", help="check one journey contract without running it"
     )
@@ -2377,6 +2395,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 reason=args.reason,
                 scenarios=args.scenarios,
                 run_id=args.run_id,
+                basis_run=args.basis_run,
             )
         except JourneyConfigError as exc:
             print(f"[product-journey] contract error: {exc}", file=sys.stderr)
@@ -2384,21 +2403,22 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(skip_path)
         skip_record = json.loads(skip_path.read_text(encoding="utf-8"))
         basis = skip_record["basis"]
-        if "unresolved_failure" in skip_record:
-            print(
-                "[product-journey] this target failed after the last full PASS "
-                f"(run={skip_record['unresolved_failure']['run_id']}) and has not "
-                "passed since: nothing backs this skip"
-            )
-        elif basis is None:
-            print(
-                "[product-journey] no earlier full PASS of this journey: "
-                "nothing backs this skip"
-            )
+        if basis is None:
+            print("[product-journey] no basis run named")
         else:
             print(
-                f"[product-journey] relies on PASS run={basis['run_id']} "
+                f"[product-journey] relies on {basis['outcome']} run={basis['run_id']} "
                 f"code_revision={basis['code_revision']}"
+            )
+        for target, latest in skip_record["latest_results"].items():
+            print(
+                f"[product-journey] latest {target}: {latest['result']} "
+                f"run={latest['run_id']}"
+            )
+        if "later_failure" in skip_record:
+            print(
+                "[product-journey] a skipped target failed after the basis "
+                f"(run={skip_record['later_failure']['run_id']}) and has not passed since"
             )
         return 0
     try:
