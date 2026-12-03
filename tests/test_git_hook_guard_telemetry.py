@@ -68,8 +68,7 @@ class GitHookGuardTelemetryTests(unittest.TestCase):
             )
 
     def test_pre_commit_feature_branch_passes_without_python_gate_script(self) -> None:
-        # 외부 활성 프로젝트에는 scripts/check_python_tests.sh 가 없다 — python 게이트는
-        # 스크립트가 있는 repo(사실상 dcness self)에서만 돌고, 부재 시 commit 을 막지 않는다.
+        # 외부 활성 프로젝트의 feature 브랜치 commit 은 main-block 외 다른 검사로 막지 않는다.
         with TemporaryDirectory() as td:
             root = Path(td)
             _git(root, "init")
@@ -85,6 +84,50 @@ class GitHookGuardTelemetryTests(unittest.TestCase):
             )
 
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
+    def test_self_commit_hooks_do_not_run_full_unit_suite(self) -> None:
+        # dcness self 커밋 전 단계는 전체 unit suite 를 돌리지 않는다 — 전체 실행은 PR CI 전용.
+        # self 저장소 구성(scripts/ 아래 검사 스크립트 포함)을 그대로 옮긴 repo 에서 하네스 코드와
+        # 실패하는 테스트를 stage 해도 두 commit 훅이 테스트를 실행하지 않고 통과해야 한다.
+        hooks = {
+            "git pre-commit": (["sh", str(ROOT / "scripts" / "hooks" / "pre-commit")], None),
+            "cc-pre-commit": (
+                ["sh", str(ROOT / "scripts" / "hooks" / "cc-pre-commit.sh")],
+                json.dumps(
+                    {"tool_name": "Bash", "tool_input": {"command": "git commit -m wip"}}
+                ),
+            ),
+        }
+        for label, (cmd, stdin) in hooks.items():
+            with self.subTest(hook=label), TemporaryDirectory() as td:
+                root = Path(td)
+                _git(root, "init")
+                _git(root, "checkout", "-b", "feature/self_work")
+                shutil.copytree(ROOT / "scripts", root / "scripts")
+                (root / "harness").mkdir()
+                (root / "harness" / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
+                (root / "tests").mkdir()
+                (root / "tests" / "test_full_suite_sentinel.py").write_text(
+                    "import unittest\n\n"
+                    "class Sentinel(unittest.TestCase):\n"
+                    "    def test_fails_if_run(self):\n"
+                    "        self.fail('full unit suite ran before commit')\n",
+                    encoding="utf-8",
+                )
+                _git(root, "add", "harness", "tests")
+
+                result = subprocess.run(
+                    cmd,
+                    cwd=str(root),
+                    env=_env(),
+                    input=stdin,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertNotIn("full unit suite ran", result.stderr + result.stdout)
 
     def test_inactive_pre_commit_block_does_not_create_telemetry(self) -> None:
         # 비활성 외부 프로젝트: main-block 차단은 유지하되 telemetry 는 남기지 않는다
