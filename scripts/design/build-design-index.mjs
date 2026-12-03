@@ -83,11 +83,11 @@ function renderReadme({ models, screens, journeys, transitionCount, command, sou
     .reduce((count, screen) => count + screen.variants.length, 0);
   const journeyRows = built.length
     ? built.map(journey =>
-      `| [${journey.file}](boards/${journey.file}) | ${journey.name} | ${journey.nodes.join(' → ')} | ${journey.arrows.length} |`).join('\n')
+      `| [${journey.file}](boards/${journey.file}) | ${journey.name} | ${journey.route} | ${journey.arrows.length} |`).join('\n')
     : '| — | 선언된 여정 없음 | — | 0 |';
   const omittedRows = omitted.length
-    ? omitted.map(journey => `| ${journey.name} | ${journey.reason} | ${journey.skipped.join('<br>') || '—'} |`).join('\n')
-    : '| — | 없음 | — |';
+    ? omitted.map(journey => `| \`${journey.model.uxFlowRelative}\` | ${journey.name} | ${journey.reason} | ${journey.missingScreens.join(', ') || '—'} | ${journey.skipped.join('<br>') || '—'} |`).join('\n')
+    : '| — | 없음 | — | — | — |';
   const screenRows = [...screens.values()].map(screen => {
     const meta = screenMetadata(models, screen);
     const axes = screen.axes.length ? screen.axes.join(' × ') : '단일 변형';
@@ -116,8 +116,8 @@ ${journeyRows}
 
 ## 보드를 만들지 않은 여정
 
-| 여정 | 사유 | 제외 상세 |
-|---|---|---|
+| ux-flow | 여정 | 사유 | 확정본 없는 화면 | 제외 상세 |
+|---|---|---|---|---|
 ${omittedRows}
 
 ## 변형 전수 보드 — 화면 안
@@ -146,19 +146,33 @@ function renderIndex({ project, models, screens, journeys, transitionCount, comm
   const omitted = journeys.filter(journey => !journey.wanted);
   const totalVariants = [...screens.values()]
     .reduce((count, screen) => count + screen.variants.length, 0);
-  const journeySection = built.length
-    ? `<section>
-    <h2>여정 <small>화면 사이</small></h2>
-    <div class="cards">
+  const cards = built.length
+    ? `    <div class="cards">
 ${built.map(journey => `      <a class="card journey-card" href="boards/${escapeHtml(journey.file)}">
         <span>${escapeHtml(journey.unit)} · ${escapeHtml(journey.id)}</span>
         <strong>${escapeHtml(journey.name)}</strong>
-        <p>${escapeHtml(journey.nodes.join(' → '))}</p>
+        <p>${escapeHtml(journey.route)}</p>
         <small>화면 ${journey.nodes.length} · 전이 ${journey.arrows.length}</small>
       </a>`).join('\n')}
     </div>
-${omitted.length ? `    <p class="note">보드를 만들지 않은 여정 — ${omitted.map(journey => `${escapeHtml(journey.name)} (${escapeHtml(journey.reason)})`).join(' · ')}</p>` : ''}
-  </section>`
+`
+    : '';
+  const omittedList = omitted.length
+    ? `    <details class="note">
+      <summary>보드를 만들지 않은 여정 ${omitted.length}개 — 확정본 사이 전이가 2개 이상이어야 보드를 만든다</summary>
+      <table>
+        <thead><tr><th>ux-flow</th><th>여정</th><th>사유</th><th>확정본 없는 화면</th></tr></thead>
+        <tbody>
+${omitted.map(journey => `          <tr><td><code>${escapeHtml(journey.model.uxFlowRelative)}</code></td><td>${escapeHtml(journey.name)}</td><td>${escapeHtml(journey.reason)}</td><td>${escapeHtml(journey.missingScreens.join(', ') || '—')}</td></tr>`).join('\n')}
+        </tbody>
+      </table>
+    </details>
+`
+    : '';
+  const journeySection = journeys.length
+    ? `<section>
+    <h2>여정 <small>화면 사이</small></h2>
+${cards}${omittedList}  </section>`
     : '';
   const screenLinks = [...screens.values()].map(screen => {
     const meta = screenMetadata(models, screen);
@@ -188,6 +202,9 @@ ${omitted.length ? `    <p class="note">보드를 만들지 않은 여정 — ${
     ul { display: flex; flex-wrap: wrap; gap: .7rem; padding: 0; list-style: none; }
     li { display: flex; gap: .5rem; padding: .7rem 1rem; border-radius: 999px; background: #fff; }
     a { color: inherit; }
+    details { margin-top: 1rem; } summary { cursor: pointer; }
+    table { width: 100%; margin-top: .6rem; border-collapse: collapse; background: #fff; color: #24211d; font-size: .9rem; }
+    th, td { padding: .45rem .6rem; border-bottom: 1px solid #e4ddd3; text-align: left; vertical-align: top; }
   </style>
 </head>
 <body>

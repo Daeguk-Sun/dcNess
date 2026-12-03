@@ -355,6 +355,62 @@ class DesignVariantsGeneratorTests(unittest.TestCase):
             board.index('data-node-id="detail"'),
         )
 
+    def test_journey_card_summary_follows_declared_travel_order(self) -> None:
+        flow = _ux_flow().replace(
+            "Review --> Detail: 검토 완료",
+            "Review --> Detail: 검토 완료\n          Review --> Home: 다시 보기",
+            1,
+        ).replace(
+            "- Home --> Review\n- Review --> Detail",
+            "- Home --> Review\n- Review --> Home",
+        )
+        self.ux_flow.write_text(flow, encoding="utf-8")
+
+        self._generate_all()
+
+        index = (self.design / "index.html").read_text(encoding="utf-8")
+        self.assertIn("<p>home → review → home</p>", index)
+        readme = (self.design / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| home → review → home |", readme)
+        board = (
+            self.design / "boards" / "journey-review-notice.html"
+        ).read_text(encoding="utf-8")
+        self.assertLess(
+            board.index('data-node-id="review"'),
+            board.index('data-node-id="home"'),
+        )
+
+    def test_omitted_journeys_render_one_row_each_with_missing_screens(self) -> None:
+        flow = _ux_flow().replace(
+            "| missing-screen | 설정 진입 |",
+            "| missing-screen | 설정 진입 |\n| settings-only | 설정만 보기 |",
+        ).replace(
+            "- Settings --> Detail\n",
+            "- Settings --> Detail\n\n#### Goal settings-only\n\n- Home --> Settings\n",
+        )
+        self.ux_flow.write_text(flow, encoding="utf-8")
+
+        self._generate_all()
+
+        index = (self.design / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn('<p class="note">보드를 만들지 않은 여정 —', index)
+        self.assertIn("<details", index)
+        self.assertIn("보드를 만들지 않은 여정 2개", index)
+        rows = [
+            row for row in index.split("<tr>")[1:]
+            if "docs/epics/epic-ui/ux-flow.md" in row
+        ]
+        self.assertEqual(len(rows), 2)
+        for name, row in zip(("설정 진입", "설정만 보기"), rows):
+            self.assertIn(name, row)
+            self.assertIn("S04", row)
+            self.assertIn("2개 이상 필요", row)
+        readme = (self.design / "README.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "| `docs/epics/epic-ui/ux-flow.md` | 설정 진입 |", readme
+        )
+        self.assertIn("| S04 |", readme)
+
     def test_screen_states_uses_row_and_column_axes_without_copying_screens(self) -> None:
         self._run("build-screen-states.mjs")
 
