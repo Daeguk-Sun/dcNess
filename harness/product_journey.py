@@ -1952,6 +1952,35 @@ def _written_ns(path: Path) -> int:
         return 0
 
 
+def _history_roots(project_root: Path) -> list[Path]:
+    """The project root, plus the main worktree when this is a linked worktree.
+
+    Run records live under each worktree's ignored evidence directory, so a
+    fresh linked worktree would otherwise see no earlier run at all. Reading
+    the main worktree's records too is advisory; any git failure keeps only
+    the project root.
+    """
+    roots = [project_root]
+    try:
+        completed = subprocess.run(  # nosec B603 B607
+            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            cwd=project_root,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return roots
+    common = Path(completed.stdout.strip())
+    if completed.returncode != 0 or common.name != ".git":
+        return roots
+    main_root = common.parent
+    if main_root.resolve() != project_root.resolve():
+        roots.append(main_root)
+    return roots
+
+
 def _journey_runs(project_root: Path, journey_id: str) -> list[dict[str, Any]]:
     """Every recorded run of one journey, oldest first, partial runs included.
 
@@ -1961,13 +1990,20 @@ def _journey_runs(project_root: Path, journey_id: str) -> list[dict[str, Any]]:
     record that cannot be reduced is dropped on its own: history is advisory
     and must never change the result of the run that prints it.
     """
-    evidence_root = project_root / EVIDENCE_ROOT_REL
-    if not evidence_root.is_dir():
-        return []
     runs: list[dict[str, Any]] = []
-    for path in sorted(evidence_root.rglob("receipt.json")):
-        if path.is_symlink():
+    # Only the same receipt file reached twice (an evidence dir linked to the
+    # main worktree) is a duplicate; distinct runs may share an id and second.
+    seen: set[Path] = set()
+    paths = [
+        path
+        for root in _history_roots(project_root)
+        if (root / EVIDENCE_ROOT_REL).is_dir()
+        for path in sorted((root / EVIDENCE_ROOT_REL).rglob("receipt.json"))
+    ]
+    for path in paths:
+        if path.is_symlink() or path.resolve() in seen:
             continue
+        seen.add(path.resolve())
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
             run = _run_summary(payload, journey_id)
@@ -2221,14 +2257,24 @@ def _unresolved_failure(
 def _latest_results(
     history: list[dict[str, Any]], targets: Optional[list[str]]
 ) -> dict[str, dict[str, str]]:
-    """Each target's most recent executed result, oldest-first history in."""
+    """Each target's most recent result, oldest-first history in.
+
+    Same per-target reading as `_unresolved_failure`: a failure not tied to one
+    scenario (start, health, cleanup, screen evidence) fails every scenario the
+    run covered, even ones that exited 0.
+    """
     latest: dict[str, dict[str, str]] = {}
     for run in history:
         if targets is None:
             latest["journey"] = {"run_id": run["run_id"], "result": run["outcome"]}
             continue
         for scenario_id in targets:
-            if scenario_id in run["passed_scenarios"]:
+            if run["run_level_failure"] and (
+                scenario_id in run["declared_scenarios"]
+                or scenario_id in run["passed_scenarios"]
+            ):
+                latest[scenario_id] = {"run_id": run["run_id"], "result": "FAIL"}
+            elif scenario_id in run["passed_scenarios"]:
                 latest[scenario_id] = {"run_id": run["run_id"], "result": "PASS"}
             elif scenario_id in run["failed_scenarios"]:
                 latest[scenario_id] = {"run_id": run["run_id"], "result": "FAIL"}
@@ -2280,12 +2326,14 @@ def record_skip(
     basis: Optional[dict[str, Any]] = None
     later_failure: Optional[dict[str, Any]] = None
     if basis_run is not None:
-        position = next(
-            (index for index, run in enumerate(history) if run["run_id"] == basis_run),
-            None,
-        )
-        if position is None:
+        matches = [index for index, run in enumerate(history) if run["run_id"] == basis_run]
+        if not matches:
             raise JourneyConfigError(f"basis run not found for this journey: {basis_run}")
+        if len(matches) > 1:
+            raise JourneyConfigError(
+                f"basis run id is recorded more than once across worktrees: {basis_run}"
+            )
+        position = matches[0]
         named = history[position]
         basis = {
             "run_id": named["run_id"],
@@ -2293,6 +2341,7 @@ def record_skip(
             "code_revision": named["code_revision"],
             "outcome": named["outcome"],
             "partial": named["partial"],
+            "run_level_failure": named["run_level_failure"],
         }
         failure = _unresolved_failure(history[position + 1 :], skipped)
         if failure is not None:

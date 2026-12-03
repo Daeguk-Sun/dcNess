@@ -358,8 +358,9 @@ helper는 무엇을 다시 실행할지 정하지 않는다. 그 판단은 실�
 ```
 
 - `--reason`은 필수다. `--scenario`를 생략하면 journey 전체를 다시 실행하지 않았다는 기록이다.
-- `--basis-run`은 agent가 근거로 삼은 실행 id다. 전체·부분 실행, PASS·FAIL 실행 모두 지목할 수 있다(FAIL 실행 안에서 통과한 시나리오를 근거로 쓸 때). 같은 journey에 없는 실행 id이면 계약 오류(exit 2)다. 생략하면 `basis`는 `null`로 남는다.
-- 기록은 `evidence_dir/<run-id>/skip.json`에 남고, 기록 시점의 `code_revision`·`uncommitted_changes`, 이유, 대상 시나리오, 지목한 근거 실행(`basis`: run id·커밋·outcome·부분 실행 여부), 대상별 가장 최근 실행 결과(`latest_results`)를 담는다. 근거 실행 뒤에 대상이 실패하고 다시 통과하지 않은 실행이 있으면 `later_failure`로 함께 기록한다. 앱 미기동·준비 확인·정리 실패·화면 증거 누락처럼 시나리오 하나에 묶이지 않는 실패는 모든 시나리오에 적용한다.
+- `--basis-run`은 agent가 근거로 삼은 실행 id다. 전체·부분 실행, PASS·FAIL 실행 모두 지목할 수 있다(FAIL 실행 안에서 통과한 시나리오를 근거로 쓸 때). 같은 journey에 없는 실행 id이거나, 메인·linked worktree 기록에 같은 실행 id가 둘 이상 있어 하나로 정할 수 없으면 계약 오류(exit 2)다. 생략하면 `basis`는 `null`로 남는다.
+- 기록은 `evidence_dir/<run-id>/skip.json`에 남고, 기록 시점의 `code_revision`·`uncommitted_changes`, 이유, 대상 시나리오, 지목한 근거 실행(`basis`: run id·커밋·outcome·부분 실행 여부·실행 단위 실패 여부), 대상별 가장 최근 실행 결과(`latest_results`)를 담는다. 시나리오가 exit 0이어도 그 실행에 실행 단위 실패가 있으면 `latest_results`는 그 시나리오를 `FAIL`로 표시한다. 근거 실행 뒤에 대상이 실패하고 다시 통과하지 않은 실행이 있으면 `later_failure`로 함께 기록한다. 앱 미기동·준비 확인·정리 실패·화면 증거 누락처럼 시나리오 하나에 묶이지 않는 실패는 모든 시나리오에 적용한다.
+- linked worktree 에서 실행하면 실행 이력과 `--basis-run` 조회는 그 worktree 와 메인 worktree 의 기록을 함께 읽는다. 메인 worktree 는 linked worktree 의 기록을 읽지 않는다.
 - 도구는 근거를 고르거나 비우지 않는다. 실행 뒤 매니페스트가 바뀌어 receipt가 집계에서 빠져도 지목한 근거는 그대로 기록한다. `latest_results`와 `later_failure`는 판단 재료이며, 생략할지는 agent가 [재실행 판단 기준](agents/_shared/rerun-judgment.md)으로 정한다.
 - 이 기록은 receipt가 아니다. Epic 결과 요약과 outcome scorecard는 읽지 않으며, 통과 수에도 실행 수에도 들어가지 않는다. 다시 실행하지 않은 대상이 이후 실패했는지는 같은 `journey_id`의 뒤따르는 receipt와 이 기록을 시간 순으로 맞춰 확인한다.
 

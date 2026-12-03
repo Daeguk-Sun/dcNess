@@ -516,6 +516,27 @@ class SkipRecordTests(unittest.TestCase):
         self.assertEqual(record["basis"]["run_id"], "full-pass")
         self.assertEqual(record["later_failure"]["run_id"], "health-fail")
 
+    def test_a_run_level_failure_is_not_reported_as_a_scenario_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            broken = _config()
+            commands = broken["commands"]
+            assert isinstance(commands, dict)
+            commands["cleanup"] = _command("raise SystemExit(5)")
+            _write_config(root, broken)
+            # Both scenarios exit 0, then cleanup fails: the run as a whole failed.
+            _run(root, "cleanup-fail", measured_at="2026-07-10T00:00:00Z")
+            _write_config(root, _config())
+            record = self._skip(
+                root, "skip-one", basis_run="cleanup-fail", scenarios=["scenario-one"]
+            )
+
+        self.assertEqual(
+            record["latest_results"],
+            {"scenario-one": {"run_id": "cleanup-fail", "result": "FAIL"}},
+        )
+        self.assertIs(record["basis"]["run_level_failure"], True)
+
     def test_journey_without_scenarios_reports_its_latest_outcome(self) -> None:
         def _plain(exit_code: int) -> dict[str, object]:
             payload = _config()
@@ -589,6 +610,71 @@ class SkipRecordTests(unittest.TestCase):
         self.assertTrue(written)
         self.assertIn("no basis run named", stream.getvalue())
         self.assertEqual(missing_reason, 2)
+
+
+class LinkedWorktreeHistoryTests(unittest.TestCase):
+    """A fresh linked worktree still sees the runs recorded in the main worktree."""
+
+    def test_history_and_skip_basis_read_the_main_worktree_runs(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            main_root = Path(directory) / "main"
+            main_root.mkdir()
+            _git_project(main_root)
+            _run(main_root, "main-pass", measured_at="2026-07-10T00:00:00Z")
+            linked = Path(directory) / "linked"
+            _git(main_root, "worktree", "add", "-q", str(linked), "-b", "work")
+            _run(linked, "linked-fail-free", measured_at="2026-07-10T00:01:00Z")
+            history = journey_history(linked, "fixture-judgment-journey")
+            record = json.loads(
+                record_skip(
+                    linked,
+                    config_path=linked / CONFIG_PATH,
+                    reason="변경이 닿지 않는다",
+                    scenarios=["scenario-one"],
+                    run_id="skip-linked",
+                    basis_run="main-pass",
+                ).read_text(encoding="utf-8")
+            )
+            main_history = journey_history(main_root, "fixture-judgment-journey")
+
+        self.assertEqual(history["runs"], 2)
+        self.assertEqual(record["basis"]["run_id"], "main-pass")
+        # The main worktree does not read linked worktrees' records.
+        self.assertEqual(main_history["runs"], 1)
+
+    def test_runs_of_both_worktrees_with_the_same_id_and_second_are_both_kept(self) -> None:
+        same_second = "2026-07-10T00:00:00Z"
+        with tempfile.TemporaryDirectory() as directory:
+            main_root = Path(directory) / "main"
+            main_root.mkdir()
+            _git_project(main_root)
+            linked = Path(directory) / "linked"
+            _git(main_root, "worktree", "add", "-q", str(linked), "-b", "work")
+            _run(main_root, "run-1", measured_at=same_second)
+            _run(linked, "run-1", measured_at=same_second)
+            history = journey_history(linked, "fixture-judgment-journey")
+            with self.assertRaises(JourneyConfigError):
+                record_skip(
+                    linked,
+                    config_path=linked / CONFIG_PATH,
+                    reason="변경이 닿지 않는다",
+                    basis_run="run-1",
+                )
+
+        self.assertEqual(history["runs"], 2)
+
+    def test_an_evidence_dir_linked_to_the_main_worktree_is_read_once(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            main_root = Path(directory) / "main"
+            main_root.mkdir()
+            _git_project(main_root)
+            _run(main_root, "main-pass", measured_at="2026-07-10T00:00:00Z")
+            linked = Path(directory) / "linked"
+            _git(main_root, "worktree", "add", "-q", str(linked), "-b", "work")
+            (linked / ".dcness-work").symlink_to(main_root / ".dcness-work")
+            history = journey_history(linked, "fixture-judgment-journey")
+
+        self.assertEqual(history["runs"], 1)
 
 
 class NotRerunIsNotAPassTests(unittest.TestCase):
