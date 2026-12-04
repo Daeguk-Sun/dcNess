@@ -9,7 +9,7 @@ description: 내부 UI 기준 확보 wrapper. draft 후보 생성, 사용자 PIC
 
 ## 목적
 
-UI 기준을 `docs/design-variants/`에 남긴다. 사람은 후보를 PICK하고 생성 결과를 검수한다. 화면·전이·여정의 값과 보드 배치는 agent 산출물과 생성기가 소유한다.
+UI 기준을 `docs/design-variants/`에 남긴다. 사람은 후보를 PICK하고 생성 결과를 검수한다. 화면·전이·여정의 의미와 보드 배치는 메인이 진본을 읽어 작성한다.
 
 산출물 계약의 진본은 [`docs/plugin/design-variants.md`](../../docs/plugin/design-variants.md)다. 이 스킬은 계약을 반복하지 않고 실행 순서와 권한만 소유한다.
 
@@ -26,7 +26,7 @@ UI 기준을 `docs/design-variants/`에 남긴다. 사람은 후보를 PICK하�
 3. draft가 필요하면 foreground designer를 호출한다. designer는 `drafts/`에 확정본과 같은 형식의 후보만 만든다.
 4. 후보를 사용자에게 제시해 PICK을 받는다. NG면 다시 만들고, OK면 선택본을 같은 이름의 `screens/<screen-id>.html`로 이동한다.
 5. 같은 화면의 탈락 후보만 제거한다. 다른 화면 후보는 보존한다.
-6. plugin 소유 보드·진입점 생성기 3종을 실행하고 각각 `--check`를 통과시킨다. designer 또는 메인이 확정 목업·ux-flow를 읽어 `prototype.html`을 작성한 뒤 `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root .`로 검증하고 실패를 수정한다. 가능한 환경에서는 `--browser`와 클릭 여정 smoke를 수행하고, 미연결·도달 불가 목록 및 미실행 이유를 호출자에게 반환한다.
+6. 메인이 확정 목업과 모든 ux-flow를 읽어 보드·입구 페이지를 LLM으로 작성하고 `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-boards.mjs" --project-root .` 실행 → 실패 수정 → 재검증한다. 화면 그림은 확정 목업 iframe만 쓴다. designer 또는 메인이 확정 목업·ux-flow를 읽어 `prototype.html`을 작성한 뒤 `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root .`로 검증하고 실패를 수정한다. 가능한 환경에서는 `--browser`와 클릭 여정 smoke를 수행하고, 미연결·도달 불가 목록 및 미실행 이유를 호출자에게 반환한다.
 7. 확정본 경로, 보드 경로, 핵심 node-id, 의도적 차이를 호출자에게 반환한다.
 
 사용자 PICK 대기 중에는 결론을 내리지 않는다.
@@ -41,8 +41,7 @@ UI 기준을 `docs/design-variants/`에 남긴다. 사람은 후보를 PICK하�
 ## 권한
 
 - designer: `docs/design-variants/drafts/`만 write
-- 메인: PICK, 순수 이동, 후보 정리, 생성기 실행
-- 생성기: 보드·두 진입점·프로토타입 전량과 프로젝트 포인터 한 줄 소유
+- 메인: PICK, 순수 이동, 후보 정리, 보드·두 진입점·프로토타입 작성 및 검증, 프로젝트 포인터 갱신
 - 프로젝트: `_lib/` 수정 금지
 
 `canvas-design`은 helper begin/end-step 비대상 main-owned checkpoint다. designer Agent의 spawn/완료만 SubagentStart/PostToolUse lifecycle hook이 기록한다.

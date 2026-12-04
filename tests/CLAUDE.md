@@ -33,8 +33,8 @@
 - [test_provider_chain.py](test_provider_chain.py), [test_impl_loop_launch.py](test_impl_loop_launch.py),
   [test_provider_failure_cache.py](test_provider_failure_cache.py): `/impl-loop` provider 실행 체인.
   `test_provider_chain.py`는 이 모듈에서 가장 큰 파일이다.
-- [test_design_variants_generator.py](test_design_variants_generator.py),
-  [design_variants_browser_smoke.mjs](design_variants_browser_smoke.mjs): 디자인 보드 생성 스크립트와
+- [test_boards_validator.py](test_boards_validator.py),
+  [design_variants_browser_smoke.mjs](design_variants_browser_smoke.mjs): LLM 작성 디자인 보드 검증기와
   보드 런타임. 뒤 파일은 headless Chrome 이 필요하고 `unittest discover` 에 포함되지 않는다.
 - [test_guard_core.py](test_guard_core.py), [test_ci_workflows_install.py](test_ci_workflows_install.py):
   guard 공통 판정 계약과 CI workflow 복사 설치.

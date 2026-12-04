@@ -273,5 +273,18 @@ if (!errors.some(x=>x.includes('fixture console error')) || !errors.some(x=>x.in
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+
+    def test_flow_inventory_aliases_survive_presentation_parser_removal(self):
+        flow = self.root / 'docs/epics/sample/ux-flow.md'
+        flow.write_text('| ID | 이름 | 설명 | 목업 |\n| S1 | 시작 | 설명 | screens/A.html |\n'
+                        '| S2 | 다음 | 설명 | screens/B.html |\n'
+                        '## 다른 제목\n```mermaid\nstateDiagram-v2\n'
+                        'state "시작 (S1)" as First\nstate "다음 (S2)" as Next\n'
+                        'First --> Next : 이동\n```\n'
+                        '```json dcness-journey-contract\n{"journeyHeadingPattern":"["}\n```')
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['unconnected'], [])
+
 if __name__ == '__main__':
     unittest.main()

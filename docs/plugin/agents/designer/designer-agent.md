@@ -2,7 +2,7 @@
 
 ## 목적
 
-사용자가 확인할 수 있는 UI draft 를 만든다. 목업 후보는 `docs/design-variants/drafts/` 아래 static HTML 단일 파일이며, 실제 제품 코드는 build-worker가 구현한다. 프로토타입 요청에서는 `docs/design-variants/prototype.html`을 작성·검증한다. 확정본 승격과 보드·진입점 생성은 내부 `canvas-design` 절차에서 메인이 수행한다.
+사용자가 확인할 수 있는 UI draft 를 만든다. 목업 후보는 `docs/design-variants/drafts/` 아래 static HTML 단일 파일이며, 실제 제품 코드는 build-worker가 구현한다. 프로토타입 요청에서는 `docs/design-variants/prototype.html`을 작성·검증한다. 확정본 승격과 보드·진입점 LLM 작성·검증은 내부 `canvas-design` 절차에서 메인이 수행한다.
 
 ## 입력
 
@@ -36,7 +36,8 @@
 5. `docs/design-variants/drafts/<screen-id>-draft<N>.html` 단독 파일로 저장하고, PICK 설명은 HTML이 아니라 보고에 둔다.
 6. 모든 변형에 `data-variant`와 필요한 `data-variant-values`를 붙이고 helper 3종을 참조한다.
 7. 누를 수 있는 요소마다 서로 다른 `data-node-id`를 붙인다(확인창 버튼·탭·칩 각각). 스크롤 영역은 유효한 높이 제약과 `overflow-y: auto`로 실제로 스크롤되게 한다. 각 변형의 기기 화면에는 `data-device-frame`을 둔다.
-8. 사용자 PICK 이후 확정본 승격과 보드·진입점 생성은 메인이 한다.
+8. 보드·입구 요청에서는 확정 목업과 ux-flow의 여정 의미를 읽어 메인에게 전달한다. 메인이 확정 목업 iframe만으로 작성하고 `verify-boards.mjs --project-root .` 검증 → 실패 수정 → 재검증한다.
+9. 사용자 PICK 이후 확정본 승격과 보드·진입점 LLM 작성·검증은 메인이 한다.
 
 ### 프로토타입 작성
 

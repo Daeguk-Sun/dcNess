@@ -57,7 +57,7 @@ dcNess 의 기본 공개 workflow 는 제품 생명주기 기준으로 계획 / 
 | `design-ux` | `/design` dispatcher 가 UI epic 의 UX 산출물이 아직 durable 하지 않다고 판정했을 때 호출하는 내부 stage 1. `ux-flow.md` / `docs/design.md` / `docs/design-variants/` 확정본을 자체 PR 로 머지하며 공개 진입점으로 노출하지 않음 |
 | `design-system` | `/design` dispatcher 가 UI-less epic 이거나 UX stage 완료 epic 이라고 판정했을 때 호출하는 내부 stage 2. 기존 system/module 설계 pack 계약을 자체 PR 로 머지하며 공개 진입점으로 노출하지 않음 |
 
-`canvas-design` 은 시각 기준 확보를 각 workflow 안에 중복 기술하지 않기 위한 내부 wrapper 다. 확정본 SSOT 는 `docs/design-variants/screens/` 이며, designer 는 `drafts/` 만 쓰고 메인이 PICK과 승격을 소유한다. 파생 보드와 진입점은 생성기가 갱신한다. `/ux` 는 이 경로를 얇게 감싸고, `/impl` 과 `/impl-loop` 은 확정 목업 경로와 node-id 매핑을 구현자에게 전달한다.
+`canvas-design` 은 시각 기준 확보를 각 workflow 안에 중복 기술하지 않기 위한 내부 wrapper 다. 확정본 SSOT 는 `docs/design-variants/screens/` 이며, designer 는 `drafts/` 만 쓰고 메인이 PICK과 승격을 소유한다. 파생 보드와 진입점은 메인이 확정 목업·ux-flow를 읽어 LLM으로 작성하고 결정적 검증기로 검사한다. `/ux` 는 이 경로를 얇게 감싸고, `/impl` 과 `/impl-loop` 은 확정 목업 경로와 node-id 매핑을 구현자에게 전달한다.
 
 `design-ux` 와 `design-system` 은 `/design` 의 내부 stage 다. 사용자가 stage 이름을 호출하지 않고, `/design` 이 durable 산출물 실존 판정으로 자동 선택한다. `ux-flow.md` 존재 + 설계 pack 부재이면 `docs/index.md` 와 `/next-work` 가 "`/design` (ux 완료 · system 미완)" 을 표시해 다음 `/design` 진입이 system stage 로 이어진다.
 

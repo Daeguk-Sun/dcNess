@@ -30,14 +30,14 @@ docs/design-variants/
 |---|---|---|
 | `screens/` | 화면별 확정본. 화면 그림의 유일한 진본 | designer 후보를 PICK한 뒤 메인이 순수 이동 |
 | ux-flow | 화면 인벤토리·전이 개요·여정 선언의 진본 | 설계 단계 agent, 사람 승인 |
-| `boards/` | 저니 N개와 변형 전수 1개 | 생성기 |
-| `README.md` | cold-start agent용 전체 좌표 | 생성기 |
-| `index.html` | 사람용 두 갈래 입구 | 생성기 |
+| `boards/` | 저니 N개와 변형 전수 1개 | 메인 LLM |
+| `README.md` | cold-start agent용 전체 좌표 | 메인 LLM |
+| `index.html` | 사람용 두 갈래 입구 | 메인 LLM |
 | `prototype.html` | 사람이 눌러 보며 시나리오를 검수하는 프로토타입 | designer 또는 메인 LLM |
 | `drafts/` | PICK 대기 후보 | designer |
 | `_lib/` | 서비스 공통 보드 엔진 | plugin 배포본 |
 
-보드와 진입점은 화면 사본이나 자체 계약을 소유하지 않는다. 생성기가 소유한 산출물에는 재생성 명령, 진본 경로, 진본 해시가 들어간다.
+보드와 진입점은 화면 사본이나 자체 계약을 소유하지 않는다. LLM이 작성한 산출물에는 진본 경로와 SHA-256 해시를 기록하고 검증기는 파일을 수정하지 않는다.
 
 ## 화면 확정본
 
@@ -135,75 +135,45 @@ ux-flow의 `### 프로토타입` 선언은 유지한다. LLM은 시작 화면과
 
 ## 여정 선언
 
-각 ux-flow는 자기 epic의 전이 개요를 한 번만 소유한다. 여정 경로는 개요 전이를 순서대로 가리키며 라벨을 복제하지 않는다. 같은 화면쌍에 전이가 여러 개일 때만 라벨 일부로 구분한다.
+LLM은 모든 관련 ux-flow의 화면 인벤토리·전이·여정과 확정 목업을 읽고 여정 보드의 설명·경로·배치를 작성한다. 여정 제목이나 이름을 추출하기 위한 정규식 계약은 필요 없다. 기존 `dcness-journey-contract`가 있으면 사람이 의도한 여정 단위와 이름 소스를 읽는 참고 자료로만 쓴다.
 
-프로젝트는 ux-flow 안의 `dcness-journey-contract` JSON으로 다음을 선언한다.
-
-- 여정 단위
-- 여정 절을 찾는 정규식의 `id` named group
-- 이름 소스의 path와 읽기 방식
-
-이름 소스는 표 또는 heading 패턴을 사용할 수 있다. 따라서 스토리, 사용자 목표, URL 흐름, 대화 시나리오가 같은 생성기를 쓴다. 생성기에 `Story N` 같은 프로젝트 관례를 넣지 않는다.
-
-```json dcness-journey-contract
-{
-  "unit": "user-goal",
-  "journeyHeadingPattern": "^Goal (?<id>[a-z0-9-]+)$",
-  "nameSource": {
-    "kind": "table",
-    "path": "ux-flow.md",
-    "section": "여정 카탈로그",
-    "idColumn": "여정 ID",
-    "nameColumn": "이름"
-  }
-}
-```
-
-선언된 여정마다 확정본 사이 전이가 두 개 이상 남으면 보드를 만든다. 확정본 없는 화면의 전이는 사유와 함께 제외한다. 남은 전이가 부족한 여정은 보드와 사람용 카드를 만들지 않고 두 진입점에 사유를 남긴다.
-
-보드 안 노드는 선언 경로에서 마지막으로 등장한 순서로 놓는다. 이 순서는 보드 배치 전용이다. 진입점의 여정 카드와 README 경로 열은 선언된 이동 순서를 첫 전이의 출발 화면부터 보인다(예: `A --> B`, `B --> A` 는 `A → B → A`). 제외된 전이 때문에 이동이 끊기면 끊긴 지점을 `·` 로 구분한다. 같은 화면을 여러 여정이 참조해도 `screens/` 파일은 하나다. 여러 ux-flow가 같은 화면을 참조하고 인벤토리 ID·이름·설명이 서로 다르면 생성기는 경로순 첫 ux-flow의 값을 쓰고 flow 경로와 값을 함께 알린다. 이 차이로 실패하지 않는다. 위치·간격·곡률은 보드 파일에 기록하지 않고 엔진이 경로와 렌더 결과에서 파생한다.
+확정본이 없는 화면과 생략한 전이는 사유를 남긴다. 같은 화면을 여러 여정에서 사용해도 그림은 하나의 확정 목업 iframe을 참조한다. 화면 ID를 사람용 제목 대신 나열하지 말고 사용자의 목적·선택·결과가 보이도록 작성한다. 긴 전이 문구를 기계적으로 잘라내지 않는다. 여러 epic의 의미가 충돌하면 임의로 첫 문서를 선택하지 말고 확인한다.
 
 ## 생성과 검사
 
-생성기는 plugin이 소유하며 프로젝트로 복제하지 않는다.
+2026-12-04 전환 결정: 보드·입구 페이지를 **LLM 작성 + 결정적 검증**으로 전환한다. 같은 날 사람이 확정 목업 기반 프로토타입의 LLM 작성 시연을 규칙 기반 생성기보다 높은 품질로 판정했고, 보드·입구 페이지도 같은 정규식 파서에 의존해 표시 결함이 반복될 수 있기 때문이다.
 
-| 생성기 | 소유 산출물 |
-|---|---|
-| `scripts/design/build-journey-boards.mjs` | `boards/journey-*.html` 생성·삭제 |
-| `scripts/design/build-screen-states.mjs` | `boards/screen-states.html` |
-| `scripts/design/build-design-index.mjs` | `README.md`, `index.html`, 프로젝트 문서의 포인터 한 줄 |
-| `scripts/design/verify-prototype.mjs` | LLM 작성 `prototype.html` 검증(파일 변경 없음) |
-| `scripts/design/ux-flow.mjs` | 생성기의 공용 모델 |
+메인은 확정 목업과 프로젝트의 모든 ux-flow를 읽어 `boards/journey-*.html`, `boards/screen-states.html`, `index.html`, `README.md`를 작성한다. 화면 그림은 확정 목업 iframe으로만 표시한다. 확정 목업 본문을 복사하지 않는다. 프로젝트 `CLAUDE.md`와 `docs/index.md`의 포인터도 메인이 갱신한다. 작성 → 아래 검증 → 실패 수정 → 재검증 순서를 따른다.
 
-프로토타입은 위 [검증 명령과 출력](#검증-명령과-출력)을 따른다.
+```bash
+node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-boards.mjs" --project-root .
+```
 
-각 생성기는 project root 아래의 모든 `docs/epics/**/ux-flow.md`를 합집합으로 읽고 `--check`에서 현재 산출물과 재생성 결과를 비교한다. `--ux-flow`는 경로 검증과 단일 flow 외부 사용을 위한 선택 인자이며, 프로젝트 안의 flow 하나를 지정해도 전역 산출물을 부분 생성하지 않는다. 여정 ID가 여러 flow에서 겹치면 epic 경로를 파일명에 붙여 충돌을 피한다. ux-flow 또는 screen 변경 경로는 보드·진입점 생성기 3종의 생성/검사와 프로토타입 LLM 작성/검증을 함께 수행한다. doc-sync CI도 같은 검사를 실행한다.
+- `verify-boards.mjs`: 보드·입구의 화면 ID, 확정 목업 경로·변형, 로컬 링크 파일·HTML 앵커 실존, 진본 해시, 마크업 복사를 검사한다. HTML의 `href`, `src`, `data-screen-src`와 README의 인라인 Markdown 링크를 검사한다. 앵커·`only` 변형 검사는 HTML 대상(`.html`, `.htm`)에만 적용한다. Markdown 대상(같은 README 안의 `#...` 포함)과 기타 파일은 파일 실존만 검사한다. Markdown 제목 앵커는 렌더러마다 생성 규칙이 달라 별도 cross-ref 게이트에서 검사한다. 외부 HTTP 링크는 네트워크 검사하지 않는다. Markdown 참조 링크 대신 인라인 링크를 쓴다.
+- `verify-prototype.mjs`: [프로토타입 검증](#검증-명령과-출력)을 수행한다. 기존 동작은 유지한다.
+- `validation-common.mjs`: HTML 읽기·SHA-256·iframe 규칙·마크업 복사 판정을 공유한다.
+- `ux-flow.mjs`: 프로토타입의 화면 목록과 전이 대조에 필요한 부분만 읽는다. 사람용 문구나 여정 배치를 만들지 않는다.
 
-전이 개요는 `## 화면 흐름` 아래 mermaid 블록에서 읽는다. 그 제목이 없으면 `stateDiagram` 선언 줄이 있는 첫 mermaid 블록에서 읽는다. 전이 개요가 없는 ux-flow(변경분만 적은 뒤 epic 문서 등)는 건너뛰고 건너뛴 경로를 stderr 에 출력한다. 건너뛴 문서의 화면 인벤토리와 여정 선언도 읽지 않는다. 읽을 수 있는 전이 개요가 프로젝트에 하나도 없으면 생성기는 실패하지 않고 화면 상태 보드와 진입점만 만든다.
+각 보드와 두 입구 파일에 `<!-- design-sources {"프로젝트 루트 기준 진본 경로":"SHA-256 전체 64자리"} -->` 주석 하나를 둔다. 대상은 `docs/design-variants/screens/*.html` 전부와 `docs/epics/**/ux-flow.md` 전부다. `--ux-flow <경로>`로 외부 flow를 지정할 수 있고, 프로젝트 내부 flow 하나를 지정해도 전체 발견 목록을 검사한다. 예시의 경로·해시는 실제 파일로 채운다. 검증기는 해시를 자동 기록하지 않는다.
 
-다음 누락은 생성을 실패시키지 않는다. 생성기는 stderr 에 경고를 출력하고 계속 생성한다.
+해시 미기록은 변경 여부 확인 불가, 기록값 불일치는 변경으로 구분하며 보드 검사는 둘 다 실패시킨다. 변경된 진본 내용을 산출물에 반영한 후에만 해시를 갱신한다. 삭제된 진본 기록도 실패한다. stdout은 `errors`와 `checked` JSON, 오류가 있으면 stderr 설명과 종료코드 1, 없으면 0이다.
 
-- 변형이 여러 개인 화면에 대표 변형 선언이 없음 — 여정 보드에 첫 변형을 쓴다.
-- 화면이 helper 3종 중 일부를 참조하지 않음 — 보드는 만들어지지만 그 helper 의 기능(변형 하나만 보이기, 크기 보고, ID 표시)이 그 화면에서 동작하지 않는다.
+보드 iframe은 `../screens/<screen-id>.html#only=<variant>`, 입구 iframe은 `screens/<screen-id>.html#only=<variant>`를 사용한다. `srcdoc`이나 src 없는 동적 화면은 허용하지 않는다. 화면 참조는 `data-screen-id`로 선언할 수 있다. 기존 canvas 엔진의 `.screen-node[data-node-id]`는 실존 화면 ID일 때만 보드 노드로 허용하고, `data-from`·`data-to`도 실존 화면을 가리켜야 한다. 앱의 `data-variant`·`data-node-id` 또는 상당 길이의 동일 마크업 fragment 복사는 실패한다. 식별자를 지우고 재구성한 복사·스크립트로 그린 화면·여정 설명의 품질은 정적 검사만으로 증명할 수 없으므로 LLM 검토와 사람의 브라우저 검수를 함께 수행한다.
 
-검사는 다음 drift를 조용히 넘기지 않는다.
+### 기존 프로젝트 전환
 
-- 여정 선언과 보드 파일 목록 불일치
-- 개요에 없는 전이 또는 모호한 병렬 전이
-- 확정본 없는 화면과 제외 사유
-- 변형 마커 누락·중복·축 값 누락
-- 대표 변형 선언(`data-journey-representative`)의 중복
-- 확정본의 draft 전용 메타와 같은 화면의 잔여 후보
-- 보드·진입점의 진본 해시 불일치
+플러그인 업데이트 후 `/init-dcness`를 재실행해 doc-sync workflow와 `.github/ci-checks/`의 검증기·공용 모듈 사본을 함께 갱신한다. 기존 산출물은 메인이 위 계약으로 재작성·검증한다. 엔진은 `/ux` 또는 canvas-design으로 동기화한다.
+
+설치형 workflow는 설치 시점 사본을 실행하므로 플러그인 업데이트만으로 바뀌지 않는다. composite action을 직접 쓰는 기존 workflow는 `uses: <저장소>/.github/actions/doc-sync@<ref>`의 ref 버전을 따른다. main 참조는 main 반영 후, 태그·SHA 고정은 새 버전으로 ref를 변경한 후 새 검사를 받는다. 예전 생성기 명령 세 개(`build-design-index.mjs`, `build-journey-boards.mjs`, `build-screen-states.mjs`)는 이전 workflow를 위해 얇은 호환 스크립트로 남긴다. 인자와 `--check`를 받아 파일 변경 없이 재설치 안내를 출력하고 성공 종료하며 **검증 통과를 뜻하지 않는다**. 새 workflow는 이 명령을 호출하지 않는다. 아직 재설치하지 않은 과거 사본은 과거 동작을 유지한다.
 
 ## 엔진 배포
 
-seed는 엔진 4파일, 빈 변형 전수 보드, `.gitignore`, `drafts/.gitkeep`만 제공한다. 저니 보드와 두 진입점은 생성기로, 프로토타입은 LLM이 프로젝트 진본을 읽은 뒤 작성한다. 엔진 `only-variant.js` 는 프로토타입 안에서 클릭한 node-id 목록을 부모에게 알리고 기기 모드를 적용하며, `report-size.js` 는 기기 화면 크기를 보고한다. 엔진을 동기화하지 않은 기존 프로젝트에서는 화면 안 클릭 이동과 기기 모드가 동작하지 않는다.
+seed는 엔진 4파일, 빈 변형 전수 보드, `.gitignore`, `drafts/.gitkeep`만 제공한다. 빈 보드는 LLM이 canvas 엔진 연결을 참고하는 예시다. 보드·두 진입점·프로토타입은 LLM이 프로젝트 진본을 읽은 뒤 작성한다. 엔진 `only-variant.js` 는 프로토타입 안에서 클릭한 node-id 목록을 부모에게 알리고 기기 모드를 적용하며, `report-size.js` 는 기기 화면 크기를 보고한다. 엔진을 동기화하지 않은 기존 프로젝트에서는 화면 안 클릭 이동과 기기 모드가 동작하지 않는다.
 
-프로젝트는 `_lib/`를 수정하지 않는다. 생성기는 배포본과 다른 엔진을 경고하되 자동 덮어쓰지 않는다. 갱신은 canvas-design에서 명시적으로 수행한다. canvas-design은 실행 1단계에서 배포본과 다른 엔진 파일을 배포본으로 교체한다. 플러그인 업데이트 뒤 기존 프로젝트는 `/ux` 또는 canvas-design을 한 번 거치면 확정 목업을 고치지 않고 새 엔진을 받는다. 기존 단일 `canvas.html` 프로젝트는 강제 마이그레이션하지 않으며, 새 계약으로 전환할 때만 새 구조를 생성한다.
+프로젝트는 `_lib/`를 수정하지 않는다. 갱신은 canvas-design에서 명시적으로 수행한다. canvas-design은 실행 1단계에서 배포본과 다른 엔진 파일을 배포본으로 교체한다. 플러그인 업데이트 뒤 기존 프로젝트는 `/ux` 또는 canvas-design을 한 번 거치면 확정 목업을 고치지 않고 새 엔진을 받는다. 기존 단일 `canvas.html` 프로젝트는 강제 마이그레이션하지 않으며, 새 계약으로 전환할 때만 새 구조를 생성한다.
 
 ## 진입점
 
-`README.md`는 한 파일만 읽어도 화면·변형·전이·여정·보드·미생성 사유·진본과 파생 관계·draft 의미를 알 수 있게 한다. `index.html`은 같은 모델을 사람용 여정/화면 두 갈래로 표현하고, 사람의 첫 입구로 `prototype.html` 링크를 맨 위에 둔다. 보드를 만들지 않은 여정은 두 진입점 모두 여정당 한 행으로 ux-flow 경로·여정 이름·사유·확정본 없는 화면 ID 를 보인다. `index.html` 은 이 표를 접기(`<details>`) 안에 둔다. 확정본 없는 화면 ID 는 그 화면에 확정 목업이 생기면 보드가 생길 수 있는 위치를 알린다.
+`README.md`는 한 파일만 읽어도 화면·변형·전이·여정·보드·미생성 사유·진본과 파생 관계·draft 의미를 알 수 있게 한다. `index.html`은 같은 진본을 사람용 여정/화면 두 갈래로 표현하고, 사람의 첫 입구로 `prototype.html` 링크를 맨 위에 둔다. 여정 카드에는 목적·선택·결과와 확정 목업 iframe 미리보기를 배치해 입구에서도 시나리오를 검수할 수 있게 한다. 보드를 만들지 않은 여정은 두 진입점 모두 여정당 한 행으로 ux-flow 경로·여정 이름·사유·확정본 없는 화면 ID 를 보인다. `index.html` 은 이 표를 접기(`<details>`) 안에 둔다. 확정본 없는 화면 ID 는 그 화면에 확정 목업이 생기면 보드가 생길 수 있는 위치를 알린다.
 
-프로젝트 `CLAUDE.md`와 `docs/index.md`는 `docs/design-variants/README.md`를 가리키는 포인터만 둔다. 생성 진입점에 계약을 손으로 추가하지 않는다.
+프로젝트 `CLAUDE.md`와 `docs/index.md`는 `docs/design-variants/README.md`를 가리키는 포인터만 둔다. 입구 페이지에는 계약을 복제하지 말고 이 문서를 참조한다.
