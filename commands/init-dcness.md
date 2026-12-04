@@ -472,7 +472,7 @@ node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" bootstrap \
   --apply
 ```
 
-Project lifecycle workflow 를 명시 선택한 경우 `$PROJECT_ROOT/.github/workflows/github-project-lifecycle.yml` 과 그 검사 스크립트를 always-overwrite 한다. [선택형 CI workflow](#선택형-ci-workflow) 설치 스니펫을 `CI_CHECKS="github-project-lifecycle"` 로 실행한다. 이 workflow 는 하네스 설정 변수를 쓰므로 중립 명명 설치에서는 설치되지 않는다. template inventory 는 [`docs/plugin/init-dcness.md#ci-workflow-snippets`](../docs/plugin/init-dcness.md#ci-workflow-snippets) 에서 확인한다.
+Project lifecycle workflow 를 명시 선택한 경우 `$PROJECT_ROOT/.github/workflows/github-project-lifecycle.yml` 과 그 검사 스크립트를 always-overwrite 한다. 여기에는 `check_issue_body.mjs` 사본도 포함된다. 기존 활성 프로젝트의 사본에 최신 이슈 본문 검사를 적용하려면 plugin 업데이트 후 이 설치 단계를 재실행한다. [선택형 CI workflow](#선택형-ci-workflow) 설치 스니펫을 `CI_CHECKS="github-project-lifecycle"` 로 실행한다. 이 workflow 는 하네스 설정 변수를 쓰므로 중립 명명 설치에서는 설치되지 않는다. template inventory 는 [`docs/plugin/init-dcness.md#ci-workflow-snippets`](../docs/plugin/init-dcness.md#ci-workflow-snippets) 에서 확인한다.
 
 ## 이미 자동 적용되는 것
 

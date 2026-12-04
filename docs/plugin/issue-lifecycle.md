@@ -55,7 +55,7 @@ gh issue create --title "<title>" --body-file <brief.md> --label "<IssueType>"
 
 `--require-complete` 는 새 CI hard gate 가 아니라 close 직전 메인이 같은 validator 를 재사용하는 로컬 감사 옵션이다. `--acceptance-only` 와 함께 쓰면 Issue Brief 와 Story/Epic issue body 에 공통으로 적용되며, target GitHub issue AC 에 미체크 항목이 하나라도 있으면 실패한다. close 감사는 Acceptance criteria 와 human verification 의 bold field·Markdown heading 섹션을 모두 인식하고, `-`·`*`·`+` 체크박스 불릿을 같은 checklist 문법으로 집계한다.
 
-reader 결과는 한 경계에서 해석한다. 전항목이 `[command]`/`[agent-read]` 인 body만 정확한 `PASS`로 close를 허용한다. 검증 주체 미기재 AC 또는 Acceptance criteria가 없는 body는 실패하며 close 전에 현행 typed checklist로 갱신한다. agent는 항목 의미를 임의 추론해 체크·재분류하지 않는다. 실제 미체크 항목이나 일반론 AC도 실패한다.
+reader 결과는 한 경계에서 해석한다. 전항목이 `[command]`/`[agent-read]` 인 body만 정확한 `PASS`로 close를 허용한다. 검증 주체 미기재 AC 또는 Acceptance criteria가 없는 body는 실패하며 close 전에 현행 typed checklist로 갱신한다. agent는 항목 의미를 임의 추론해 체크·재분류하지 않는다. 실제 미체크 항목도 실패한다. 일반론 AC의 품질은 정규식으로 판정하지 않으며, 작성 시 관측 대상과 통과 조건을 구체화하는 지침은 [`/to-issue`](../../skills/to-issue/SKILL.md)를 따른다.
 
 ## Issue/label Status lifecycle
 
