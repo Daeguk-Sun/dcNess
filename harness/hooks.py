@@ -313,24 +313,15 @@ def _resolve_rid(
     *,
     base_dir: Optional[Path] = None,
 ) -> str:
-    """rid 결정 — by-pid-current-run 우선, live.json 의 가장 최근 미완료 슬롯 폴백."""
-    if cc_pid is not None and valid_cc_pid(cc_pid):
-        rid = read_pid_current_run(cc_pid, base_dir=base_dir)
-        if rid:
-            return rid
+    """rid 결정 — 메인이 begin-run 으로 남긴 by-pid-current-run 매핑만 쓴다.
 
-    live = read_live(sid, base_dir=base_dir) or {}
-    active = live.get("active_runs", {})
-    if not isinstance(active, dict):
-        return ""
-    candidates = [
-        (rid_, slot) for rid_, slot in active.items()
-        if isinstance(slot, dict) and slot.get("completed_at") is None
-    ]
-    if not candidates:
-        return ""
-    candidates.sort(key=lambda x: x[1].get("started_at", ""), reverse=True)
-    return candidates[0][0]
+    매핑이 없으면 빈 문자열이다. 세션의 다른 열린 run 을 추측해 고르지 않는다.
+    매핑 없는 run(implementation chain 이 연 run 등)의 Agent 호출은 run 밖 호출로
+    통과하고, 그 run 의 step 은 메인이 run id 를 붙인 begin-step/end-step 으로 기록한다.
+    """
+    if cc_pid is not None and valid_cc_pid(cc_pid):
+        return read_pid_current_run(cc_pid, base_dir=base_dir)
+    return ""
 
 
 def handle_session_start(
@@ -1046,11 +1037,13 @@ def handle_subagent_start(
     agent = normalize_agent_type(stdin_data.get("agent_type") or "") or ""
     if not valid_session_id(sid) or not agent_id or not agent:
         return 0
+    context = _subagent_start_context(agent, stdin_data)
     rid = _resolve_rid(sid, cc_pid, base_dir=base_dir)
     if not rid:
+        # worktree 안내는 run 과 무관한 호출 cwd 사실이므로 run 밖 호출에도 전달한다.
+        _emit_hook_context("SubagentStart", context)
         return 0
 
-    context = _subagent_start_context(agent, stdin_data)
     try:
         if any(
             event.get("agent_id") == agent_id

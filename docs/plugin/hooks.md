@@ -102,6 +102,8 @@ PASS prose 판정은 `end-step` 저장 규칙과 같은 파일명을 본다. 즉
 | implementation gate | 설계 산출물 없이 build-worker 가 src 구현으로 진입 — 같은 run 의 module-architect PASS *또는* `begin-run --design-doc` 으로 기록된 설계 문서 실존 *또는* direct 구현 경로 기록, 셋 중 하나로 충족 |
 | 진행 순서 검사 | 명시적 modeful/current step과 다른 agent/mode 호출, 이미 완료된 stale step. mode 없는 foreground Claude Agent의 current step 부재는 SubagentStart 자동 시작 대상으로 허용 |
 
+**대상 run**: Claude Agent 경로의 훅(이 훅과 Agent lifecycle 훅)은 메인이 `begin-run` 으로 직접 연 run 의 매핑으로만 대상 run 을 정한다. 매핑이 없으면 run 밖 호출로 통과하고 기록하지 않는다. 같은 세션의 다른 열린 run 을 추측해 고르지 않으므로, implementation chain 이 연 백그라운드 run 의 `current_step` 이 관계없는 작업의 Agent 호출을 막지 않는다. 그 run 의 step 은 메인이 run id 를 붙인 `begin-step` 으로 열며 순서 검사는 거기서 일어난다. 완료 기록은 [`loop-procedure.md`](loop-procedure.md)의 "표준 1 step 시퀀스" 절을 따른다.
+
 **진행 순서 검사 대상**: `entry_point=design|impl|ux`. 정상 `/design` 은 `begin-run design` 로 시작하며 같은 진행 순서 검사를 탄다. module-architect 는 `/design` 기본 선두 진입, greenfield thin bootstrap 이후 진입, opt-in system checkpoint 이후 재진입 모두 별도 validator 게이트 없이 허용한다. checkpoint 필요 여부와 재진입 흐름은 `skills/design/design-routing.md` 의 agent enum(`SYSTEM_CHECKPOINT_REQUIRED`)과 lifecycle identity/mode 검사로만 다룬다.
 
 **implementation gate 의 design_doc 경로**: 설계(impl 문서)가 *별도 run* 에서 작성·머지된 뒤 구현 run 으로 진입하는 흐름(예: `/impl-loop` story/epic runner)에서는 같은 run 안에 module-architect prose 가 없다. 이때 `begin-run impl --design-doc <머지된 설계 문서 경로>` 로 run 에 설계 산출물을 기록하면 implementation gate 가 그 실존을 사전 조건 증거로 인정한다. 경로는 설계 산출물 규약(`docs/epics/**`) 안의 실존 `.md` 만 허용 — 기록 시점에 resolve 절대경로로 fail-fast 검증(traversal / repo 밖 경로 거부)하고, 게이트 시점에 실존을 재확인한다. `--design-doc` 은 `entry_point=impl` run 에서만 수용된다(다른 entry_point 는 begin-run 이 거부) — design / architect-loop run 의 기존 module-architect PASS 강제는 코드 보장으로 유지된다.
@@ -124,7 +126,7 @@ PASS prose 판정은 `end-step` 저장 규칙과 같은 파일명을 본다. 즉
 - PreToolUse correlation intent의 agent type과 최신 미claim `tool_use_id`를 `agent_id`에 bind
 - mode 없는 Claude Agent면 실제 spawn 뒤 `step_started`를 1건 기록. `run_in_background` 호출과 Claude Code 가 비동기로 띄운 호출도 같으며, 완료는 [subagent-stop-clear.sh](#subagent-stop-clearsh)가 기록
 - modeful Claude Agent면 선행 explicit `begin-step <agent> <mode>`에 identity만 bind하고 시작 receipt를 중복 생성하지 않음
-- worktree 절대경로와 build-worker `[PREVIOUS_TASKS]`를 `additionalContext`로 sub-agent의 첫 prompt 처리 전에 직접 전달
+- worktree 절대경로와 build-worker `[PREVIOUS_TASKS]`를 `additionalContext`로 sub-agent의 첫 prompt 처리 전에 직접 전달. 호출 cwd 기준 사실이므로 메인 매핑이 없는 run 밖 호출에도 전달하며, 이때 run 상태는 기록하지 않음
 - 같은 `agent_id` 재전달은 멱등 처리
 
 PreToolUse intent가 없거나 current step identity가 다르면 ledger를 추측 보정하지 않고 `lifecycle 복구` 진단만 전달한다.

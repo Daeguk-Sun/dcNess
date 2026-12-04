@@ -68,7 +68,8 @@ echo "[<entry>] run started: $RUN_ID"
 - helper 는 run 을 추측해 고르지 않는다. run id 는 `DCNESS_RUN_ID` → 메인이 `begin-run` 으로 직접 연 run 의 매핑 순서로만 정한다. 세션 id 는 `DCNESS_SESSION_ID` → SessionStart 가 남긴 매핑 → Claude Code 가 Bash 환경에 넣는 `CLAUDE_CODE_SESSION_ID` 순서다.
 - 메인이 `begin-run` 으로 직접 연 run 은 메인의 helper 호출에서 명시 없이 이어 쓴다.
 - implementation chain 이 연 run 은 메인 매핑이 없다. chain 이 stderr 에 출력하는 `run: DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid>` 값을 그 run 의 후속 호출 앞에 붙인다.
-  - 대상: chain 재호출(다음 task, `--rework`), `begin-step`, `end-run`, `journey-deferred`, `accept-boundary-block`, validator wrapper
+  - 대상: chain 재호출(다음 task, `--rework`), `begin-step`, `end-step`, `end-run`, `journey-deferred`, `accept-boundary-block`, validator wrapper
+  - 훅은 이 run 을 모르므로 이 run 의 foreground Agent 결과도 메인이 `begin-step` → `end-step --prose-file` 로 기록한다. 절차는 아래 "표준 1 step 시퀀스" 절에 있다
 - 메인이 직접 실행하는 wrapper(`dcness-codex-validator` 등)는 별도 프로세스라 메인 매핑을 읽지 못한다. 메인이 연 run 이어도 `DCNESS_RUN_ID=<run id>` 를 붙인다. 붙이지 않으면 wrapper 는 run 기록 없이 실행된다.
   - validator wrapper 출력 끝에 `NOT RECORDED` 가 있으면 그 결과는 어느 run 에도 기록되지 않았으므로 마감 근거가 아니다. 대화 맥락의 run id 와 같은 열린 run 후보 줄 또는 begin-run·chain 출력에서 세션 id 와 run id 를 한 쌍으로 골라 `DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid> <같은 명령>` 으로 다시 실행한다.
 - 새 run 을 열어도 같은 세션의 이전 run 은 닫히지 않는다. Stop 훅은 메인이 `begin-run` 으로 연 run 매핑만 닫는다. 닫히지 않은 run 은 run-review 목록에서 빠지고 이후 열린 run 후보에 계속 나온다.
@@ -129,7 +130,14 @@ active run(`entry_point=design|impl|ux`)의 mode 없는 Claude Agent는 PreToolU
 
 단, 이 close sequence의 mode 없는 `impl-validator`도 Agent 호출 전에 명시적 `begin-step impl-validator`를 실행한다. modeful acceptance와 함께 두 step 모두 helper가 clean candidate HEAD/tree/workspace root를 원자적으로 freeze해야 하기 때문이다. 이후 spawn identity bind와 completion receipt는 일반 Agent lifecycle과 같다(비동기 실행이면 `SubagentStop`이 기록).
 
-modeful Claude Agent는 공개 Agent tool field로 mode를 안정 전달할 수 없으므로 Agent 호출 전에 `begin-step <agent> <mode>`를 명시한다. `SubagentStart`가 그 step에 spawn identity를 bind하고 성공 `PostToolUse` 또는 비동기 실행의 `SubagentStop`이 완료를 기록하므로 메인의 별도 `end-step`은 없다. `/impl-loop` headless build-worker는 implementation chain이 provider fork 전에 `begin-step`을 정확히 한 번 기록하고 worker wrapper가 성공 `end-step`을 기록한다. 메인이 둘 중 어느 것도 선행 호출하지 않는다.
+modeful Claude Agent는 공개 Agent tool field로 mode를 안정 전달할 수 없으므로 Agent 호출 전에 `begin-step <agent> <mode>`를 명시한다. `SubagentStart`가 그 step에 spawn identity를 bind하고 성공 `PostToolUse` 또는 비동기 실행의 `SubagentStop`이 완료를 기록하므로 메인의 별도 `end-step`은 없다(아래 메인 매핑 없는 run 의 예외 참조). `/impl-loop` headless build-worker는 implementation chain이 provider fork 전에 `begin-step`을 정확히 한 번 기록하고 worker wrapper가 성공 `end-step`을 기록한다. 메인이 둘 중 어느 것도 선행 호출하지 않는다.
+
+훅은 메인이 `begin-run` 으로 직접 연 run 의 매핑으로만 대상 run 을 정한다. 매핑이 없으면 Agent 호출은 run 밖 호출로 통과하고 훅은 기록하지 않는다. 그래서 implementation chain 이 연 run 처럼 메인 매핑이 없는 run 의 마감에서 foreground Agent(`impl-validator`, `product-acceptance`)를 쓰면 메인이 직접 기록한다. 흐름은 Codex validator wrapper 의 `begin-step` → `end-step` 과 같다.
+
+1. `DCNESS_RUN_ID=<rid> begin-step <agent> [mode]` 로 step 을 연다. 순서 검사와 candidate freeze 는 여기서 일어난다
+2. foreground Agent 를 호출한다
+3. Agent 결과 원문을 요약하지 않고 그대로 파일로 저장한다
+4. `DCNESS_RUN_ID=<rid> end-step <agent> [mode] --prose-file <파일>` 로 완료를 기록한다
 
 이 순서 검사는 `entry_point=design|impl|ux` 에 공통이다. 정상 `/design` 은 `begin-run design` 로 시작하며 같은 lifecycle 검사를 탄다.
 

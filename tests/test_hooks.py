@@ -101,6 +101,60 @@ class EnforcementAdapterContractTests(unittest.TestCase):
 
             self.assertEqual(rc, 0)
 
+    def _open_background_build_worker_run(self, base: Path, sid: str, rid: str) -> None:
+        transition(sid, "session_initialized", base_dir=base)
+        transition(
+            sid, "run_started", run_id=rid, entry_point="impl", base_dir=base,
+        )
+        transition(
+            sid, "step_started", run_id=rid, agent="build-worker", base_dir=base,
+        )
+
+    def test_unmapped_background_run_does_not_gate_other_agent(self) -> None:
+        """메인 매핑이 없는 백그라운드 run 은 다른 작업의 Agent 호출을 막지 않는다."""
+        sid, rid = "sid-bg-run", "run-dddddddd"
+        with TemporaryDirectory() as td:
+            base = Path(td)
+            self._open_background_build_worker_run(base, sid, rid)
+
+            rc = handle_pretooluse_agent(
+                {
+                    "session_id": sid,
+                    "tool_use_id": "tool-designer",
+                    "tool_name": "Agent",
+                    "tool_input": {"subagent_type": "dcness:designer"},
+                },
+                12345,
+                base_dir=base,
+            )
+
+            self.assertEqual(rc, 0)
+            slot = read_live(sid, base_dir=base)["active_runs"][rid]
+            self.assertEqual(slot["current_step"]["agent"], "build-worker")
+            self.assertFalse(slot.get("pending_agents"))
+
+    def test_mapped_run_still_blocks_out_of_order_agent(self) -> None:
+        """메인이 begin-run 으로 연 run 안의 순서 위반 Agent 호출은 차단한다."""
+        sid, rid = "sid-mapped-run", "run-eeeeeeee"
+        with TemporaryDirectory() as td:
+            base = Path(td)
+            self._open_background_build_worker_run(base, sid, rid)
+            write_pid_current_run(12345, rid, base_dir=base)
+
+            with redirect_stdout(StringIO()):
+                rc = handle_pretooluse_agent(
+                    {
+                        "session_id": sid,
+                        "tool_use_id": "tool-designer",
+                        "tool_name": "Agent",
+                        "tool_input": {"subagent_type": "dcness:designer"},
+                    },
+                    12345,
+                    base_dir=base,
+                )
+
+            self.assertEqual(rc, 1)
+
     def test_main_maps_only_policy_blocks_to_exit_two(self) -> None:
         cases = (
             ("pretooluse-agent", "handle_pretooluse_agent", 1, 2),
@@ -474,6 +528,8 @@ class StopHookContractTests(unittest.TestCase):
 class PostAgentLifecycleContractTests(unittest.TestCase):
     sid = "sid-post-agent"
     rid = "run-bbbbbbbb"
+    # 메인이 begin-run 으로 연 run — 훅은 이 프로세스의 run 매핑으로 run 을 정한다.
+    cc_pid = 54321
 
     def _base(self, root: Path, *, begin_mode: str | None = None) -> None:
         transition(self.sid, "session_initialized", base_dir=root)
@@ -485,6 +541,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
             lane="lite",
             base_dir=root,
         )
+        write_pid_current_run(self.cc_pid, self.rid, base_dir=root)
         if begin_mode is not None:
             transition(
                 self.sid,
@@ -505,7 +562,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                 "run_in_background": background,
             },
         }
-        self.assertEqual(handle_pretooluse_agent(payload, base_dir=root), 0)
+        self.assertEqual(handle_pretooluse_agent(payload, cc_pid=self.cc_pid, base_dir=root), 0)
         return payload
 
     def test_foreground_lifecycle_records_once_and_is_idempotent(self) -> None:
@@ -525,6 +582,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                         "agent_id": "agent-1",
                         "agent_type": "impl-validator",
                     },
+                    cc_pid=self.cc_pid,
                     base_dir=base,
                 ),
                 0,
@@ -541,8 +599,8 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
             }
 
             with redirect_stdout(StringIO()):
-                self.assertEqual(handle_posttooluse_agent(payload, base_dir=base), 0)
-            self.assertEqual(handle_posttooluse_agent(payload, base_dir=base), 0)
+                self.assertEqual(handle_posttooluse_agent(payload, cc_pid=self.cc_pid, base_dir=base), 0)
+            self.assertEqual(handle_posttooluse_agent(payload, cc_pid=self.cc_pid, base_dir=base), 0)
             self.assertEqual(
                 handle_subagent_start(
                     {
@@ -550,6 +608,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                         "agent_id": "agent-1",
                         "agent_type": "impl-validator",
                     },
+                    cc_pid=self.cc_pid,
                     base_dir=base,
                 ),
                 0,
@@ -586,6 +645,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                                 "agent_id": f"agent-{index}",
                                 "agent_type": "impl-validator",
                             },
+                            cc_pid=self.cc_pid,
                             base_dir=base,
                         ),
                         0,
@@ -601,6 +661,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                                 "tool_input": {"subagent_type": "impl-validator"},
                                 "tool_response": {"status": "async_launched"},
                             },
+                            cc_pid=self.cc_pid,
                             base_dir=base,
                         )
                     elif case == "failure":
@@ -612,6 +673,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                                 "error": "Agent crashed",
                                 "is_interrupt": False,
                             },
+                            cc_pid=self.cc_pid,
                             base_dir=base,
                         )
                     elif case == "empty":
@@ -622,6 +684,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                                 "tool_input": {"subagent_type": "impl-validator"},
                                 "tool_response": {"status": "completed", "text": "  "},
                             },
+                            cc_pid=self.cc_pid,
                             base_dir=base,
                         )
                     else:
@@ -659,6 +722,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                     "agent_id": agent_id,
                     "agent_type": "dcness:impl-validator",
                 },
+                cc_pid=self.cc_pid,
                 base_dir=base,
             ),
             0,
@@ -674,6 +738,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                     "tool_input": {"subagent_type": "dcness:impl-validator"},
                     "tool_response": {"status": "async_launched"},
                 },
+                cc_pid=self.cc_pid,
                 base_dir=base,
             )
         return output.getvalue()
@@ -685,7 +750,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
             "agent_type": "dcness:impl-validator",
         }
         payload.update(payload_extra)
-        self.assertEqual(handle_subagent_stop(payload, base_dir=base), 0)
+        self.assertEqual(handle_subagent_stop(payload, cc_pid=self.cc_pid, base_dir=base), 0)
 
     def test_async_launched_agent_is_recorded_at_subagent_stop(self) -> None:
         """#1227 / #1240 — CC 가 Agent 를 비동기로 띄워도 종료 시 receipt 가 남는다."""
@@ -726,6 +791,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                 acceptance_required=True,
                 base_dir=base,
             )
+            write_pid_current_run(self.cc_pid, self.rid, base_dir=base)
             # `dcness-helper begin-step impl-validator` on a close sequence run.
             transition(
                 self.sid,
@@ -766,6 +832,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                         "tool_input": {"subagent_type": "dcness:impl-validator"},
                         "tool_response": {"status": "completed", "text": "결론: PASS\nMUST FIX: 0"},
                     },
+                    cc_pid=self.cc_pid,
                     base_dir=base,
                 )
             self.assertEqual(len(ledger.read_step_completed(self.sid, self.rid, base_dir=base)), 1)
@@ -788,6 +855,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                         "tool_input": {"subagent_type": "dcness:impl-validator"},
                         "tool_response": {"status": "completed", "text": "결론: PASS\nMUST FIX: 0"},
                     },
+                    cc_pid=self.cc_pid,
                     base_dir=base,
                 )
             self.assertEqual(len(ledger.read_step_completed(self.sid, self.rid, base_dir=base)), 1)
@@ -816,6 +884,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                         "agent_id": "agent-mode",
                         "agent_type": "impl-validator",
                     },
+                    cc_pid=self.cc_pid,
                     base_dir=base,
                 ),
                 0,
@@ -842,6 +911,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                         "tool_input": {"subagent_type": "impl-validator"},
                         "tool_response": {"status": "completed", "text": "결론: PASS\nMUST FIX: 0"},
                     },
+                    cc_pid=self.cc_pid,
                     base_dir=base,
                 )
 
@@ -891,6 +961,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                     "agent_id": "agent-fallback",
                     "agent_type": "impl-validator",
                 },
+                cc_pid=self.cc_pid,
                 base_dir=base,
             )
             with redirect_stdout(StringIO()):
@@ -904,6 +975,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                             "text": 'Claude main retry completed\n\n결론: PASS\nMUST FIX: 0\n',
                         },
                     },
+                    cc_pid=self.cc_pid,
                     base_dir=base,
                 )
 
@@ -958,6 +1030,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                             "agent_type": "build-worker",
                             "cwd": "/tmp/frozen-worktree",
                         },
+                        cc_pid=self.cc_pid,
                         base_dir=base,
                     ),
                     0,
@@ -969,6 +1042,42 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
             self.assertIn("/tmp/frozen-worktree", context)
             self.assertIn("[PREVIOUS_TASKS]", context)
             self.assertIn("01-contract", context)
+
+    def test_subagent_start_without_run_mapping_injects_worktree_only(self) -> None:
+        """매핑 없는 run 의 foreground Agent 도 worktree 안내는 받고 run 상태는 바뀌지 않는다."""
+        with TemporaryDirectory() as td:
+            base = Path(td)
+            transition(self.sid, "session_initialized", base_dir=base)
+            transition(
+                self.sid, "run_started", run_id=self.rid, entry_point="impl", base_dir=base,
+            )
+            before = read_live(self.sid, base_dir=base)["active_runs"][self.rid]
+            output = StringIO()
+            with patch(
+                "harness.hooks._active_worktree_root_for_prompt",
+                return_value="/tmp/frozen-worktree",
+            ), redirect_stdout(output):
+                self.assertEqual(
+                    handle_subagent_start(
+                        {
+                            "session_id": self.sid,
+                            "agent_id": "agent-validator",
+                            "agent_type": "impl-validator",
+                            "cwd": "/tmp/frozen-worktree",
+                        },
+                        cc_pid=self.cc_pid,
+                        base_dir=base,
+                    ),
+                    0,
+                )
+
+            context = json.loads(output.getvalue())["hookSpecificOutput"][
+                "additionalContext"
+            ]
+            self.assertIn("/tmp/frozen-worktree", context)
+            self.assertEqual(
+                read_live(self.sid, base_dir=base)["active_runs"][self.rid], before
+            )
 
     def test_subagent_stop_clears_only_matching_agent(self) -> None:
         with TemporaryDirectory() as td:
@@ -984,6 +1093,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
             self.assertEqual(
                 handle_subagent_stop(
                     {"session_id": self.sid, "agent_type": "impl-validator"},
+                    cc_pid=self.cc_pid,
                     base_dir=base,
                 ),
                 0,
@@ -992,6 +1102,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
             self.assertEqual(
                 handle_subagent_stop(
                     {"session_id": self.sid, "agent_type": "dcness:build-worker"},
+                    cc_pid=self.cc_pid,
                     base_dir=base,
                 ),
                 0,
