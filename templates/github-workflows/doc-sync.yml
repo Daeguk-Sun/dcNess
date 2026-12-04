@@ -31,14 +31,12 @@ jobs:
       - name: Validate /design artifact structure
         run: node .github/ci-checks/scripts/check_design_artifact_structure.mjs
 
-      - name: Validate design-variants generated views
+      - name: Validate design-variants LLM-authored views
         run: |
           set -euo pipefail
           if ! compgen -G "docs/design-variants/screens/*.html" >/dev/null; then
             exit 0
           fi
           DESIGN_SCRIPTS=".github/ci-checks/scripts/design"
-          node "$DESIGN_SCRIPTS/build-journey-boards.mjs" --project-root . --check
-          node "$DESIGN_SCRIPTS/build-screen-states.mjs" --project-root . --check
-          node "$DESIGN_SCRIPTS/build-design-index.mjs" --project-root . --check
+          node "$DESIGN_SCRIPTS/verify-boards.mjs" --project-root .
           node "$DESIGN_SCRIPTS/verify-prototype.mjs" --project-root .

@@ -38,11 +38,8 @@ _DOC_SYNC_FILES = (
     "scripts/design/build-screen-states.mjs",
     "scripts/design/build-design-index.mjs",
     "scripts/design/verify-prototype.mjs",
-    # ux-flow.mjs 가 프로젝트 엔진 사본과 비교하려고 런타임에 읽는 원본.
-    "templates/design-variants/_lib/canvas.js",
-    "templates/design-variants/_lib/only-variant.js",
-    "templates/design-variants/_lib/report-size.js",
-    "templates/design-variants/_lib/show-ids.js",
+    "scripts/design/verify-boards.mjs",
+    "scripts/design/validation-common.mjs",
 )
 _HARNESS_FORMAT_REASON = (
     "중립 명명 설치에서 제외 — 하네스 산출물 형식(생성 구역 표식, 설정 변수 이름)을 "

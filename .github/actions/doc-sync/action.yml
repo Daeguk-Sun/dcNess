@@ -25,7 +25,7 @@ runs:
         set -euo pipefail
         node "${{ github.action_path }}/../../../scripts/check_design_artifact_structure.mjs"
 
-    - name: Validate design-variants generated views
+    - name: Validate design-variants LLM-authored views
       shell: bash
       run: |
         set -euo pipefail
@@ -34,7 +34,5 @@ runs:
           exit 0
         fi
         DESIGN_SCRIPTS="${{ github.action_path }}/../../../scripts/design"
-        node "$DESIGN_SCRIPTS/build-journey-boards.mjs" --project-root . --check
-        node "$DESIGN_SCRIPTS/build-screen-states.mjs" --project-root . --check
-        node "$DESIGN_SCRIPTS/build-design-index.mjs" --project-root . --check
+        node "$DESIGN_SCRIPTS/verify-boards.mjs" --project-root .
         node "$DESIGN_SCRIPTS/verify-prototype.mjs" --project-root .

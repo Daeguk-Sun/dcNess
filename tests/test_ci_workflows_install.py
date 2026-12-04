@@ -271,6 +271,7 @@ class InstallTests(unittest.TestCase):
             "build-screen-states.mjs",
             "build-design-index.mjs",
             "verify-prototype.mjs",
+            "verify-boards.mjs",
         )
         sources = {
             f"screens/{path.name}": hashlib.sha256(path.read_bytes()).hexdigest()
@@ -283,8 +284,17 @@ class InstallTests(unittest.TestCase):
             '<script type="application/json" id="proto-map">'
             + json.dumps(prototype_map) + '</script>',
         )
+        board_sources = {
+            str(path.relative_to(self.root)): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in [*(design / "screens").glob("*.html"),
+                         self.root / "docs/epics/epic-ui/ux-flow.md"]
+        }
+        for name in ["index.html", "README.md", "boards/screen-states.html"]:
+            prefix = "../" if name.startswith("boards/") else ""
+            _write(design / name, '<!-- design-sources ' + json.dumps(board_sources) + ' -->'
+                   + f'<iframe src="{prefix}screens/home.html#only=default"></iframe>')
         for name in generators:
-            # 사용자가 로컬에서 plugin 원본으로 파생 보드를 만든 상태.
+            # LLM 작성 산출물을 plugin 원본 검증기로 검사한다.
             subprocess.run(
                 [NODE, str(ROOT / "scripts" / "design" / name), "--project-root", "."],
                 cwd=self.root,
@@ -295,7 +305,7 @@ class InstallTests(unittest.TestCase):
         for name in generators:
             proc = subprocess.run(
                 [NODE, str(copied / name), "--project-root", "."]
-                + ([] if name == "verify-prototype.mjs" else ["--check"]),
+                + ([] if name.startswith("verify-") else ["--check"]),
                 cwd=self.root,
                 capture_output=True,
                 text=True,
@@ -304,6 +314,15 @@ class InstallTests(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 self.assertNotIn("ENOENT", proc.stderr)
                 self.assertNotIn("ENGINE WARNING", proc.stderr)
+
+        _write(design / "index.html", (design / "index.html").read_text()
+               + '<a href="missing.html">깨진 링크</a>')
+        broken = subprocess.run(
+            [NODE, str(copied / "verify-boards.mjs"), "--project-root", str(self.root)],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(broken.returncode, 1)
+        self.assertIn("깨진 링크", broken.stderr)
 
     def test_neutral_naming_install_has_no_harness_name(self) -> None:
         _seed_android(self.root)

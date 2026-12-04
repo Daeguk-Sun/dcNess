@@ -29,7 +29,7 @@ description: 현재 프로젝트를 dcNess plugin 활성 대상으로 등록하�
 - `~/.claude/settings.json` Read 권한: 없을 때만 추가.
 - `.git/hooks/*`: thin shim always-overwrite.
 - `.gitignore`: `.claude/harness-state/` 는 core 에서 없을 때만 추가. `.dcness-work/` 는 선택형 docs seed 에서 없을 때만 추가.
-- `.github/workflows/*.yml` + `.github/ci-checks/**`: 사용자가 선택한 경우 workflow 와 그 workflow 가 실행하는 검사 스크립트를 함께 always-overwrite. lint-build-test 로컬 실행을 고르면 workflow 대신 git pre-push hook 이 실행하는 `.dcness/lint-build-test.sh` 를 always-overwrite. 기존 doc-sync 설치 프로젝트는 이 명령을 다시 실행해 workflow와 동봉 검사 스크립트를 재배포한다. 프로토타입 검사는 `verify-prototype.mjs`로 전환되며 LLM이 [프로토타입 계약](../docs/plugin/design-variants.md#프로토타입)에 맞춰 작성한다. 엔진은 `/ux` 또는 canvas-design에서 동기화한다.
+- `.github/workflows/*.yml` + `.github/ci-checks/**`: 사용자가 선택한 경우 workflow 와 그 workflow 가 실행하는 검사 스크립트를 함께 always-overwrite. lint-build-test 로컬 실행을 고르면 workflow 대신 git pre-push hook 이 실행하는 `.dcness/lint-build-test.sh` 를 always-overwrite. 기존 doc-sync 설치 프로젝트는 이 명령을 다시 실행해 workflow와 동봉 검사 스크립트를 재배포한다. 보드·입구는 메인이 LLM으로 작성 → `verify-boards.mjs` 검증 → 실패 수정한다. 재설치는 공용 `validation-common.mjs`·`ux-flow.mjs`도 함께 갱신한다. 과거 생성기 호환 명령은 재설치 안내와 함께 통과할 뿐 새 검사를 수행하지 않는다. 프로토타입 검사는 `verify-prototype.mjs`로 전환되며 LLM이 [프로토타입 계약](../docs/plugin/design-variants.md#프로토타입)에 맞춰 작성한다. 엔진은 `/ux` 또는 canvas-design에서 동기화한다.
 - `docs/*`, `docs/design-variants/*`: 부재 시만 seed. 단 기존 `docs/index.md` 의 `## 진행 상태 · 다음 작업` 섹션은 없을 때만 append.
 - Codex validator skills: `$CODEX_HOME/skills/dcness-*` always-overwrite. Validator wrapper 는 활성 plugin 원본을 우선 주입하고, 이 복사본은 native Codex skill 등록과 fallback 용도다.
 - Codex provider routing: core 에서는 상태만 확인하고, 선택형 확장에서 추천 role-split preset 또는 custom provider 조합을 갱신.

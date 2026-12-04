@@ -28,7 +28,7 @@ helper, 배포용 wrapper를 고칠 때의 컴퍼스다.
 - [dcness-product-journey](dcness-product-journey), [dcness-review](dcness-review),
   [dcness-tdd-hooks](dcness-tdd-hooks), [dcness-ci-workflows](dcness-ci-workflows):
   journey 실행, run 복기, TDD guard 설치, CI workflow 설치 wrapper.
-- [design/](design/): 디자인 보드와 진입점 생성 스크립트. 진본 모델은 [design/ux-flow.mjs](design/ux-flow.mjs)가 읽는다.
+- [design/](design/): LLM 작성 디자인 보드·프로토타입 검증 스크립트. 화면·전이 목록은 [design/ux-flow.mjs](design/ux-flow.mjs)가 읽는다.
 - [release_preflight.py](release_preflight.py), [release_artifact.py](release_artifact.py),
   [release_artifact.json](release_artifact.json), [sync_release.sh](sync_release.sh):
   릴리즈 사전 검사, 배포 파일 목록, 배포 브랜치 동기화.

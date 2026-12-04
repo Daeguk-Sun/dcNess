@@ -1,51 +1,17 @@
 #!/usr/bin/env node
 /** Validate an LLM-authored prototype; never generate or modify project files. */
 import { readFileSync, readdirSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { hash, elements, iframeReference, copiedMarkup, isMain } from './validation-common.mjs';
 import { resolve, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { readModels } from './ux-flow.mjs';
 
-const hash = text => createHash('sha256').update(text).digest('hex');
 const sorted = values => [...new Set(values)].sort();
 const escapeRE = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const base = value => value.startsWith('@') ? value.split(':')[0] : value.split('#')[0];
 const special = new Set(['back', 'undo', 'return']);
-const decode = text => text.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (_, entity) => {
-  if (entity.startsWith('#')) return String.fromCodePoint(Number(entity[1].toLowerCase() === 'x' ? `0${entity.slice(1)}` : entity.slice(1)));
-  return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }[entity.toLowerCase()];
-});
-
-// Small tokenizer for static mockup HTML: quoted >, comments and raw script/style
-// contents are handled separately. Nodes retain ancestry for variant-scoped IDs.
-function elements(html) {
-  const result = [];
-  const stack = [];
-  const tokens = /<!--[\s\S]*?-->|<(script|style)\b(?:"[^"]*"|'[^']*'|[^'">])*?>[\s\S]*?<\/\1\s*>|<\/?[a-zA-Z][\w:-]*(?:"[^"]*"|'[^']*'|[^'">])*?>|[^<]+/gi;
-  for (const match of html.matchAll(tokens)) {
-    const raw = match[0];
-    if (raw.startsWith('<!--')) continue;
-    if (!raw.startsWith('<')) { result.push({ text: decode(raw), parents: [...stack] }); continue; }
-    const tag = raw.match(/^<\/?([\w:-]+)/)[1].toLowerCase();
-    if (raw.startsWith('</')) {
-      const index = stack.map(node => node.tag).lastIndexOf(tag);
-      if (index >= 0) stack.length = index;
-      continue;
-    }
-    const opening = raw.match(/^<(?:"[^"]*"|'[^']*'|[^'">])*>/)[0];
-    const attrs = {};
-    for (const attr of opening.slice(tag.length + 1, -1).matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
-      attrs[attr[1].toLowerCase()] = decode(attr[2] ?? attr[3] ?? attr[4] ?? '');
-    }
-    const node = { tag, attrs, parents: [...stack], raw };
-    result.push(node);
-    if (['script', 'style'].includes(tag)) continue;
-    if (!/\/>$/.test(raw) && !['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'].includes(tag)) stack.push(node);
-  }
-  return result;
-}
 
 function internalText(text, ids) {
   return /\bOS_[\w-]+/.test(text) || ids.some(id => new RegExp(`(?<![\\p{L}\\p{N}_-])${escapeRE(id)}(?![\\p{L}\\p{N}_-])`, 'u').test(text));
@@ -163,16 +129,12 @@ export function verify(projectRoot, uxFlow = null) {
   }
   if (!nodes.some(node => node.tag === 'iframe')) errors.push('앱 화면 iframe이 없습니다.');
   for (const node of nodes) {
-    if (node.attrs?.['data-variant'] !== undefined || (node.attrs?.['data-node-id'] !== undefined && ![...node.parents, node].some(parent => parent.attrs['data-proto-drawn']))) errors.push('마크업 복사 금지: 앱 화면은 iframe만 허용');
     if (node.tag === 'iframe') {
-      const src = node.attrs.src ?? '';
-      const match = src.match(/^screens\/([^/#?]+)\.html#(.+)$/);
-      const params = new URLSearchParams(match?.[2]);
+      const ref = iframeReference(node, /^screens\/([^/#?]+)\.html#(.+)$/, { device: true, dynamic: true });
       const context = `iframe${node.attrs.id ? `#${node.attrs.id}` : ''}`;
-      if ('srcdoc' in node.attrs) errors.push(`iframe 규칙 위반: ${context} srcdoc 금지`);
-      else if (!src) warnings.push(`동적 iframe 실행 확인 필요: ${context} src 미지정`);
-      else if (!match || params.get('device') !== '1' || !params.get('only')) errors.push(`iframe 규칙 위반: ${context} src=${src}`);
-      else target(`${match[1]}#${params.get('only')}`, 'iframe', false);
+      if (ref.error) errors.push(`iframe 규칙 위반: ${context} ${ref.error}`);
+      else if (ref.warning) warnings.push(`동적 iframe 실행 확인 필요: ${context} ${ref.warning}`);
+      else target(`${ref.id}#${ref.variant}`, 'iframe', false);
     }
     const hidden = [...node.parents, node].some(parent => parent.attrs && ('hidden' in parent.attrs || parent.tag === 'template' || /(?:display\s*:\s*none|visibility\s*:\s*hidden)/i.test(parent.attrs.style ?? '')));
     const value = ['input', 'button'].includes(node.tag) && node.attrs.type !== 'hidden' ? node.attrs.value : null;
@@ -181,14 +143,7 @@ export function verify(projectRoot, uxFlow = null) {
   }
   const jsonLabels = [...Object.values(map.names ?? {}), ...list('links').flatMap(link => [link?.label, ...(Array.isArray(link?.choices) ? link.choices.map(choice => typeof choice === 'string' ? choice : choice?.label) : [])]), ...situations.map(item => item?.label ?? item?.name)];
   if (jsonLabels.some(label => typeof label === 'string' && internalText(label, ids))) errors.push('내부 표현 노출: 연결 JSON 사람용 이름');
-  // Copy detection also catches stripped node markers on substantial fragments.
-  const normalize = text => text.replace(/\s+/g, ' ').trim();
-  for (const screen of screens.values()) {
-    for (const fragment of screen.source.match(/<(button|section|div)\b[^>]*>[\s\S]*?<\/\1>/gi) ?? []) {
-      const clean = value => normalize(value.replace(/\s+data-[\w-]+\s*=\s*(?:"[^"]*"|'[^']*')/g, ''));
-      if (clean(fragment).length >= 80 && clean(html).includes(clean(fragment))) errors.push('마크업 복사 금지: 확정본 fragment');
-    }
-  }
+  errors.push(...copiedMarkup(html, nodes, screens, node => [...node.parents, node].some(parent => parent.attrs['data-proto-drawn'])));
   // One complete state universe precedes every graph rule. Include sources
   // with history-only routes and destinations introduced by any situation.
   const concreteSources = from => screens.has(from)
@@ -315,4 +270,4 @@ async function main() {
   console.log(JSON.stringify(report, null, 2));
   if (report.errors.length) { console.error(report.errors.join('\n')); process.exitCode = 1; }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main().catch(error => { console.error(error.message); process.exitCode = 1; });
+if (isMain(import.meta.url)) main().catch(error => { console.error(error.message); process.exitCode = 1; });
