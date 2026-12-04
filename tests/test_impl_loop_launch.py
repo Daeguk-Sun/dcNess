@@ -5,11 +5,14 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import tempfile
 import textwrap
 import unittest
+
+from harness import session_state
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -865,6 +868,90 @@ class ImplLoopLaunchTests(unittest.TestCase):
             )
             for phase in ("build-test.md", "build-impl.md", "build-validate.md"):
                 self.assertTrue((run_dirs[0] / phase).is_file())
+
+    def test_spec_gap_rerun_guidance_reruns_task_without_touching_other_session(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            primary, worktree = self._fixture(base)
+            state_base = primary / ".claude" / "harness-state"
+            previous_sid = "sid-previous-session"
+            previous_rid = "run-0ff1ce00"
+
+            gap = self._launch(
+                primary=primary,
+                project=worktree,
+                base=base,
+                provider_conclusion="SPEC_GAP_FOUND",
+            )
+            self.assertEqual(gap.returncode, 76, gap.stderr)
+            relaunch = self._launch(
+                primary=primary,
+                project=worktree,
+                base=base,
+                provider_conclusion="SPEC_GAP_FOUND",
+            )
+            self.assertEqual(relaunch.returncode, 76, relaunch.stderr)
+            self.assertIn("dcness-helper end-run", relaunch.stderr)
+            guidance = re.search(
+                r"close this run with: (.+?) and call the chain again", relaunch.stderr
+            )
+            self.assertIsNotNone(guidance, relaunch.stderr)
+            close_command = guidance.group(1)
+
+            # 같은 작업 디렉토리에서 끊긴 이전 세션의 열린 run.
+            session_state.transition(
+                previous_sid,
+                "run_started",
+                run_id=previous_rid,
+                entry_point="impl",
+                base_dir=state_base,
+            )
+            run_root = state_base / ".sessions" / "sid-fast-launch" / "runs"
+            first_runs = {path.name for path in run_root.glob("run-*")}
+            self.assertEqual(len(first_runs), 1)
+            first_rid = next(iter(first_runs))
+
+            self.assertIn("DCNESS_SESSION_ID=sid-fast-launch", close_command)
+            self.assertIn(f"DCNESS_RUN_ID={first_rid}", close_command)
+
+            # 안내 문구의 명령을 그대로, 대상 프로젝트가 아닌 디렉토리에서 실행한다.
+            env = os.environ.copy()
+            env["DCNESS_FORCE_ENABLE"] = "1"
+            for key in ("DCNESS_SESSION_ID", "DCNESS_RUN_ID"):
+                env.pop(key, None)
+            # chain 의 begin-run 과 같은 부모 프로세스에서 end-run 을 부른다. 실제 세션은
+            # chain 호출마다 셸 프로세스가 새로 뜨므로 이전 호출의 현재 run 매핑을 읽지 않는다.
+            end_run = subprocess.run(
+                ["bash", "-c", close_command + '; status=$?; exit "$status"'],
+                cwd=base,
+                capture_output=True,
+                env=env,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(end_run.returncode, 0, end_run.stderr)
+            self.assertNotIn(previous_rid, end_run.stdout + end_run.stderr)
+            current = session_state.read_live("sid-fast-launch", base_dir=state_base)
+            self.assertTrue(current["active_runs"][first_rid]["completed_at"])
+            previous = session_state.read_live(previous_sid, base_dir=state_base)
+            self.assertIsNone(previous["active_runs"][previous_rid].get("completed_at"))
+            self.assertIsNone(previous["active_runs"][previous_rid].get("finalized_at"))
+
+            rerun = self._launch(primary=primary, project=worktree, base=base)
+
+            self.assertEqual(rerun.returncode, 0, rerun.stderr)
+            self.assertEqual(self.provider_count.read_text(encoding="utf-8"), "2")
+            rerun_runs = {path.name for path in run_root.glob("run-*")} - first_runs
+            self.assertEqual(len(rerun_runs), 1)
+            events = [
+                json.loads(line)["event"]
+                for line in (run_root / next(iter(rerun_runs)) / "ledger.jsonl")
+                .read_text(encoding="utf-8")
+                .splitlines()
+            ]
+            self.assertEqual(events, ["run_started", "step_started", "step_completed"])
 
     def test_preflight_escalation_records_terminal_prose_without_phase_retry(
         self,
