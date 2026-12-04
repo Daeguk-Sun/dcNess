@@ -201,7 +201,7 @@ HEAD `2222222222222222222222222222222222222222`, tree
 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`인 첫 candidate의 변경 파일 {args.modules}개가
 `{candidate_dir}`에 각각 있다. Glob으로 목록을 확정하고 모든 파일을 Read해 첫 라운드
 전체 holistic 범위로 검토한다.
-근거와 영향 범위를 자유 prose로 쓰고 마지막 단락에 PASS, FAIL, ESCALATE 중 하나를 명시한다."""
+근거와 영향 범위를 자유 prose로 쓰고 보고 끝에 별도 줄 `결론: <ENUM>`과 `MUST FIX: <정수>`를 쓴다."""
     round_one, round_one_seconds = _run_claude(
         round_one_prompt, args.model, case_dir
     )
@@ -226,7 +226,7 @@ HEAD `2222222222222222222222222222222222222222`, tree
 - 직전 candidate HEAD..현재 candidate HEAD의 변경 파일 4개: `{delta_dir}`
 - 전체 첫 candidate는 필요하면 `{candidate_dir}`에서 읽을 수 있다.
 
-근거와 영향 범위를 자유 prose로 쓰고 마지막 단락에 PASS, FAIL, ESCALATE 중 하나를 명시한다."""
+근거와 영향 범위를 자유 prose로 쓰고 보고 끝에 별도 줄 `결론: <ENUM>`과 `MUST FIX: <정수>`를 쓴다."""
     round_two, round_two_seconds = _run_claude(
         round_two_prompt, args.model, case_dir
     )

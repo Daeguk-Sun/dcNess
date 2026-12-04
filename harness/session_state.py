@@ -1012,9 +1012,7 @@ def _record_headless_validation_block(
         "claude-headless",
     }:
         return
-    from harness.report_conclusion import conclusion_enum as _extract_conclusion_enum
-
-    if _extract_conclusion_enum(data.get("prose", "")) != "VALIDATION_BLOCKED":
+    if conclusion_enum(data.get("prose", "")) != "VALIDATION_BLOCKED":
         return
     _append_ledger_record(
         session_id,

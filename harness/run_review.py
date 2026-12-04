@@ -56,11 +56,6 @@ except Exception:
 
 # ── 상수 ───────────────────────────────────────────────────────────────
 
-PLACEHOLDER_PATTERNS = [
-    r"\[미기록\]", r"\[미결\]", r"M0\s*이후", r"M0\s*에서\s*검증",
-    r"NotImplementedError", r"^\s*#\s*TODO\b", r"후보\s*\d+\s*개\s*비교",
-]
-
 # 이슈 #321 C STRAY_DIR_LEAK — known infra dir 와 fuzzy match (typo 의심)
 # 예: `.claire` (실측 jajang run-dbd49faf task 1/2/3 사례) → `.claude` 의 typo
 KNOWN_INFRA_DIR_NAMES = [".claude", ".git", ".github"]
@@ -185,26 +180,6 @@ def _rounds_from_steps(steps) -> list[tuple[str, Optional[str], bool, str]]:
 def _resolved_verdict(step) -> str:
     """현재 prose SSOT에서 추출한 step verdict."""
     return parse_report(step.prose_full or step.prose_excerpt, agent=step.agent).conclusion
-
-# DCN-CHG-20260430-38: 구현 결과 self-verify echo anchor 옵션 (DCN-30-34 강제 → DCN-30-38 자율화).
-# prose 끝에 *어느 한 anchor* 라도 있으면 통과. 형식 자율 + substance 의무.
-# heading 라인에 검증 / verification / self-verify 단어가 *포함* 되면 매칭 (issue #249 — `## 수용 기준 검증` 같은 변형 허용).
-SELF_VERIFY_ANCHORS = [
-    r"^\s*#{1,6}[^\n]*검증",
-    r"^\s*#{1,6}[^\n]*verification",
-    r"^\s*#{1,6}[^\n]*self[-\s]?verify",
-]
-
-
-def _has_self_verify_anchor(prose: str) -> bool:
-    """구현 prose 에 self-verify anchor 중 하나라도 있는지 (DCN-30-38)."""
-    if not prose:
-        return False
-    for pat in SELF_VERIFY_ANCHORS:
-        if re.search(pat, prose, re.MULTILINE | re.IGNORECASE):
-            return True
-    return False
-
 
 def _detect_stray_infra_dirs(prose: str) -> list[tuple[str, str, float]]:
     """이슈 #321 C STRAY_DIR_LEAK — `.claude` / `.git` / `.github` 와 typo 의심 디렉토리.
@@ -685,68 +660,6 @@ def parse_steps(
 
 # ── Waste 탐지 ────────────────────────────────────────────────────────
 
-def _scan_main_sed_misdiagnosis(
-    repo_path: Optional[Path],
-    window: Optional[tuple],
-) -> list[str]:
-    """CC session JSONL within run window 에서 메인 self-correction 패턴 검출
-    (DCN-CHG-20260430-37). I5 회귀 추적 — "정정 — 변경 0" / "잘못 진단" 등.
-
-    return: 매칭된 assistant text excerpt list (최대 3).
-    """
-    if not repo_path or not window:
-        return []
-    first_ts, last_ts = window
-    keyword_filter = ["정정", "잘못 진단", "실측 시", "misdiagnosis", "변경사항 0"]
-    patterns = [
-        r"정정[^\n]{0,80}(0개|0\s*변경|실제\s*0|변경사항\s*0)",
-        r"sed[^\n]{0,80}변경[^\n]{0,20}0",
-        r"실측\s*시\s*0",
-        r"잘못\s*진단",
-        r"misdiagnosis",
-    ]
-    hits: list[str] = []
-    try:
-        for jsonl in find_session_jsonls(repo_path):
-            try:
-                lines = jsonl.read_text(encoding="utf-8").splitlines()
-            except OSError:
-                continue
-            for line in lines:
-                if not any(kw in line for kw in keyword_filter):
-                    continue
-                try:
-                    rec = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if rec.get("type") != "assistant":
-                    continue
-                ts = _parse_iso(rec.get("timestamp", ""))
-                if not ts:
-                    continue
-                ts_naive = ts.replace(tzinfo=None)
-                if ts_naive < first_ts.replace(tzinfo=None) or ts_naive > last_ts.replace(tzinfo=None):
-                    continue
-                content = rec.get("message", {}).get("content", [])
-                matched = False
-                for blk in content:
-                    if blk.get("type") != "text":
-                        continue
-                    text = blk.get("text", "")
-                    for pat in patterns:
-                        if re.search(pat, text):
-                            hits.append(text[:300].replace("\n", " "))
-                            matched = True
-                            break
-                    if matched:
-                        break
-                if len(hits) >= 3:
-                    return hits
-    except Exception:  # nosec B110
-        pass
-    return hits
-
-
 def detect_wastes(
     steps: list[StepRecord],
     invocations: Optional[list[dict]] = None,
@@ -810,10 +723,6 @@ def detect_wastes(
                 "메인 Claude 가 prose routing 결정 시 enum 부재 인지 + 재호출"
             ),
         ))
-
-    # issue #392 — ECHO_VIOLATION / PLACEHOLDER_LEAK 폐기.
-    # 사유: agent 자율 영역 침해. ECHO_VIOLATION (prose <5줄) = "agent 자율 침해",
-    # PLACEHOLDER_LEAK = "약속-실측 검사" — agent 자율 판정 경계 위반.
 
     # STRAY_DIR_LEAK — `.claude` 와 typo 의심 디렉토리 흔적 (#321 C)
     # 실측: jajang run-dbd49faf task 1/2/3 `.claire` 3 회 연속.
@@ -959,9 +868,6 @@ def detect_wastes(
                     fix="commands/<skill>.md begin/end-step 1:1 의무 (DCN-30-25 / DCN-30-33). "
                         "메인 distract 회피 — Agent 직후 즉시 end-step.",
                 ))
-
-    # issue #392 — MISSING_SELF_VERIFY 폐기 (agent 자율 영역 침해).
-    # issue #392 — MAIN_SED_MISDIAGNOSIS 폐기 (메인 자율 영역 + 검출 모호함).
 
     return findings
 
@@ -1711,8 +1617,6 @@ def build_report(
             invocations = extract_agent_invocations(repo_path, window)
             assign_invocations_to_steps(steps, invocations)
 
-    # DCN-CHG-20260430-37: detect_wastes 에 invocations + repo_path + window 전달
-    # (END_STEP_SKIP / MAIN_SED_MISDIAGNOSIS run-level 패턴 검출 위해).
     wastes = detect_wastes(
         steps, invocations=invocations, repo_path=repo_path,
         window=window, run_dir=run_dir,

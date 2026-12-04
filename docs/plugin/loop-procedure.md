@@ -430,7 +430,7 @@ worktree 진입 시 [worktree 분기](#worktree-분기-action-루프-한정) 의
 
 📝 메모리 후보 (#149):
 - <주의사항 발생 사유의 회고 — feedback / project type 후보. 다음 세션 회귀 방지용>
-- <waste finding 의 반복 패턴 (예: ECHO_VIOLATION 2회+, MISSING_SELF_VERIFY 등)>
+- <waste finding 의 반복 패턴 (예: END_STEP_SKIP 2회 이상)>
 - <impl-validator NICE TO HAVE 중 자주 등장하는 항목>
 - 후보 없음 시 "없음" 1줄
 

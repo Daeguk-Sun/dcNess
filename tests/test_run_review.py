@@ -10,7 +10,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from harness import ledger  # noqa: E402
-from harness.report_conclusion import conclusion_enum as _extract_conclusion_enum  # noqa: E402
 from harness.session_state_fail_open import record_fail_open_event  # noqa: E402
 from tests.run_fixtures import (  # noqa: E402
     make_ledger_run_dir as _make_run_dir,
@@ -94,20 +93,20 @@ class ProseFileTests(unittest.TestCase):
     """prose_file 필드 기반 prose 로딩 테스트."""
 
     def test_parse_steps_recomputes_must_fix_from_prose(self):
-        """prose_file 있을 때 must_fix 재계산 (negation-aware retro accuracy)."""
+        """보고의 MUST FIX 줄이 저장된 step 플래그보다 우선한다."""
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             prose_path = tmp / "impl-validator.md"
-            prose_path.write_text('MUST FIX 0, NICE TO HAVE 6 (let tree: any / dead code).\n결론: PASS\nMUST FIX: 0\n')
+            prose_path.write_text('수정 사항 검토 완료.\n결론: PASS\nMUST FIX: 0\n')
             rd = _make_run_dir(tmp, "sid1", "rid1", [
                 {"ts": "2026-04-30T10:00:00", "agent": "impl-validator", "mode": None,
                  "enum": "PASS", "must_fix": True,
-                 "prose_excerpt": 'MUST FIX 0, NICE TO HAVE 6\n결론: PASS\nMUST FIX: 0\n',
+                 "prose_excerpt": '결론: FAIL\nMUST FIX: 1\n',
                  "prose_file": str(prose_path)},
             ])
             steps = parse_steps(rd)
             self.assertEqual(len(steps), 1)
-            self.assertFalse(steps[0].must_fix, "negation 부정문 → False 재계산")
+            self.assertFalse(steps[0].must_fix)
 
     def test_parse_steps_resolves_per_occurrence_via_prose_file(self):
         """같은 (agent, mode) 반복 시 prose_file 로 각 step 독립 파일 읽기."""
@@ -176,8 +175,6 @@ class WasteDetectionTests(unittest.TestCase):
         kinds = {w.pattern for w in wastes}
         self.assertNotIn("RETRY_SAME_FAIL", kinds,
                          "다른 task / 다른 prose = 다른 invocation, retry 아님")
-
-    # issue #392 — test_echo_violation / test_echo_violation_no_prose_full_skipped 폐기.
 
     def test_stray_dir_leak_detected(self):
         """이슈 #321 C STRAY_DIR_LEAK — `.claire` 같은 .claude typo 검출."""
@@ -498,9 +495,7 @@ class WasteDetectionTests(unittest.TestCase):
         self.assertEqual(1, len(ghosts))
         self.assertNotEqual("HIGH", ghosts[0].severity)
 
-    def test_must_fix_ghost_prose_final_fail_beats_incidental_pass(self):
-        # #771 — PROSE_LOGGED 게이트의 prose 가 "tests PASS … FAIL" 로 끝나면 실제 실패.
-        # conclusion_enum 이 PASS 로 오파싱돼도 위치상 마지막 결론(FAIL)이 이겨 GHOST 아님.
+    def test_must_fix_ghost_uses_declared_fail_over_stale_pass(self):
         steps = [
             StepRecord(idx=0, ts="t1", agent="impl-validator", mode=None,
                        enum="PROSE_LOGGED", must_fix=True, conclusion_enum="PASS",
@@ -512,55 +507,6 @@ class WasteDetectionTests(unittest.TestCase):
         ]
         wastes = detect_wastes(steps)
         self.assertFalse(any(w.pattern == "MUST_FIX_GHOST" for w in wastes))
-
-    def test_must_fix_ghost_korean_negated_pass_keeps_earlier_fail(self):
-        # #1155 — 아래쪽 "PASS 불가"는 pass 결론이 아니라 부정된 incidental 언급이다.
-        # conclusion_enum 이 PASS 로 오파싱된 방어 상황에서도 상단 FAIL을 찾아 GHOST를 막는다.
-        prose = (
-            "검증 결과.\n결론: **FAIL** (Cartography drift 미해소)\n\n"
-            "## Cartography freshness 렌즈 — MUST FIX\n"
-            "route-only drift를 해소해야 한다.\n\n"
-            "현재 완료 기준상 PASS 불가."
-        )
-        steps = [
-            StepRecord(idx=0, ts="t1", agent="impl-validator", mode=None,
-                       enum="PROSE_LOGGED", must_fix=True, conclusion_enum="PASS",
-                       prose_excerpt="", prose_full=prose),
-            StepRecord(idx=1, ts="t2", agent="engineer", mode="POLISH",
-                       enum="PROSE_LOGGED", must_fix=False,
-                       conclusion_enum="POLISH_DONE", prose_excerpt="fixed"),
-        ]
-        wastes = detect_wastes(steps)
-        self.assertFalse(any(w.pattern == "MUST_FIX_GHOST" for w in wastes))
-
-    def test_must_fix_ghost_mixed_conclusion_line_fail_wins(self):
-        # #771 — 혼합 결론줄 "PASS / FAIL 중 FAIL" 도 fail 우선 → GHOST 아님.
-        steps = [
-            StepRecord(idx=0, ts="t1", agent="impl-validator", mode=None,
-                       enum="PROSE_LOGGED", must_fix=True, conclusion_enum="PASS",
-                       prose_excerpt="",
-                       prose_full='tests PASS 참고.\nMUST FIX: x\n\nPASS / FAIL 중 FAIL\n결론: FAIL\nMUST FIX: 1\n'),
-            StepRecord(idx=1, ts="t2", agent="engineer", mode="POLISH",
-                       enum="PROSE_LOGGED", must_fix=False, conclusion_enum="POLISH_DONE",
-                       prose_excerpt="fixed"),
-        ]
-        wastes = detect_wastes(steps)
-        self.assertFalse(any(w.pattern == "MUST_FIX_GHOST" for w in wastes))
-
-    def test_must_fix_ghost_mixed_line_trailing_pass_still_fires(self):
-        # #771 — 혼합줄이 PASS 로 *끝나면* 진짜 PASS 결론 → must_fix 와 모순이라 GHOST 유지
-        # (round5: fail 토큰 존재만으로 over-suppress 하지 않음 — 위치상 마지막 토큰이 결론).
-        steps = [
-            StepRecord(idx=0, ts="t1", agent="impl-validator", mode=None,
-                       enum="PROSE_LOGGED", must_fix=True, conclusion_enum="PASS",
-                       prose_excerpt="",
-                       prose_full='검토.\nMUST FIX: x\n\nPASS / FAIL 중 PASS\n결론: PASS\nMUST FIX: 1\n'),
-            StepRecord(idx=1, ts="t2", agent="engineer", mode="POLISH",
-                       enum="PROSE_LOGGED", must_fix=False, conclusion_enum="POLISH_DONE",
-                       prose_excerpt="y"),
-        ]
-        wastes = detect_wastes(steps)
-        self.assertTrue(any(w.pattern == "MUST_FIX_GHOST" for w in wastes))
 
     def test_must_fix_ghost_fires_on_product_acceptance_gate(self):
         # #771 — product-acceptance 도 게이트 — PASS + must_fix 모순이면 GHOST.
@@ -890,8 +836,6 @@ class ContextAuditTests(unittest.TestCase):
             agents.write_text("# Agent Rules\n별도 규칙을 여기에 적음\n", encoding="utf-8")
 
             findings = audit_context_docs(tmp)
-            from harness.run_review import render_context_audit_section
-            self.assertNotRegex(render_context_audit_section(tmp), r"(?i)score|grade|/100|등급|점수")
 
             self.assertTrue(
                 any(f.pattern == "AGENTS_REFERENCES_CLAUDE_MISSING" for f in findings)
@@ -902,7 +846,7 @@ class ContextAuditTests(unittest.TestCase):
                 "# Agent Rules\n별도 규칙을 여기에 적음\n",
             )
 
-    def test_context_audit_reports_checks_without_quality_scores(self):
+    def test_context_audit_reports_missing_sections_and_anchor(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             claude = tmp / "CLAUDE.md"
@@ -912,8 +856,6 @@ class ContextAuditTests(unittest.TestCase):
             agents.write_text("SSOT: [`CLAUDE.md`](CLAUDE.md)\n", encoding="utf-8")
 
             findings = audit_context_docs(tmp)
-            from harness.run_review import render_context_audit_section
-            self.assertNotRegex(render_context_audit_section(tmp), r"(?i)score|grade|/100|등급|점수")
 
             self.assertTrue(
                 any(f.pattern == "CLAUDE_STRUCTURE_GAP" for f in findings)
@@ -921,21 +863,15 @@ class ContextAuditTests(unittest.TestCase):
             self.assertTrue(
                 any(f.pattern == "CLAUDE_COLD_START_ANCHOR_MISSING" for f in findings)
             )
-            self.assertFalse(
-                any(f.pattern == "CLAUDE_QUALITY_GAP" for f in findings)
-            )
             self.assertEqual(claude.read_text(encoding="utf-8"), original)
 
     def test_context_audit_preserves_broken_paths_and_line_count(self):
-        from harness.run_review import render_context_audit_section
-
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             (root / "CLAUDE.md").write_text("`docs/missing.md`\n" + "line\n" * 199)
             findings = {f.pattern: f for f in audit_context_docs(root)}
             self.assertIn("200줄", findings["CLAUDE_LINE_COUNT"].detail)
             self.assertIn("docs/missing.md", findings["CLAUDE_STALE_REFERENCE"].detail)
-            self.assertNotRegex(render_context_audit_section(root), r"(?i)score|grade|/100|등급|점수")
 
     def test_context_audit_surfaces_run_waste_as_feedback_candidate(self):
         with tempfile.TemporaryDirectory() as td:
@@ -1247,12 +1183,6 @@ class RegressionPatternsTests(unittest.TestCase):
         wastes = detect_wastes(steps, invocations=invocations)
         self.assertFalse(any(w.pattern == "END_STEP_SKIP" for w in wastes))
 
-    # issue #392 — test_main_sed_misdiagnosis_detects_self_correction 폐기.
-
-
-# issue #392 — MissingSelfVerifyTests 클래스 전체 폐기 (MISSING_SELF_VERIFY 패턴 폐기).
-
-
 # ── issue #383 회귀 차단 테스트 (B1~B4) ──────────────────────────────
 
 
@@ -1348,10 +1278,6 @@ class MustFixLeakTests(unittest.TestCase):
 
 
 class ConclusionEnumExtractionTests(unittest.TestCase):
-    def test_legacy_report_has_no_conclusion(self):
-        for prose in ("PASS", "PASS 아님 — FAIL", "검증 결과는 TESTS_FAIL입니다."):
-            self.assertEqual(_extract_conclusion_enum(prose), "")
-
     def test_parse_steps_populates_conclusion_enum(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)

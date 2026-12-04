@@ -36,7 +36,6 @@ from harness.session_state import (
     evaluate_order_gate_for_step,
     read_live,
     read_pid_current_run,
-    run_prose_has_pass,
     session_dir,
     transition,
     valid_cc_pid,
@@ -1473,21 +1472,6 @@ def _read_or_empty(path: Path) -> str:
         return path.read_text(encoding="utf-8") if path.exists() else ""
     except OSError:
         return ""
-
-
-def _has_pass(rd: Path, agent: str) -> bool:
-    """end-step 이 만들 수 있는 agent prose 파일 전체에서 PASS 마커 확인.
-
-    8 agent enum 통일 (PR B-3) 후 모든 catastrophic 검사가 PASS 단일 마커.
-    판정 구현은 provider-agnostic begin-step 게이트와 같은
-    `session_state.run_prose_has_pass` 를 사용한다.
-    """
-    return run_prose_has_pass(rd, agent)
-
-
-def _has_module_architect_pass(rd: Path) -> bool:
-    """module-architect prose PASS — end-step 파일명 표기 전체 인정 (#701/#870)."""
-    return run_prose_has_pass(rd, "module-architect")
 
 
 def _run_design_doc_exists(

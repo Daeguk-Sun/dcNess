@@ -91,9 +91,9 @@ def _load_receipt(path: Path) -> dict[str, Any]:
 
 
 def _conclusion_is_validation_blocked(prose: str) -> bool:
-    from harness.report_conclusion import conclusion_enum as _extract_conclusion_enum
+    from harness.report_conclusion import conclusion_enum
 
-    return _extract_conclusion_enum(prose) == "VALIDATION_BLOCKED"
+    return conclusion_enum(prose) == "VALIDATION_BLOCKED"
 
 
 def _evidence_line(text: str, pattern: re.Pattern[str]) -> Optional[str]:

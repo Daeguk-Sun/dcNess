@@ -173,19 +173,13 @@
   - **한계 명시**: hook trace = sub *행동* 만. thinking / 중간 message X (`.output` 가공은 P7 미래). 도구 0번 쓰는 sub turn = trace 텅 빔.
   - **PR-2 (DCN-CHG-20260501-12)** 후속 — SessionStart 감시자 hat 메시지 + `commands/audit-redo.md` skill (Layer 1+2 학습 진화).
   - 회귀 0 — 신규 35 case (15+11+9), 전체 324 tests OK. 토큰 비용 0 (hook LLM context 외부).
-- **♻️ /run-review must_fix retro 재계산** (`DCN-CHG-20260501-10`):
-  - DCN-CHG-20260501-09 forward-only 보강 — 이전 run 의 `.steps.jsonl` stale `must_fix` 무력화. parser `parse_steps()` 가 prose_full 보유 시 `_has_positive_must_fix` 재계산, 부재 시 jsonl fallback.
-  - 자장 run-ef6c2c00 (이전 PR 머지 *전* 작성된 stale jsonl) retro 검증 — MUST_FIX_GHOST 6 → 0.
-  - source 분리 자각: finalize-run (session_state) 은 jsonl 사용 (실시간 fresh, 정확). parser (run_review) 는 prose 재계산 (retro 정확). 의도적 분리.
-  - 신규 2 테스트 (recompute / fallback). 288 → 290 ran / all PASS.
-- **🔧 /run-review 4 false positive 동시 fix (자장 run-ef6c2c00)** (`DCN-CHG-20260501-09`):
-  - 자장 40 step / $118.73 run /run-review 결과 28 waste finding 검증 — 4 이슈 한 번에 fix.
-  - **#1 prose_path bug** (가장 결정적): skill DCN-30-21 부터 `<run_dir>/.prose-staging/<bN.agent-mode>.md` 에 prose 작성, 그러나 parser 가 legacy `<run_dir>/<agent>-<mode>.md` 만 읽음 → 9 engineer step 모두 같은 1 파일 매칭 → MISSING_SELF_VERIFY 9건 false positive. `_resolve_prose_path()` 신규 — Nth occurrence 매칭 + fallback. 자장 실 데이터로 b1~b3 anchor=True 회복 확인.
-  - **#2 MUST_FIX_GHOST regex bug**: `_MUST_FIX_RE` 단순 단어경계 → "MUST FIX 0, NICE TO HAVE 6" 부정문 매칭. `_has_positive_must_fix()` 신규 — 라인 단위 negation 검사. 6 pr-reviewer 케이스 false positive 0.
+- **Agent 보고 판정**: `harness/report_conclusion.py`가 별도 줄의 결론과 필수 수정 개수를 읽는다. hook, ledger, run-review가 같은 판정을 사용한다.
+- **🔧 /run-review prose 경로와 보고 개선 (자장 run-ef6c2c00)** (`DCN-CHG-20260501-09`):
+  - 자장 40 step / $118.73 run에서 waste finding 28건을 검토했다.
+  - **#1 prose_path bug** (가장 결정적): skill DCN-30-21 부터 `<run_dir>/.prose-staging/<bN.agent-mode>.md` 에 prose 작성, 그러나 parser 가 legacy `<run_dir>/<agent>-<mode>.md` 만 읽음 → 9 engineer step 모두 같은 1 파일 매칭. `_resolve_prose_path()` 신규 — Nth occurrence 매칭 + fallback.
   - **#3 engineer banner**: agents/engineer.md H1 직후 `⚠️ CRITICAL — extended thinking 본문 드래프트 금지` 추가. architect sub-mode 7 + product-planner (DCN-30-39) 패턴 동일. 자장 4 stall 실측 (614/1102/429/670s) 명시.
-  - **#4 prose_excerpt cap 4 → 12**: `_append_step_status` cap 5~12 룰 정합. ECHO 임계 `< 3` 유지.
-  - **신규 7 테스트** (ResolveProsePath 5 + must_fix negation/positive 2). 281 → 288 ran / all PASS / 회귀 0.
-  - **다른 patterns** (PLACEHOLDER_LEAK / INFRA_READ / READONLY_BASH / EXTERNAL_VERIFIED_*) — path fix 로 정확도 자동 회복.
+  - **#4 prose_excerpt cap 4 → 12**: `_append_step_status` cap 5~12 룰 정합.
+  - **다른 patterns** (INFRA_READ / READONLY_BASH / EXTERNAL_VERIFIED_*) — path fix 로 정확도 자동 회복.
 - **🧪 pytest pre-commit 게이트 (paths 분기)** (`DCN-CHG-20260501-07`):
   - 직전 task (`-06`) 로 protection 폐기 → CI `unittest discover` 표시 레벨로 떨어짐. 사용자 — doc-sync 동급 mechanical 차단 원함.
   - **`scripts/check_python_tests.sh`** 신규 — staged `harness/` / `tests/` / `agents/` / `python-tests.yml` 매칭 시만 `python3 -m unittest discover -s tests`. 비매칭 0초, 매칭 ~3초. `GITHUB_ACTIONS` skip.
@@ -237,26 +231,15 @@
   - **(3) `tool_uses` 컬럼** — `harness/run_review.py:render_report` 단계별 상세 표 13 컬럼 확장. `≥ 100` 시 `**bold**` 강조 (TOOL_USE_OVERFLOW 임계 정합). 미매칭은 `-`. TOOL_USE_OVERFLOW 회귀 측정 가시성 ↑.
   - **(1) sub-mode banner** — `agents/architect/{system-design,task-decompose,module-plan,tech-epic,light-plan,docs-sync,spec-gap}.md` 7 파일 H1 직후 `> ⚠️ CRITICAL — extended thinking 본문 드래프트 금지` 1 블록 추가. master 룰 (`agents/architect.md` §자기규율 lines 98-103) 의 sub-mode 가시화. THINKING_LOOP 회귀 회피 (DCN-30-20 jajang 6분 stall).
   - 테스트 3 신규 (`ToolUsesColumnTests`). 45 ran / 45 PASS. sub-mode 7 파일 모두 300줄 cap 미충돌 (최대 254줄).
-- **🪶 self-verify echo anchor 자율화 + §12 sed 안티패턴** (`DCN-CHG-20260430-38`):
-  - DCN-30-34 self-verify `## 자가 검증` 단일 형식 강제 → first-principle ("출력 형식 자유") 회색 영역. anchor 자율화 (다중 옵션) + substance 만 의무.
-  - `agents/engineer.md` 양 섹션 (자가 검증 + IMPL_PARTIAL 남은 작업) anchor 자율 명시.
-  - 4 anchor 옵션: `## 자가 검증` / `## Verification` / `## 검증` / `## Self-Verify`.
-  - `harness/run_review.py:SELF_VERIFY_ANCHORS` 패턴 4 + `_has_self_verify_anchor` helper.
-  - `MISSING_SELF_VERIFY` 패턴 (MEDIUM) — engineer step (IMPL_DONE / IMPL_PARTIAL / POLISH_DONE) 에 anchor 부재 시 emit.
-  - `dcness-guidelines.md` §12 안티패턴 1줄 추가 — Bash sed/awk 후 *전·후* 실측 의무 (방법 자율).
-  - 8 신규 테스트. 240 ran / 238 PASS / 2 pre-existing flaky 무관.
-- **📊 /run-review 회귀 4 패턴 자동 검출** (`DCN-CHG-20260430-37`):
-  - DCN-30-36 prior count hint 의 *사후 측정* 인프라 + 자장 실 패턴 4종 자동 검출.
+- **📊 /run-review 실행 기록 분석** (`DCN-CHG-20260430-37`):
+  - DCN-30-36 prior count hint 의 *사후 측정* 인프라 + 자장 실행 기록 분석.
   - `harness/run_review.py:StepRecord.tool_use_count` 필드 + `assign_invocations_to_steps` propagate.
-  - `_scan_main_sed_misdiagnosis` 신규 — CC JSONL 안 메인 self-correction 패턴 검출.
-  - `detect_wastes` signature 확장 (invocations / repo_path / window). 4 신규 패턴:
+  - 당시 추가한 실행 기록 분석 항목:
     - `TOOL_USE_OVERFLOW` (≥ 100, 자장 실측 임계)
     - `PARTIAL_LOOP` (IMPL_PARTIAL ≥ 3 in run)
     - `END_STEP_SKIP` (invocations > steps + margin 1)
-    - `MAIN_SED_MISDIAGNOSIS` (메인 self-correction 텍스트 패턴)
   - 자장 실 데이터 검증 — run-c0ef57e0 에서 `tool_use_count=153` 즉시 검출 ✓.
   - 8 신규 테스트. 34 ran / all PASS.
-  - 자율 침해 0 (사후 분석만). MISSING_SELF_VERIFY 는 PR3 (DCN-30-38) 의 anchor 자율화 후 추가.
 - **🎯 engineer prior tool_use_count hint** (`DCN-CHG-20260430-36`):
   - jajang epic-08/09 회고 추가 분석 — engineer overflow 5회 (102/119/153/170/223 tool uses) 자장 오후 실측. DCN-30-34 IMPL_PARTIAL enum 만으론 LLM self-monitor 불가능 (CC API 미노출 본질 한계) → 실효 부족.
   - `harness/run_review.py:extract_agent_invocations` 에 `tool_use_count` 필드 (`totalToolUseCount`) 추가.
@@ -345,9 +328,9 @@
   - 신규 8 테스트 (NormalizeAgentTypeTests / AssignInvocationsTests / ThinkingLoopDetectionTests). 23/23 PASS.
 - **🔍 /run-review skill — 메타-하네스 self-improvement Phase 1** (`DCN-CHG-20260430-19`):
   - RWHarness `harness-review.py` 의 dcness 변환. dcness conveyor run 사후 분석.
-  - `harness/run_review.py` (~370 LOC) — `.steps.jsonl` + per-agent prose 파싱 → 잘한 점 5 패턴 + 잘못한 점 8 패턴 detection + run-level cost (CC session JSONL 합산).
+  - `harness/run_review.py` (~370 LOC) — `.steps.jsonl` + per-agent prose 파싱 → 잘한 점 5 패턴 + waste 패턴 detection + run-level cost (CC session JSONL 합산).
   - 잘한 점: `ENUM_CLEAN` / `PROSE_ECHO_OK` (DCN-30-15) / `DDD_PHASE_A` (DCN-30-16) / `DEPENDENCY_CAUSAL` / `EXTERNAL_VERIFIED_PRESENT` (DCN-30-18).
-  - 잘못한 점: `RETRY_SAME_FAIL` / `ECHO_VIOLATION` / `PLACEHOLDER_LEAK` / `MUST_FIX_GHOST` / `SPEC_GAP_LOOP` / `INFRA_READ` / `READONLY_BASH` / `EXTERNAL_VERIFIED_MISSING`. 오늘 박은 룰 자동 회귀 검출.
+  - 잘못한 점: `RETRY_SAME_FAIL` / `MUST_FIX_GHOST` / `SPEC_GAP_LOOP` / `INFRA_READ` / `READONLY_BASH` / `EXTERNAL_VERIFIED_MISSING`. 오늘 박은 룰 자동 회귀 검출.
   - `commands/run-review.md` skill prompt — character-for-character 출력 룰 (RW 패턴 정합).
   - 신규 15 테스트 PASS. dcness skill 9 개.
   - Phase 2 후속: per-Agent cost 매칭 (`toolUseResult.totalCost`), finalize-run 자동 트리거, 30일 누적 분석.
