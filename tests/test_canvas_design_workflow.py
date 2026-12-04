@@ -134,7 +134,7 @@ class CanvasDesignWorkflowTests(unittest.TestCase):
             "drafts 반복",
             "사용자 PICK",
             "확정본 승격",
-            "보드·진입점 LLM 작성·검증",
+            "보드·진입점·프로토타입 LLM 작성·검증",
             "docs/design-variants/screens/<screen-id>.html",
             "docs/design-variants/README.md",
             "후속 `/impl` 은 머지된 확정본만 `기준 있음`",
