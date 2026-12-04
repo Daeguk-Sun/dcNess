@@ -267,6 +267,60 @@ class WriteBoundaryTests(unittest.TestCase):
             self.assertIn("write-zero", reason or "")
 
 
+class UxArchitectEditBoundaryTests(unittest.TestCase):
+    """ux-architect 의 Edit 은 Write 와 같은 쓰기 허용 경로 안에서만 통과한다."""
+
+    def test_entrypoint_tools_include_edit(self) -> None:
+        text = (Path(__file__).resolve().parents[1] / "agents" / "ux-architect.md").read_text(
+            encoding="utf-8"
+        )
+        tools_line = next(line for line in text.splitlines() if line.startswith("tools:"))
+        tools = {tool.strip() for tool in tools_line.split(":", 1)[1].split(",")}
+        self.assertIn("Edit", tools)
+
+    def test_edit_hook_blocks_outside_allow_and_passes_inside(self) -> None:
+        import os
+
+        from harness import hooks
+        from harness.hooks import handle_pretooluse_file_op, handle_session_start
+
+        cases = (
+            ("docs/epics/epic-01-login/ux-flow.md", 0),
+            ("docs/design.md", 0),
+            ("docs/ux-flow.md", 1),
+            ("docs/epics/epic-01-login/architecture.md", 1),
+            ("src/app.ts", 1),
+        )
+        prev = os.getcwd()
+        with tempfile.TemporaryDirectory() as repo_dir, tempfile.TemporaryDirectory() as base_dir:
+            repo = Path(repo_dir).resolve()
+            base = Path(base_dir)
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            handle_session_start({"session_id": "sid-ux-edit"}, 12345, base_dir=base)
+            try:
+                os.chdir(repo)
+                for path, expected_rc in cases:
+                    with self.subTest(path=path), external_boundary(), \
+                            patch.object(hooks, "_record_guard_hit_safe"):
+                        rc = handle_pretooluse_file_op(
+                            {
+                                "session_id": "sid-ux-edit",
+                                "agent_type": "dcness:ux-architect",
+                                "tool_name": "Edit",
+                                "tool_input": {
+                                    "file_path": path,
+                                    "old_string": "a",
+                                    "new_string": "b",
+                                },
+                            },
+                            12345,
+                            base_dir=base,
+                        )
+                        self.assertEqual(rc, expected_rc)
+            finally:
+                os.chdir(prev)
+
+
 class ProjectOverrideTests(unittest.TestCase):
     def _repo(self, directory: str, payload: object) -> Path:
         root = Path(directory)
