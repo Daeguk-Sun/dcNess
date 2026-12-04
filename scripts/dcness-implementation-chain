@@ -701,6 +701,13 @@ begin_chain_step() {
   "$HELPER" "${args[@]}" >/dev/null
 }
 
+# 재실행 안내용 end-run 명령. chain 이 해석한 프로젝트·세션·run 을 그대로 실어
+# 호출자의 cwd·PID 매핑과 무관하게 이 run 을 닫는다.
+close_run_command() {
+  printf 'cd %q && DCNESS_SESSION_ID=%q DCNESS_RUN_ID=%q %q end-run' \
+    "$PROJECT_ROOT" "$RESOLVED_SID" "$RESOLVED_RID" "$HELPER"
+}
+
 ensure_chain_step() {
   local state=""
 
@@ -791,7 +798,7 @@ PY
       if [ -n "$CHAIN_STATE" ] && [ "$MODE" = "JOURNEY_CONVERGENCE" ]; then
         echo "[dcness-implementation-chain] To rerun convergence in this run, call the chain again with --rework --resume-provider <actual-provider>; do not close the run." >&2
       elif [ -n "$CHAIN_STATE" ]; then
-        echo "[dcness-implementation-chain] To rerun this task, close the run with 'dcness-helper end-run' and call the chain again with the same --chain-state. After every task completed, use --rework --resume-provider <actual-provider> for close-time repair." >&2
+        echo "[dcness-implementation-chain] To rerun this task, close this run with: $(close_run_command) and call the chain again with the same --chain-state. After every task completed, use --rework --resume-provider <actual-provider> for close-time repair." >&2
       else
         echo "[dcness-implementation-chain] Use --rework with the actual provider to reopen a build-worker step." >&2
       fi
@@ -806,7 +813,7 @@ PY
       if [ -n "$CHAIN_STATE" ] && [ "$MODE" = "JOURNEY_CONVERGENCE" ]; then
         echo "[dcness-implementation-chain] ALREADY_COMPLETED: current run already has a terminal $AGENT JOURNEY_CONVERGENCE receipt. To rerun convergence in this run, call the chain again with --rework --resume-provider <actual-provider>." >&2
       elif [ -n "$CHAIN_STATE" ]; then
-        echo "[dcness-implementation-chain] ALREADY_COMPLETED: current run already has a terminal $AGENT receipt. To rerun this task, close the run with 'dcness-helper end-run' and call the chain again with the same --chain-state. After every task completed, use --rework --resume-provider <actual-provider> for close-time repair. Otherwise advance the story task." >&2
+        echo "[dcness-implementation-chain] ALREADY_COMPLETED: current run already has a terminal $AGENT receipt. To rerun this task, close this run with: $(close_run_command) and call the chain again with the same --chain-state. After every task completed, use --rework --resume-provider <actual-provider> for close-time repair. Otherwise advance the story task." >&2
       else
         echo "[dcness-implementation-chain] ALREADY_COMPLETED: current run already has a terminal $AGENT receipt; use --rework with the actual provider for finding repair, or advance the story task." >&2
       fi

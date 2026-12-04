@@ -519,6 +519,38 @@ class SessionCliLifecycleContractTests(unittest.TestCase):
         review = session_state.run_dir(self.sid, self.rid) / "review.md"
         self.assertIn("review complete", review.read_text(encoding="utf-8"))
 
+    @patch.dict(os.environ, {"DCNESS_SESSION_ID": "", "DCNESS_RUN_ID": ""})
+    def test_end_run_closes_only_current_session_run(self) -> None:
+        # 같은 작업 디렉토리에서 끊긴 이전 세션의 열린 run 이 남아 있는 상태.
+        previous_sid = "sid-previous-session"
+        previous_rid = "run-0ff1ce00"
+        session_state.transition(
+            previous_sid,
+            "run_started",
+            run_id=previous_rid,
+            entry_point="impl",
+        )
+        # 현재 세션 run 의 PID 매핑이 끊겨도 현재 세션 run 을 닫는다.
+        session_state.clear_pid_current_run(self.cc_pid)
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            self.assertEqual(cli._cli_end_run(SimpleNamespace()), 0)
+        live = session_state.read_live(self.sid)
+        self.assertTrue(live["active_runs"][self.rid]["completed_at"])
+
+        # 현재 세션 run 이 이미 닫힌 뒤 end-run 을 다시 불러도 이전 세션 run 을
+        # 현재 run 으로 고르지 않는다.
+        self.assertEqual(session_state.auto_detect_run_id(), "")
+        out, err = StringIO(), StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertNotEqual(cli._cli_end_run(SimpleNamespace()), 0)
+        self.assertNotIn(previous_rid, out.getvalue() + err.getvalue())
+        previous_slot = session_state.read_live(previous_sid)["active_runs"][previous_rid]
+        self.assertIsNone(previous_slot.get("completed_at"))
+        self.assertIsNone(previous_slot.get("finalized_at"))
+        self.assertFalse(
+            (session_state.run_dir(previous_sid, previous_rid) / "review.md").exists()
+        )
+
     def test_auto_resolve_matrix_preserves_actions_and_exit_codes(self) -> None:
         cases = (
             ("ux-architect:UX_FLOW_ESCALATE", 0, "re-invoke"),

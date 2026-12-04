@@ -1976,11 +1976,12 @@ def auto_detect_session_id(*, base_dir: Optional[Path] = None) -> str:
 
 
 def auto_detect_run_id(*, base_dir: Optional[Path] = None) -> str:
-    """helper 컨텍스트 — env > by-pid-current-run > active_runs scan 폴백.
+    """helper 컨텍스트 — env > by-pid-current-run > 해석된 세션의 열린 run.
 
-    issue #469 결함 B (DCN-CHG-20260522): rid 폴백 영역 신설. env var
-    `DCNESS_RUN_ID` 우선 + active_runs scan (`_scan_recent_active_run_slot`)
-    폴백 추가.
+    issue #469 결함 B: PPID chain 이 끊겨도 rid 를 찾도록 active_runs scan 폴백을 둔다.
+    scan 은 `auto_detect_session_id` 가 해석한 세션 안에서만 한다. 현재 세션 run 이
+    이미 닫힌 뒤 다른 세션의 열린 run 을 골라 (현재 sid, 남의 rid) 쌍을 만들면
+    end-run / next-task 가 남의 run 을 마감·리뷰한다 (#1390).
     """
     # (a) env var 우선 — 사용자 명시 매핑
     env_rid = os.environ.get("DCNESS_RUN_ID", "")
@@ -1988,26 +1989,20 @@ def auto_detect_run_id(*, base_dir: Optional[Path] = None) -> str:
         return env_rid
     # (b) PPID chain (기존 매커니즘)
     cc_pid = get_cc_pid_via_ppid_chain()
+    pid_sid = ""
     if cc_pid is not None:
         rid = read_pid_current_run(cc_pid, base_dir=base_dir)
         if rid:
             return rid
-        sid = read_pid_session(cc_pid, base_dir=base_dir)
-        if sid:
-            slot_info = _scan_recent_active_run_slot(base_dir=base_dir, session_id=sid)
-            if slot_info:
-                return slot_info[1]
-    # (c) env sid 가 있으면 해당 세션 active_runs 를 먼저 scan
-    sid = current_session_id(base_dir=base_dir)
+        pid_sid = read_pid_session(cc_pid, base_dir=base_dir)
+    # (c) auto_detect_session_id 와 같은 우선순위로 해석한 세션의 가장 최근 열린 run
+    sid = current_session_id() or pid_sid
     if sid:
         slot_info = _scan_recent_active_run_slot(base_dir=base_dir, session_id=sid)
-        if slot_info:
-            return slot_info[1]
-    # (d) active_runs scan 폴백 — 가장 최근 미완료 run 의 run_id
+        return slot_info[1] if slot_info else ""
+    # (d) 세션 미해결 — auto_detect_session_id 의 전역 scan 과 같은 슬롯
     slot_info = _scan_recent_active_run_slot(base_dir=base_dir)
-    if slot_info:
-        return slot_info[1]
-    return ""
+    return slot_info[1] if slot_info else ""
 
 
 def diagnose_sid_rid_resolution(
