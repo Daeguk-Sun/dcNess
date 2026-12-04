@@ -890,6 +890,8 @@ class ContextAuditTests(unittest.TestCase):
             agents.write_text("# Agent Rules\n별도 규칙을 여기에 적음\n", encoding="utf-8")
 
             findings = audit_context_docs(tmp)
+            from harness.run_review import render_context_audit_section
+            self.assertNotRegex(render_context_audit_section(tmp), r"(?i)score|grade|/100|등급|점수")
 
             self.assertTrue(
                 any(f.pattern == "AGENTS_REFERENCES_CLAUDE_MISSING" for f in findings)
@@ -900,7 +902,7 @@ class ContextAuditTests(unittest.TestCase):
                 "# Agent Rules\n별도 규칙을 여기에 적음\n",
             )
 
-    def test_context_audit_reports_claude_quality_and_anchor_candidates(self):
+    def test_context_audit_reports_checks_without_quality_scores(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             claude = tmp / "CLAUDE.md"
@@ -910,6 +912,8 @@ class ContextAuditTests(unittest.TestCase):
             agents.write_text("SSOT: [`CLAUDE.md`](CLAUDE.md)\n", encoding="utf-8")
 
             findings = audit_context_docs(tmp)
+            from harness.run_review import render_context_audit_section
+            self.assertNotRegex(render_context_audit_section(tmp), r"(?i)score|grade|/100|등급|점수")
 
             self.assertTrue(
                 any(f.pattern == "CLAUDE_STRUCTURE_GAP" for f in findings)
@@ -917,10 +921,21 @@ class ContextAuditTests(unittest.TestCase):
             self.assertTrue(
                 any(f.pattern == "CLAUDE_COLD_START_ANCHOR_MISSING" for f in findings)
             )
-            self.assertTrue(
+            self.assertFalse(
                 any(f.pattern == "CLAUDE_QUALITY_GAP" for f in findings)
             )
             self.assertEqual(claude.read_text(encoding="utf-8"), original)
+
+    def test_context_audit_preserves_broken_paths_and_line_count(self):
+        from harness.run_review import render_context_audit_section
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "CLAUDE.md").write_text("`docs/missing.md`\n" + "line\n" * 199)
+            findings = {f.pattern: f for f in audit_context_docs(root)}
+            self.assertIn("200줄", findings["CLAUDE_LINE_COUNT"].detail)
+            self.assertIn("docs/missing.md", findings["CLAUDE_STALE_REFERENCE"].detail)
+            self.assertNotRegex(render_context_audit_section(root), r"(?i)score|grade|/100|등급|점수")
 
     def test_context_audit_surfaces_run_waste_as_feedback_candidate(self):
         with tempfile.TemporaryDirectory() as td:

@@ -40,7 +40,7 @@ class ContextDocsTests(unittest.TestCase):
             self.assertLess(len(text.splitlines()), 200)
             self.assertNotRegex(text, r"TODO|TBD|<TODO>|<TBD>")
             self.assertIn("created", result.actions)
-            self.assertGreaterEqual(result.audit.total_score, 90)
+            self.assertTrue(result.audit.has_cold_start_anchor)
 
     def test_existing_claude_md_gets_additive_idempotent_cold_start_anchor(self) -> None:
         from harness.context_docs import ensure_claude_context
@@ -96,7 +96,7 @@ class ContextDocsTests(unittest.TestCase):
                 self.assertNotIn("check_static_quality", seed)
                 self.assertIn(COMMANDS_PLACEHOLDER, seed)
 
-    def test_audit_reports_rubric_gaps_without_mutating_existing_doc(self) -> None:
+    def test_audit_reports_missing_sections_without_mutating_existing_doc(self) -> None:
         from harness.context_docs import audit_claude_md_file
 
         with TemporaryDirectory() as td:
@@ -107,7 +107,9 @@ class ContextDocsTests(unittest.TestCase):
 
             audit = audit_claude_md_file(root)
 
-            self.assertLess(audit.total_score, 100)
+            self.assertFalse(hasattr(audit, "total_score"))
+            self.assertFalse(hasattr(audit, "grade"))
+            self.assertFalse(hasattr(audit, "axis_scores"))
             self.assertIn("Commands", audit.missing_sections)
             self.assertFalse(audit.has_cold_start_anchor)
             self.assertEqual(claude.read_text(encoding="utf-8"), original)
@@ -174,7 +176,29 @@ class ContextDocsTests(unittest.TestCase):
             self.assertIn("packages/core/missing.ts", audit.broken_references)
             self.assertNotIn("packages/core/existing.ts", audit.broken_references)
 
-    def test_cli_ensure_prints_quality_report(self) -> None:
+    def test_audit_line_count_threshold_and_cli_read_only(self) -> None:
+        from harness.context_docs import audit_claude_md_file
+
+        for count in (199, 200, 300):
+            with self.subTest(count=count), TemporaryDirectory() as td:
+                root = Path(td)
+                original = "`docs/missing.md`\n" + "아키텍처 주의 함정\n" * (count - 1)
+                (root / "CLAUDE.md").write_text(original, encoding="utf-8")
+                audit = audit_claude_md_file(root)
+                self.assertEqual(audit.line_count, count)
+                self.assertEqual(audit.broken_references, ["docs/missing.md"])
+                self.assertEqual("200줄 미만으로 압축 후보" in audit.improvement_candidates, count >= 200)
+                proc = subprocess.run(
+                    [str(SCRIPT), "--audit", "--repo", str(root)],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertNotRegex(proc.stdout, r"(?i)score|grade|/100|등급|점수")
+                self.assertIn(f"lines: {count}", proc.stdout)
+                self.assertIn("docs/missing.md", proc.stdout)
+                self.assertEqual((root / "CLAUDE.md").read_text(), original)
+
+    def test_cli_ensure_prints_deterministic_report(self) -> None:
         with TemporaryDirectory() as td:
             root = Path(td)
             proc = subprocess.run(
@@ -187,7 +211,8 @@ class ContextDocsTests(unittest.TestCase):
 
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn("## CLAUDE.md seed/migration", proc.stdout)
-            self.assertIn("score", proc.stdout)
+            self.assertNotRegex(proc.stdout, r"(?i)score|grade|/100|등급|점수")
+            self.assertIn("lines:", proc.stdout)
             self.assertTrue((root / "CLAUDE.md").exists())
 
 

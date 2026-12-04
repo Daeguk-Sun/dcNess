@@ -357,7 +357,7 @@ class CollectExternalRepoTests(unittest.TestCase):
             self.assertIn("missing", by_key["codex_skills"]["detail"])
             self.assertIn("Core Step 5", by_key["codex_skills"]["fix"] or "")
 
-    def test_claude_context_missing_sections_is_info_even_with_a_score(self) -> None:
+    def test_claude_context_missing_sections_is_info_without_score(self) -> None:
         with TemporaryDirectory() as td:
             root = Path(td)
             plugin_root = root / "plugin"
@@ -396,6 +396,33 @@ class CollectExternalRepoTests(unittest.TestCase):
             check = by_key["claude_context"]
             self.assertEqual(check["status"], "INFO")
             self.assertIn("권장 섹션 누락", check["detail"])
+            self.assertNotRegex(check["detail"], r"(?i)score|grade|/100|등급|점수")
+
+    def test_claude_context_reports_deterministic_results_for_all_states(self) -> None:
+        from harness.context_docs import RECOMMENDED_SECTIONS
+
+        complete = "\n".join(f"## {section}" for section in RECOMMENDED_SECTIONS)
+        complete += "\n## dcNess Cold Start\n"
+        cases = (
+            (None, "WARN", "없음"),
+            ("# Notes\n", "WARN", "앵커 없음"),
+            (complete, "PASS", "9줄"),
+            (complete + "`docs/missing.md`\n", "INFO", "docs/missing.md"),
+            (complete + "line\n" * 191, "INFO", "200줄"),
+            ("`docs/missing.md`\n", "WARN", "docs/missing.md"),
+        )
+        for content, status, detail in cases:
+            with self.subTest(content=content), TemporaryDirectory() as td:
+                root = Path(td)
+                if content is not None:
+                    _write(root / "CLAUDE.md", content)
+                diag = collect_status_diagnostics(
+                    cwd=root, check_gh=False, check_routing=False,
+                )
+                check = next(c for c in diag["checks"] if c["key"] == "claude_context")
+                self.assertEqual(check["status"], status)
+                self.assertIn(detail, check["detail"])
+                self.assertNotRegex(check["detail"], r"(?i)score|grade|/100|등급|점수")
 
 
 class FailOpenDiagnosticsTests(unittest.TestCase):

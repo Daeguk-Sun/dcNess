@@ -13,7 +13,7 @@ description: 완료된 dcNess run의 단계, 비용, 실패 모드, context 문�
 - 단계별 validator prose
 - run 시간대의 Claude Code session usage
 - 현재 run의 waste/failure mode와 같은 sessions root 안의 반복 여부
-- CLAUDE.md/AGENTS.md 연결, dcNess cold-start 앵커, context 문서 6축 rubric 품질
+- CLAUDE.md/AGENTS.md 연결, dcNess cold-start 앵커, context 문서 깨진 경로·줄 수 및 섹션 존재 검사
 - `--story`를 쓰면 같은 story에 속한 run 전체와 그 story의 소요·토큰·비용 총계, 중복 제거한 finding 집계
 
 per-tool 입력 trace, tool histogram, 자동 lesson/insight, cross-project dashboard는 수집하거나 생성하지 않는다. 저장소 개발자가 별도로 쓰는 benchmark 도구는 배포 runtime 계약이 아니다.
