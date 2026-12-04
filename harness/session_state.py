@@ -64,6 +64,8 @@ __all__ = [
     "get_cc_pid_via_ppid_chain",
     "auto_detect_session_id",
     "auto_detect_run_id",
+    "open_run_candidates",
+    "format_open_run_candidates",
     "valid_session_id",
     "session_id_from_stdin",
     "current_session_id",
@@ -1952,84 +1954,60 @@ def get_cc_pid_via_ppid_chain() -> Optional[int]:
 
 
 def auto_detect_session_id(*, base_dir: Optional[Path] = None) -> str:
-    """helper 컨텍스트 — env > by-pid (멀티세션 정합) > active_runs scan 폴백.
+    """helper 컨텍스트의 세션 id — 사실값만 쓴다.
 
-    issue #469 결함 B (DCN-CHG-20260522): PPID chain mismatch 시
-    (bash subprocess 재시작 / fork 등) sid 미해결 회귀 차단. env var 우선 +
-    active_runs scan 폴백 추가.
+    순서: `DCNESS_SESSION_ID` → `.by-pid/{cc_pid}` → Claude Code 가 Bash 환경에 넣는
+    `CLAUDE_CODE_SESSION_ID`. 셋 다 없으면 빈 문자열이다. 다른 세션의 열린 run 으로
+    세션을 추측하지 않는다 (#1397).
     """
-    # (a) DCNESS_RUN_ID 동반 강제 — env var 통한 명시 매핑 우선
     env_sid = os.environ.get("DCNESS_SESSION_ID", "")
     if valid_session_id(env_sid):
         return env_sid
-    # (b) PPID chain (기존 매커니즘)
     cc_pid = get_cc_pid_via_ppid_chain()
     if cc_pid is not None:
         sid = read_pid_session(cc_pid, base_dir=base_dir)
         if sid:
             return sid
-    # (c) active_runs scan 폴백 — 가장 최근 미완료 run 의 session_id
-    slot_info = _scan_recent_active_run_slot(base_dir=base_dir)
-    if slot_info:
-        return slot_info[0]  # (sid, rid)
-    return ""
+    cc_sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    return cc_sid if valid_session_id(cc_sid) else ""
 
 
 def auto_detect_run_id(*, base_dir: Optional[Path] = None) -> str:
-    """helper 컨텍스트 — env > by-pid-current-run > 해석된 세션의 열린 run.
+    """helper 컨텍스트의 run id — 명시값과 begin-run 이 남긴 매핑만 쓴다.
 
-    issue #469 결함 B: PPID chain 이 끊겨도 rid 를 찾도록 active_runs scan 폴백을 둔다.
-    scan 은 `auto_detect_session_id` 가 해석한 세션 안에서만 한다. 현재 세션 run 이
-    이미 닫힌 뒤 다른 세션의 열린 run 을 골라 (현재 sid, 남의 rid) 쌍을 만들면
-    end-run / next-task 가 남의 run 을 마감·리뷰한다 (#1390).
+    순서: `DCNESS_RUN_ID` → `.by-pid-current-run/{cc_pid}` (같은 프로세스의 begin-run 이
+    쓴 값). 없으면 빈 문자열이다. 열린 run 중 하나를 추측해 고르지 않는다. 호출자는
+    `diagnose_sid_rid_resolution` 이 보여 주는 후보 사실로 메인이 run 을 고르게 한다
+    (#1390, #1397).
     """
-    # (a) env var 우선 — 사용자 명시 매핑
     env_rid = os.environ.get("DCNESS_RUN_ID", "")
     if env_rid:
         return env_rid
-    # (b) PPID chain (기존 매커니즘)
     cc_pid = get_cc_pid_via_ppid_chain()
-    pid_sid = ""
     if cc_pid is not None:
-        rid = read_pid_current_run(cc_pid, base_dir=base_dir)
-        if rid:
-            return rid
-        pid_sid = read_pid_session(cc_pid, base_dir=base_dir)
-    # (c) auto_detect_session_id 와 같은 우선순위로 해석한 세션의 가장 최근 열린 run
-    sid = current_session_id() or pid_sid
-    if sid:
-        slot_info = _scan_recent_active_run_slot(base_dir=base_dir, session_id=sid)
-        return slot_info[1] if slot_info else ""
-    # (d) 세션 미해결 — auto_detect_session_id 의 전역 scan 과 같은 슬롯
-    slot_info = _scan_recent_active_run_slot(base_dir=base_dir)
-    return slot_info[1] if slot_info else ""
+        return read_pid_current_run(cc_pid, base_dir=base_dir)
+    return ""
 
 
 def diagnose_sid_rid_resolution(
     *, base_dir: Optional[Path] = None, mode: str = "both"
 ) -> str:
-    """sid/rid 미해결 시 각 해상도 layer 어디서 fail 했나 진단 + escape hatch 안내.
+    """sid/rid 미해결 시 해석 단계별 상태와 열린 run 후보 사실을 보여 준다.
 
-    issue #483 (DCN-CHG-20260523): 기존 `[session_state] sid/rid 미해결` 한 줄
-    stderr 만으로는 (env / PPID / scan) 어느 영역에서 fail 했는지 추적 불가.
-    helper 호출 시점 진단을 즉시 사용자에게 노출 + 우회 escape hatch 안내.
+    run 을 대신 고르지 않는다. 메인이 대화 맥락(begin-run·chain 출력의 run id)과
+    후보 사실을 보고 `DCNESS_SESSION_ID` / `DCNESS_RUN_ID` 를 붙여 다시 실행한다.
 
     Args:
-        mode: "sid" / "rid" / "both" — 진단 출력 범위. CLI 호출 영역에 따라 분기.
-
-    Returns:
-        multi-line string (stderr 직접 출력 형태). 각 layer 의 상태 + 우회 명령 1줄씩.
+        mode: "sid" / "rid" / "both" — 진단 출력 범위.
     """
     env_sid = os.environ.get("DCNESS_SESSION_ID", "")
     env_rid = os.environ.get("DCNESS_RUN_ID", "")
     cc_pid = get_cc_pid_via_ppid_chain()
-    sid_hint = env_sid if valid_session_id(env_sid) else ""
 
     lines: list[str] = []
     header = "sid/rid" if mode == "both" else mode
     lines.append(f"[session_state] {header} 미해결 — 진단:")
 
-    # (a) env var layer
     if mode in ("sid", "both"):
         sid_status = "있음" if valid_session_id(env_sid) else "미설정"
         lines.append(f"  (a) env DCNESS_SESSION_ID: {sid_status}")
@@ -2037,18 +2015,12 @@ def diagnose_sid_rid_resolution(
         rid_status = "있음" if env_rid else "미설정"
         lines.append(f"  (a) env DCNESS_RUN_ID: {rid_status}")
 
-    # (b) PPID chain layer
     if cc_pid is None:
-        lines.append(
-            "  (b) PPID chain: 미해결 — helper 가 메인 CC PID 추적 실패 "
-            "(bash subprocess 재시작 / fork / EnterWorktree 후 PID context 변경 의심)"
-        )
+        lines.append("  (b) PPID chain: 미해결 — helper 가 메인 CC PID 추적 실패")
     else:
         lines.append(f"  (b) PPID chain cc_pid: {cc_pid}")
-        sid_from_pid = read_pid_session(cc_pid, base_dir=base_dir)
-        if sid_from_pid and not sid_hint:
-            sid_hint = sid_from_pid
         if mode in ("sid", "both"):
+            sid_from_pid = read_pid_session(cc_pid, base_dir=base_dir)
             lines.append(
                 f"  (b) by-pid/{cc_pid}: "
                 f"{'sid 있음' if sid_from_pid else 'sid 없음 (SessionStart 훅 미실행 또는 stale by-pid 파일)'}"
@@ -2057,156 +2029,147 @@ def diagnose_sid_rid_resolution(
             rid_from_pid = read_pid_current_run(cc_pid, base_dir=base_dir)
             lines.append(
                 f"  (b) by-pid-current-run/{cc_pid}: "
-                f"{'rid 있음' if rid_from_pid else 'rid 없음 (begin-run 호출 안 됨 또는 stale)'}"
+                f"{'rid 있음' if rid_from_pid else 'rid 없음 (이 프로세스가 begin-run 하지 않았거나 run 이 이미 닫힘)'}"
             )
+    if mode in ("sid", "both"):
+        cc_sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+        lines.append(
+            f"  (c) env CLAUDE_CODE_SESSION_ID: {'있음' if valid_session_id(cc_sid) else '미설정'}"
+        )
 
-    # (c) active_runs scan layer (rid 영역만 의미 — sid 도 같이 매칭)
-    slot = _scan_recent_active_run_slot(
-        base_dir=base_dir,
-        session_id=sid_hint or None,
+    sid_hint = auto_detect_session_id(base_dir=base_dir)
+    candidates = format_open_run_candidates(
+        session_id=sid_hint or None, base_dir=base_dir
     )
-    if slot is None:
-        lines.append("  (c) active_runs scan: 매치 없음 (모든 run completed 또는 sessions dir 비어있음)")
+    scope = f"세션 {sid_hint}" if sid_hint else "최근 세션"
+    if candidates:
+        lines.append(f"열린 run 후보 ({scope}, 자동 선택 안 함):")
+        lines.append(candidates)
     else:
-        lines.append(f"  (c) active_runs scan best-guess: sid={slot[0]} rid={slot[1]}")
+        lines.append(f"열린 run 후보 ({scope}): 없음")
 
     lines.append("")
-    lines.append("우회 (escape hatch):")
-    if mode in ("sid", "both"):
-        lines.append("  export DCNESS_SESSION_ID=<sid>  # JSONL 디렉토리명 또는 begin-run stdout 참조")
-    if mode in ("rid", "both"):
-        lines.append("  export DCNESS_RUN_ID=<rid>      # begin-run stdout 의 run_id 값")
-    lines.append("관련: dcness#483 / dcness#469 결함 B (helper sid/rid 회귀)")
+    lines.append(
+        "대상 run 을 대화 맥락(begin-run·chain 출력의 run id)으로 정해 다시 실행:"
+    )
+    lines.append("  DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid> <같은 명령>")
     return "\n".join(lines)
 
 
 def _is_open_active_run_slot(slot: Any) -> bool:
-    """active_runs 슬롯이 helper fallback 후보인지 판정.
+    """active_runs 슬롯이 열린 run 후보인지 판정.
 
     `finalized_at` 은 finalize-run/review snapshot 완료 신호이고, run 종료 신호는
-    `completed_at` 이다. 같은 run 의 fix round 재진입과 PPID mapping 단절 복구를
-    위해 `completed_at` 전까지는 전역/sid-scoped scan 모두 후보로 유지한다 (#730).
+    `completed_at` 이다. `completed_at` 전까지는 열린 run 후보로 보여 준다 (#730).
     """
     if not isinstance(slot, dict):
         return False
     return slot.get("completed_at") is None
 
 
-def _scan_live_file_for_active_run(
+def _open_runs_in_live_file(
     live_file: Path,
     *,
     session_id: Optional[str] = None,
-) -> Optional[tuple[str, str, str]]:
-    """live.json 하나에서 최신 open active_run 후보 반환.
-
-    Returns:
-        (started_at, sid, rid) 또는 None.
-    """
+) -> list[dict[str, Any]]:
+    """live.json 하나의 열린 run 사실 목록."""
     try:
         data = json.loads(live_file.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return None
+        return []
     if not isinstance(data, dict):
-        return None
+        return []
 
     sid = data.get("session_id")
     meta = data.get("_meta")
     meta_sid = meta.get("sessionId") if isinstance(meta, dict) else None
     if session_id:
         if not valid_session_id(session_id):
-            return None
+            return []
         if isinstance(sid, str) and sid != session_id:
-            return None
+            return []
         if isinstance(meta_sid, str) and meta_sid != session_id:
-            return None
+            return []
         sid = session_id
     else:
         if isinstance(sid, str) and isinstance(meta_sid, str) and sid != meta_sid:
-            return None
+            return []
         sid = sid or meta_sid
     if not isinstance(sid, str) or not valid_session_id(sid):
-        return None
+        return []
 
     active_runs = data.get("active_runs", {})
     if not isinstance(active_runs, dict):
-        return None
-    best: Optional[tuple[str, str, str]] = None
+        return []
+    runs: list[dict[str, Any]] = []
     for rid, slot in active_runs.items():
         if not isinstance(rid, str) or not RUN_ID_RE.match(rid):
             continue
         if not _is_open_active_run_slot(slot):
             continue
-        started = slot.get("started_at") or slot.get("last_confirmed_at") or ""
-        if not isinstance(started, str):
-            started = ""
-        if best is None or started > best[0]:
-            best = (started, sid, rid)
-    return best
+        started = slot.get("started_at") or ""
+        runs.append({
+            "session_id": sid,
+            "run_id": rid,
+            "entry_point": slot.get("entry_point") or "",
+            "started_at": started if isinstance(started, str) else "",
+            "design_doc": slot.get("design_doc") or "",
+        })
+    return runs
 
 
-def _scan_recent_active_run_slot(
+def open_run_candidates(
     *,
+    session_id: Optional[str] = None,
     base_dir: Optional[Path] = None,
     max_sessions: int = 5,
-    session_id: Optional[str] = None,
-) -> Optional[tuple[str, str]]:
-    """.sessions/ 디렉토리 scan 후 가장 최근 미완료 active_run slot 의 (sid, rid).
+) -> list[dict[str, Any]]:
+    """열린 run 사실 목록 — 메인이 대상 run 을 고르도록 보여 주는 용도.
 
-    issue #469 결함 B 의 best-effort 폴백 — PPID chain 미해결 시 사용.
-    다음 우선순위:
-    1. `session_id` 가 주어지면 그 세션 live.json 을 직접 검사 (#684/#730)
-    2. live.json mtime 최신 `max_sessions` 개만 검사 (비용 가드)
-    3. 각 live.json 의 `active_runs` 중 `completed_at` 부재 + `started_at` 최신 slot 반환
-    4. `finalized_at` 은 review snapshot 신호일 뿐 종료 신호가 아니므로 제외 조건이 아니다
-
-    Returns:
-        (session_id, run_id) tuple — best-guess.
-        None — 매치 부재 (clean session 또는 모든 run completed).
-
-    주의: multi-session 환경에서 잘못된 매핑 위험 있음. 본 폴백은 PPID chain
-    실패 케이스의 무대응 (= helper 동작 X) 대신 best-guess 제공. 정확 매핑 필요시
-    `DCNESS_SESSION_ID` / `DCNESS_RUN_ID` env var 명시 권장.
+    run 을 자동으로 고르지 않는다. `session_id` 가 있으면 그 세션만, 없으면
+    live.json mtime 최신 `max_sessions` 개 세션을 본다. 시작 시각 최신 순.
     """
-    base = _resolve_base(base_dir)
-    sessions_dir = base / ".sessions"
+    sessions_dir = _resolve_base(base_dir) / ".sessions"
     if not sessions_dir.is_dir():
-        return None
-
+        return []
     if session_id:
-        slot = _scan_live_file_for_active_run(
-            sessions_dir / session_id / "live.json",
-            session_id=session_id,
+        live_files = [sessions_dir / session_id / "live.json"]
+    else:
+        stamped: list[tuple[float, Path]] = []
+        try:
+            for entry in sessions_dir.iterdir():
+                live_file = entry / "live.json"
+                try:
+                    stamped.append((live_file.stat().st_mtime, live_file))
+                except OSError:
+                    continue
+        except OSError:
+            return []
+        stamped.sort(key=lambda item: item[0], reverse=True)
+        live_files = [path for _, path in stamped[:max_sessions]]
+    runs: list[dict[str, Any]] = []
+    for live_file in live_files:
+        runs.extend(_open_runs_in_live_file(live_file, session_id=session_id))
+    runs.sort(key=lambda run: run["started_at"], reverse=True)
+    return runs
+
+
+def format_open_run_candidates(
+    *,
+    session_id: Optional[str] = None,
+    base_dir: Optional[Path] = None,
+) -> str:
+    """열린 run 후보 사실을 사람이 읽는 줄로 만든다. 없으면 빈 문자열."""
+    lines = []
+    for run in open_run_candidates(session_id=session_id, base_dir=base_dir):
+        line = (
+            f"  - run_id={run['run_id']} session_id={run['session_id']} "
+            f"entry_point={run['entry_point'] or '-'} started_at={run['started_at'] or '-'}"
         )
-        if slot is None:
-            return None
-        return (slot[1], slot[2])
-
-    # live.json mtime 최신 max_sessions 개만 추출 (비용 가드)
-    candidates: list[tuple[float, Path]] = []
-    try:
-        for entry in sessions_dir.iterdir():
-            if not entry.is_dir():
-                continue
-            live_file = entry / "live.json"
-            try:
-                stat = live_file.stat()
-            except OSError:
-                continue
-            candidates.append((stat.st_mtime, live_file))
-    except OSError:
-        return None
-    candidates.sort(key=lambda x: x[0], reverse=True)
-    candidates = candidates[:max_sessions]
-
-    # 각 live.json 의 미완료 active_run 중 started_at 최신 후보 수집
-    best_slot: Optional[tuple[str, str, str]] = None  # (started_at, sid, rid)
-    for _, live_file in candidates:
-        slot = _scan_live_file_for_active_run(live_file)
-        if slot and (best_slot is None or slot[0] > best_slot[0]):
-            best_slot = slot
-    if best_slot is None:
-        return None
-    return (best_slot[1], best_slot[2])
+        if run["design_doc"]:
+            line += f" design_doc={run['design_doc']}"
+        lines.append(line)
+    return "\n".join(lines)
 
 
 _CONCLUSION_HEADER_RE = re.compile(

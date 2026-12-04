@@ -63,6 +63,15 @@ echo "[<entry>] run started: $RUN_ID"
 
 `--acceptance-required` — story/epic 마감 task처럼 frozen candidate의 `impl-validator` PASS 뒤 `product-acceptance`가 필요한 run에만 기록한다. normal close에서는 validator step이 candidate HEAD/tree/workspace root를 기록하고 먼저 끝난 뒤, PASS일 때만 acceptance step이 같은 identity를 기록한다. Stop hook은 기록된 workspace root에서 현재 candidate를 확인하며, validator만 PASS한 상태에서 acceptance 진입 turn을 재발화하고 둘 다 terminal PASS이며 현재 candidate가 같을 때만 정상 종료한다. 중간 task / `--no-acceptance` run / verify-only run 은 이 플래그를 주지 않는다. chain 의 다음 task 진입은 `next-task --acceptance-required` 로 동일 기록한다. chain 이 같은 task 로 먼저 열린 run(예: `/impl` 로 시작한 direct run)을 이어 쓸 때도 그 task 가 검수 대상이면 run 에 표시를 올리고 ledger 에 `acceptance_required_marked` 로 남긴다. 이 이벤트는 helper 만 기록하며 수동 `ledger-event` 로는 쓸 수 없다.
 
+### run id 명시 전달
+
+- helper 는 run 을 추측해 고르지 않는다. run id 는 `DCNESS_RUN_ID` → 메인이 `begin-run` 으로 직접 연 run 의 매핑 순서로만 정한다. 세션 id 는 `DCNESS_SESSION_ID` → SessionStart 가 남긴 매핑 → Claude Code 가 Bash 환경에 넣는 `CLAUDE_CODE_SESSION_ID` 순서다.
+- 메인이 `begin-run` 으로 직접 연 run 은 메인의 helper 호출에서 명시 없이 이어 쓴다.
+- implementation chain 이 연 run 은 메인 매핑이 없다. chain 이 stderr 에 출력하는 `run: DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid>` 값을 그 run 의 후속 호출 앞에 붙인다.
+  - 대상: chain 재호출(다음 task, `--rework`), `begin-step`, `end-run`, `journey-deferred`, `accept-boundary-block`, validator wrapper
+- 메인이 직접 실행하는 wrapper(`dcness-codex-validator` 등)는 별도 프로세스라 메인 매핑을 읽지 못한다. 메인이 연 run 이어도 `DCNESS_RUN_ID=<run id>` 를 붙인다. 붙이지 않으면 wrapper 는 run 기록 없이 실행된다.
+- run 을 정하지 못하면 helper 는 실패하고 열린 run 후보(run id, 세션, 진입점, 시작 시각, 설계 문서)를 보여 준다. 메인은 대화 맥락의 run id 와 같은 후보를 골라 `DCNESS_RUN_ID=<rid>` 를 붙여 다시 실행한다. 맥락으로 정할 수 없으면 사용자에게 묻는다.
+
 > `/impl-loop` driver 자체는 run을 갖지 않는다. single/chain 모두 implementation chain이 task마다 독립 `begin-run impl`과 terminal receipt를 만들며, merge candidate `impl-validator` 통합 review는 모든 target task가 completed 된 뒤 1회 수행한다. 자세한 시작은 [`/impl-loop`](../../skills/impl-loop/SKILL.md), 마감은 [`impl-loop-finish.md`](../../skills/impl-loop/impl-loop-finish.md)가 소유한다.
 
 ---
@@ -135,7 +144,7 @@ HELPER="$PLUGIN_ROOT/scripts/dcness-helper"
 
 PROVIDER=$("$HELPER" routing resolve <agent>)
 if [ "$PROVIDER" = "codex" ]; then
-  "$PLUGIN_ROOT/scripts/dcness-codex-validator" <agent> [MODE] --prompt-file "$PROMPT_FILE"
+  DCNESS_RUN_ID=<run id> "$PLUGIN_ROOT/scripts/dcness-codex-validator" <agent> [MODE] --prompt-file "$PROMPT_FILE"
 else
   # mode가 있으면 Agent 전에 "$HELPER" begin-step <agent> <MODE>
   Agent(subagent_type="<agent>", ...)
@@ -382,6 +391,8 @@ story 경계에서는 branch tip/base만 봉인하고 PR을 만들지 않는다.
 ```bash
 "$HELPER" end-run
 ```
+
+implementation chain 이 연 run 은 chain 출력의 값을 붙여 `DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid> "$HELPER" end-run` 으로 닫는다 ([run id 명시 전달](#run-id-명시-전달)).
 
 end-run 안전망 (`session_state.py`) 이 자동으로 `finalize-run --auto-review` 발사 → in-process `harness.run_review` → STATUS JSON + review.md.
 

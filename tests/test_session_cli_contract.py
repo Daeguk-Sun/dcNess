@@ -519,7 +519,10 @@ class SessionCliLifecycleContractTests(unittest.TestCase):
         review = session_state.run_dir(self.sid, self.rid) / "review.md"
         self.assertIn("review complete", review.read_text(encoding="utf-8"))
 
-    @patch.dict(os.environ, {"DCNESS_SESSION_ID": "", "DCNESS_RUN_ID": ""})
+    @patch.dict(
+        os.environ,
+        {"DCNESS_SESSION_ID": "", "DCNESS_RUN_ID": "", "CLAUDE_CODE_SESSION_ID": ""},
+    )
     def test_end_run_closes_only_current_session_run(self) -> None:
         # 같은 작업 디렉토리에서 끊긴 이전 세션의 열린 run 이 남아 있는 상태.
         previous_sid = "sid-previous-session"
@@ -530,16 +533,27 @@ class SessionCliLifecycleContractTests(unittest.TestCase):
             run_id=previous_rid,
             entry_point="impl",
         )
-        # 현재 세션 run 의 PID 매핑이 끊겨도 현재 세션 run 을 닫는다.
+        # PID 매핑이 끊기면 열린 run 을 추측해 닫지 않는다. 현재 세션의 열린 run 을
+        # 후보 사실로 보여 주고 실패한다 (#1397).
         session_state.clear_pid_current_run(self.cc_pid)
-        with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+        self.assertEqual(session_state.auto_detect_run_id(), "")
+        out, err = StringIO(), StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertNotEqual(cli._cli_end_run(SimpleNamespace()), 0)
+        self.assertIn(f"run_id={self.rid}", err.getvalue())
+        self.assertNotIn(previous_rid, out.getvalue() + err.getvalue())
+        live = session_state.read_live(self.sid)
+        self.assertIsNone(live["active_runs"][self.rid].get("completed_at"))
+
+        # 메인이 후보 중 대상 run 을 명시하면 그 run 만 닫는다.
+        with patch.dict(os.environ, {"DCNESS_RUN_ID": self.rid}), redirect_stdout(
+            StringIO()
+        ), redirect_stderr(StringIO()):
             self.assertEqual(cli._cli_end_run(SimpleNamespace()), 0)
         live = session_state.read_live(self.sid)
         self.assertTrue(live["active_runs"][self.rid]["completed_at"])
 
-        # 현재 세션 run 이 이미 닫힌 뒤 end-run 을 다시 불러도 이전 세션 run 을
-        # 현재 run 으로 고르지 않는다.
-        self.assertEqual(session_state.auto_detect_run_id(), "")
+        # 현재 세션 run 이 닫힌 뒤 end-run 을 다시 불러도 이전 세션 run 을 고르지 않는다.
         out, err = StringIO(), StringIO()
         with redirect_stdout(out), redirect_stderr(err):
             self.assertNotEqual(cli._cli_end_run(SimpleNamespace()), 0)
@@ -550,6 +564,34 @@ class SessionCliLifecycleContractTests(unittest.TestCase):
         self.assertFalse(
             (session_state.run_dir(previous_sid, previous_rid) / "review.md").exists()
         )
+
+    def test_end_run_of_explicit_other_run_keeps_caller_run_mapping(self) -> None:
+        """DCNESS_RUN_ID 로 다른 run 을 닫아도 호출자의 현재 run 매핑은 남는다 (#1397)."""
+        other_rid = "run-0be1c7ed"
+        session_state.transition(
+            self.sid, "run_started", run_id=other_rid, entry_point="impl"
+        )
+        env = {"DCNESS_SESSION_ID": self.sid, "DCNESS_RUN_ID": other_rid}
+        cli_pid = patch(
+            "harness.session_state_cli.get_cc_pid_via_ppid_chain",
+            return_value=self.cc_pid,
+        )
+        cli_pid.start()
+        self.addCleanup(cli_pid.stop)
+        with patch.dict(os.environ, env), redirect_stdout(StringIO()), redirect_stderr(
+            StringIO()
+        ):
+            self.assertEqual(cli._cli_end_run(SimpleNamespace()), 0)
+        live = session_state.read_live(self.sid)
+        self.assertTrue(live["active_runs"][other_rid]["completed_at"])
+        self.assertEqual(session_state.read_pid_current_run(self.cc_pid), self.rid)
+
+        # 자기 run 을 닫으면 매핑도 지운다.
+        with patch.dict(os.environ, {"DCNESS_RUN_ID": ""}), redirect_stdout(
+            StringIO()
+        ), redirect_stderr(StringIO()):
+            self.assertEqual(cli._cli_end_run(SimpleNamespace()), 0)
+        self.assertEqual(session_state.read_pid_current_run(self.cc_pid), "")
 
     def test_auto_resolve_matrix_preserves_actions_and_exit_codes(self) -> None:
         cases = (
@@ -568,7 +610,8 @@ class SessionCliLifecycleContractTests(unittest.TestCase):
 
 
 class AutoDetectionContractTests(unittest.TestCase):
-    def test_environment_then_open_run_scan_and_completed_exclusion(self) -> None:
+    def test_open_runs_are_listed_as_candidates_not_auto_selected(self) -> None:
+        """PID 매핑·명시값이 없으면 열린 run 을 고르지 않고 후보 사실만 보여 준다 (#1397)."""
         sid = "sid-auto-detect"
         rid = "run-bbbbbbbb"
         with TemporaryDirectory() as td:
@@ -581,27 +624,33 @@ class AutoDetectionContractTests(unittest.TestCase):
                 lane="lite",
                 base_dir=base,
             )
-            session_state.transition(
-                sid,
-                "run_finalized",
-                run_id=rid,
-                base_dir=base,
-            )
-            empty_env = {"DCNESS_SESSION_ID": "", "DCNESS_RUN_ID": ""}
+            empty_env = {
+                "DCNESS_SESSION_ID": "",
+                "DCNESS_RUN_ID": "",
+                "CLAUDE_CODE_SESSION_ID": "",
+            }
             with patch.dict(os.environ, empty_env, clear=False), patch(
                 "harness.session_state.get_cc_pid_via_ppid_chain", return_value=None
             ):
-                self.assertEqual(session_state.auto_detect_session_id(base_dir=base), sid)
-                self.assertEqual(session_state.auto_detect_run_id(base_dir=base), rid)
-
-                session_state.transition(
-                    sid,
-                    "run_completed",
-                    run_id=rid,
-                    base_dir=base,
-                )
+                # 다른 세션의 열린 run 으로 세션·run 을 추측하지 않는다.
                 self.assertEqual(session_state.auto_detect_session_id(base_dir=base), "")
                 self.assertEqual(session_state.auto_detect_run_id(base_dir=base), "")
+                diagnosis = session_state.diagnose_sid_rid_resolution(base_dir=base)
+                self.assertIn(f"run_id={rid}", diagnosis)
+                self.assertIn(f"session_id={sid}", diagnosis)
+                self.assertIn("DCNESS_RUN_ID=<rid>", diagnosis)
+
+                # Claude Code 가 넣어 주는 세션 id 는 사실값이므로 쓴다. run 은 여전히 고르지 않는다.
+                with patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": sid}):
+                    self.assertEqual(
+                        session_state.auto_detect_session_id(base_dir=base), sid
+                    )
+                    self.assertEqual(session_state.auto_detect_run_id(base_dir=base), "")
+
+                session_state.transition(sid, "run_completed", run_id=rid, base_dir=base)
+                self.assertNotIn(
+                    rid, session_state.diagnose_sid_rid_resolution(base_dir=base)
+                )
 
             explicit = {
                 "DCNESS_SESSION_ID": "sid-explicit",

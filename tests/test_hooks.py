@@ -33,7 +33,11 @@ from harness.session_state import (
     read_pid_session,
     run_dir,
     transition,
+    write_pid_current_run,
 )
+
+# Stop 훅에 전달되는 메인 Claude Code 프로세스 pid (테스트용).
+STOP_PID = 43210
 
 
 class SessionStartContractTests(unittest.TestCase):
@@ -289,17 +293,67 @@ class StopHookContractTests(unittest.TestCase):
                         mode=None,
                         base_dir=base,
                     )
-                env = {"DCNESS_SESSION_ID": self.sid, "DCNESS_RUN_ID": rid}
-                with patch.dict(os.environ, env, clear=False), patch(
+                write_pid_current_run(STOP_PID, rid, base_dir=base)
+                with patch(
                     "harness.session_state_cli._cli_end_run", return_value=0
                 ) as end_run:
-                    self.assertEqual(handle_stop({}, base_dir=base), 0)
+                    self.assertEqual(
+                        handle_stop(
+                            {"session_id": self.sid}, cc_pid=STOP_PID, base_dir=base
+                        ),
+                        0,
+                    )
                 self.assertEqual(end_run.call_count, expected)
 
         with patch("sys.stdin.read", return_value="{broken"):
             self.assertEqual(handle_stop(None), 0)
         self.assertEqual(handle_stop("invalid"), 0)  # type: ignore[arg-type]
         self.assertEqual(handle_stop({"stop_hook_active": True}), 0)
+
+    def test_run_without_explicit_value_or_own_mapping_is_not_auto_ended(self) -> None:
+        """#1397 — 명시값·메인 프로세스 매핑이 없으면 열린 run 을 골라 닫지 않는다.
+
+        chain 이 연 run 은 메인 프로세스 매핑이 없다. 메인이 결론을 처리하기 전에
+        Stop 훅이 그 run 을 추측으로 닫지 않는다.
+        """
+        with TemporaryDirectory() as td:
+            base = Path(td)
+            rid = "run-13970001"
+            self._complete_step(base, rid, "impl-validator")
+            # 환경변수가 다른 세션 run 을 가리켜도 훅 입력 세션과 메인 매핑만 본다.
+            env = {"DCNESS_SESSION_ID": "sid-other-session", "DCNESS_RUN_ID": rid}
+            with patch.dict(os.environ, env, clear=False), patch(
+                "harness.session_state_cli._cli_end_run", return_value=0
+            ) as end_run:
+                self.assertEqual(
+                    handle_stop({"session_id": self.sid}, cc_pid=STOP_PID, base_dir=base),
+                    0,
+                )
+                self.assertEqual(
+                    handle_stop({}, cc_pid=STOP_PID, base_dir=base), 0
+                )
+            end_run.assert_not_called()
+
+            # 메인 매핑이 있으면 확인한 세션·run 을 명시해 닫는다.
+            write_pid_current_run(STOP_PID, rid, base_dir=base)
+            seen: list[tuple[str, str]] = []
+
+            def capture(_args: object) -> int:
+                seen.append(
+                    (os.environ.get("DCNESS_SESSION_ID", ""), os.environ.get("DCNESS_RUN_ID", ""))
+                )
+                return 0
+
+            with patch.dict(os.environ, env, clear=False), patch(
+                "harness.session_state_cli._cli_end_run", side_effect=capture
+            ):
+                self.assertEqual(
+                    handle_stop({"session_id": self.sid}, cc_pid=STOP_PID, base_dir=base),
+                    0,
+                )
+                self.assertEqual(os.environ["DCNESS_RUN_ID"], rid)
+                self.assertEqual(os.environ["DCNESS_SESSION_ID"], "sid-other-session")
+            self.assertEqual(seen, [(self.sid, rid)])
 
     def test_steps_recorded_after_run_finished_do_not_block_stop(self) -> None:
         """종료된 run 뒤에 쌓인 검증 기록이 이미 끝난 작업의 Stop 을 막지 않는다."""
@@ -330,12 +384,15 @@ class StopHookContractTests(unittest.TestCase):
                 prose_path=prose_path,
                 base_dir=base,
             )
-            env = {"DCNESS_SESSION_ID": self.sid, "DCNESS_RUN_ID": rid}
+            write_pid_current_run(STOP_PID, rid, base_dir=base)
             output = StringIO()
-            with patch.dict(os.environ, env, clear=False), patch(
+            with patch(
                 "harness.session_state_cli._cli_end_run", return_value=0
             ) as end_run, redirect_stdout(output):
-                self.assertEqual(handle_stop({}, base_dir=base), 0)
+                self.assertEqual(
+                    handle_stop({"session_id": self.sid}, cc_pid=STOP_PID, base_dir=base),
+                    0,
+                )
             self.assertEqual(output.getvalue(), "")
             end_run.assert_not_called()
 
@@ -344,14 +401,19 @@ class StopHookContractTests(unittest.TestCase):
             base = Path(td)
             rid = "run-11111111"
             self._complete_step(base, rid, "build-worker")
-            env = {"DCNESS_SESSION_ID": self.sid, "DCNESS_RUN_ID": rid}
+            write_pid_current_run(STOP_PID, rid, base_dir=base)
 
             for _ in range(3):
                 output = StringIO()
-                with patch.dict(os.environ, env, clear=False), patch(
+                with patch(
                     "harness.session_state_cli._cli_end_run", return_value=0
                 ) as end_run, redirect_stdout(output):
-                    self.assertEqual(handle_stop({}, base_dir=base), 0)
+                    self.assertEqual(
+                        handle_stop(
+                            {"session_id": self.sid}, cc_pid=STOP_PID, base_dir=base
+                        ),
+                        0,
+                    )
                 self.assertEqual(output.getvalue(), "")
                 end_run.assert_not_called()
 

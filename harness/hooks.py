@@ -22,6 +22,7 @@ bash 훅 (`hooks/*.sh`) 이 stdin payload + cc_pid 를 본 모듈의 핸들러�
 from __future__ import annotations
 
 import json
+import os
 import subprocess  # nosec B404
 import sys
 from pathlib import Path
@@ -1544,6 +1545,7 @@ def _run_lane(
 
 def handle_stop(
     stdin_data: Optional[Dict[str, Any]] = None,
+    cc_pid: Optional[int] = None,
     *,
     base_dir: Optional[Path] = None,
 ) -> int:
@@ -1592,23 +1594,20 @@ def handle_stop(
 
     # 지연 import — session_state 가 무거움
     try:
-        from harness.session_state import (
-            auto_detect_session_id,
-            auto_detect_run_id,
-            read_live,
-        )
+        from harness.session_state import read_live
         from harness.ledger import read_step_completed
         from harness.session_state_cli import _cli_end_run
     except Exception:
         return 0
 
-    try:
-        sid = auto_detect_session_id(base_dir=base_dir) if base_dir else auto_detect_session_id()
-        rid = auto_detect_run_id(base_dir=base_dir) if base_dir else auto_detect_run_id()
-    except Exception:
+    # 대상 run 은 훅 입력의 세션 id 와 메인 프로세스가 begin-run 으로 남긴 run 매핑으로만
+    # 정한다. 둘 중 하나라도 없으면 아무것도 하지 않는다. 열린 run 을 탐색해 고르거나
+    # 환경변수의 다른 세션 run 을 닫지 않는다 (#1397).
+    sid = _extract_sid(stdin_data)
+    if not valid_session_id(sid) or cc_pid is None or not valid_cc_pid(cc_pid):
         return 0
-
-    if not (sid and rid):
+    rid = read_pid_current_run(cc_pid, base_dir=base_dir)
+    if not rid:
         return 0
 
     # active_runs 슬롯 검사
@@ -1670,14 +1669,22 @@ def handle_stop(
     ):
         return 0
 
-    # 모든 조건 충족 — end-run in-process 호출
+    # 모든 조건 충족 — 확인한 세션·run 을 명시해 end-run in-process 호출
+    saved_env = {key: os.environ.get(key) for key in ("DCNESS_SESSION_ID", "DCNESS_RUN_ID")}
     try:
         import argparse as _ap
-        _fake = _ap.Namespace()
-        _cli_end_run(_fake)
+        os.environ["DCNESS_SESSION_ID"] = sid
+        os.environ["DCNESS_RUN_ID"] = rid
+        _cli_end_run(_ap.Namespace())
         print("[stop-hook] end-run 자동 호출", file=sys.stderr)
     except Exception as exc:
         print(f"[stop-hook] end-run FAIL — {exc}", file=sys.stderr)
+    finally:
+        for key, value in saved_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
     return 0
 
@@ -2083,7 +2090,7 @@ def _main(argv: Optional[list] = None) -> int:
         elif args.cmd == "subagent-start":
             rc = handle_subagent_start(cc_pid=cc_pid)
         elif args.cmd == "stop":
-            rc = handle_stop()
+            rc = handle_stop(cc_pid=cc_pid)
         elif args.cmd == "subagent-stop":
             rc = handle_subagent_stop(cc_pid=args.cc_pid)
         else:

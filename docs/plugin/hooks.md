@@ -359,6 +359,8 @@ PR/repo 외부 상태 변경 (`gh pr ...` / `merge_pull_request` / `push_files` 
 
 **역할**:
 
+- 대상 run 은 훅 입력의 세션 id 와 메인이 `begin-run` 으로 직접 연 run 의 매핑으로만 정한다. 둘 중 하나라도 없으면 아무것도 하지 않는다. 열린 run 을 탐색해 고르거나 환경변수가 가리키는 다른 세션 run 을 닫지 않는다
+  - implementation chain 이 연 run 은 메인 매핑에 남지 않으므로 자동 `end-run` 과 아래 마감 진단 대상이 아니다. run 은 열린 채 남고, 메인이 chain 출력의 run id 로 `end-run` 한다 ([`loop-procedure.md` run id 명시 전달](loop-procedure.md#run-id-명시-전달))
 - 마지막 step 이 완료됐고 run 이 미finalized 상태면 `end-run` 을 자동 수행
 - `end-run` 으로 이미 닫힌 run 은 판정하지 않는다. 종료 뒤 같은 run 에 쌓인 추가 검증 기록이 이미 끝난 작업의 Stop 을 막지 않는다
 - 마지막 `end-step` 이후 새 `begin-step` 이 열린 run 은 동일 agent 재라운드여도 진행 중으로 보고 자동 `end-run` 대상에서 제외

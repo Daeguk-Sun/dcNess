@@ -328,14 +328,17 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
         """
         self._start("impl-validator", None)
         self._complete("impl-validator", None)
-        env = {"DCNESS_SESSION_ID": SID, "DCNESS_RUN_ID": RID}
+        session_state.write_pid_current_run(43210, RID, base_dir=self.base)
 
         for _ in range(4):
             stdout, stderr = StringIO(), StringIO()
-            with patch.dict(os.environ, env, clear=False), patch(
+            with patch(
                 "harness.session_state_cli._cli_end_run", return_value=0
             ) as end_run, redirect_stdout(stdout), redirect_stderr(stderr):
-                self.assertEqual(handle_stop({}, base_dir=self.base), 0)
+                self.assertEqual(
+                    handle_stop({"session_id": SID}, cc_pid=43210, base_dir=self.base),
+                    0,
+                )
             end_run.assert_not_called()
             self.assertIn(
                 "required next receipt missing",

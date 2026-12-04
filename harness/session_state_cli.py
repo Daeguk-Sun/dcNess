@@ -28,7 +28,6 @@ _clear_default_base_cache = _state._clear_default_base_cache
 _default_base = _state._default_base
 _now_iso = _state._now_iso
 _resolve_state_root_for_cwd = _state._resolve_state_root_for_cwd
-_scan_recent_active_run_slot = _state._scan_recent_active_run_slot
 _validate_design_doc = _state._validate_design_doc
 auto_detect_run_id = _state.auto_detect_run_id
 auto_detect_session_id = _state.auto_detect_session_id
@@ -40,6 +39,7 @@ generate_run_id = _state.generate_run_id
 get_cc_pid_via_ppid_chain = _state.get_cc_pid_via_ppid_chain
 journey_deferred = _state.journey_deferred
 read_live = _state.read_live
+read_pid_current_run = _state.read_pid_current_run
 run_dir = _state.run_dir
 StateFormatError = _state.StateFormatError
 session_dir = _state.session_dir
@@ -177,8 +177,10 @@ def _cli_end_run(args: Any) -> int:
             print(warning, file=sys.stderr)
     except Exception:  # nosec B110
         pass
+    # 호출 프로세스의 현재 run 매핑은 방금 닫은 run 을 가리킬 때만 지운다. DCNESS_RUN_ID 로
+    # 다른 run 을 닫을 때 호출자가 begin-run 으로 연 run 의 매핑을 지우지 않는다 (#1397).
     cc_pid = get_cc_pid_via_ppid_chain()
-    if cc_pid is not None:
+    if cc_pid is not None and read_pid_current_run(cc_pid) == rid:
         clear_pid_current_run(cc_pid)
     return 0
 

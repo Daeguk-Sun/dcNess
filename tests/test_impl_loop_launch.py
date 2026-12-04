@@ -29,6 +29,14 @@ def _run_git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _announced_run_id(result: subprocess.CompletedProcess[str]) -> str:
+    """chain 이 메인에게 출력한 run id (#1397)."""
+    found = re.findall(r"\] run: DCNESS_SESSION_ID=\S+ DCNESS_RUN_ID=(run-[0-9a-f]+)", result.stderr)
+    if not found:
+        raise AssertionError(f"chain did not announce its run id:\n{result.stderr}")
+    return found[-1]
+
+
 def _write_executable(path: Path, body: str) -> None:
     path.write_text(textwrap.dedent(body), encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
@@ -107,6 +115,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
         mode: str = "",
         rework_provider: str = "",
         session_id: str = "sid-fast-launch",
+        run_id: str = "",
         init_paths: tuple[str, ...] = (
             "docs/epics/epic-1/impl/01-fast.md",
         ),
@@ -177,7 +186,12 @@ class ImplLoopLaunchTests(unittest.TestCase):
             env.pop("DCNESS_SESSION_ID", None)
             env["CLAUDE_CODE_SESSION_ID"] = "sid-fast-launch"
         else:
+            env.pop("CLAUDE_CODE_SESSION_ID", None)
             env["DCNESS_SESSION_ID"] = session_id
+        # 이어 쓸 run 은 메인이 chain 출력의 run id 로 명시한다 (#1397).
+        env.pop("DCNESS_RUN_ID", None)
+        if run_id:
+            env["DCNESS_RUN_ID"] = run_id
         command = [
                 str(CHAIN),
                 "build-worker",
@@ -312,7 +326,12 @@ class ImplLoopLaunchTests(unittest.TestCase):
 
             first = self._launch(primary=primary, project=worktree, base=base)
             self.assertEqual(first.returncode, 0, first.stderr)
-            second = self._launch(primary=primary, project=worktree, base=base)
+            second = self._launch(
+                primary=primary,
+                project=worktree,
+                base=base,
+                run_id=_announced_run_id(first),
+            )
 
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertIn("ALREADY_COMPLETED", second.stderr)
@@ -400,6 +419,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 project=worktree,
                 base=base,
                 init_paths=(),
+                run_id=_announced_run_id(first),
             )
             self.assertEqual(second.returncode, 0, second.stderr)
 
@@ -508,9 +528,14 @@ class ImplLoopLaunchTests(unittest.TestCase):
             self.assertIn("JOURNEY_CONVERGENCE requires every chain task completed", early.stderr)
 
             second = self._launch(
-                primary=primary, project=worktree, base=base, init_paths=()
+                primary=primary,
+                project=worktree,
+                base=base,
+                init_paths=(),
+                run_id=_announced_run_id(first),
             )
             self.assertEqual(second.returncode, 0, second.stderr)
+            last_rid = _announced_run_id(second)
             mark_completed("2")
 
             convergence = self._launch(
@@ -520,6 +545,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 init_paths=(),
                 mode="JOURNEY_CONVERGENCE",
                 provider_conclusion="IMPLEMENTATION_ESCALATE",
+                run_id=last_rid,
             )
             self.assertEqual(convergence.returncode, 76, convergence.stderr)
 
@@ -530,6 +556,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 base=base,
                 init_paths=(),
                 mode="JOURNEY_CONVERGENCE",
+                run_id=last_rid,
             )
             self.assertEqual(relaunch.returncode, 76, relaunch.stderr)
             self.assertIn("--rework --resume-provider", relaunch.stderr)
@@ -560,6 +587,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 init_paths=(),
                 mode="JOURNEY_CONVERGENCE",
                 rework_provider="claude-headless",
+                run_id=last_rid,
             )
             self.assertEqual(resumed.returncode, 0, resumed.stderr)
 
@@ -676,12 +704,39 @@ class ImplLoopLaunchTests(unittest.TestCase):
             other_runs = run_root.parent.parent / "sid-other-session" / "runs"
             self.assertEqual(list(other_runs.glob("run-*")), [])
 
+            # 명시값 없는 rework 는 run 을 추측하지 않고 후보 사실을 보여 주며 멈춘다.
+            unnamed = self._launch(
+                primary=primary,
+                project=worktree,
+                base=base,
+                init_paths=(),
+                rework_provider="claude-headless",
+            )
+            self.assertEqual(unnamed.returncode, 2, unnamed.stderr)
+            self.assertIn("DCNESS_RUN_ID=<rid>", unnamed.stderr)
+            self.assertIn(f"run_id={run_dir.name}", unnamed.stderr)
+
+            # 세션도 정할 수 없으면 worker 를 띄우지 않고 후보 사실만 보여 준다.
+            no_session = self._launch(
+                primary=primary,
+                project=worktree,
+                base=base,
+                init_paths=(),
+                rework_provider="claude-headless",
+                session_id="",
+            )
+            self.assertEqual(no_session.returncode, 2, no_session.stderr)
+            self.assertIn("No worker was started", no_session.stderr)
+            self.assertIn(f"run_id={run_dir.name}", no_session.stderr)
+            self.assertEqual(self.provider_count.read_text(encoding="utf-8"), "1")
+
             rework = self._launch(
                 primary=primary,
                 project=worktree,
                 base=base,
                 init_paths=(),
                 rework_provider="claude-headless",
+                run_id=_announced_run_id(first),
             )
             self.assertEqual(rework.returncode, 0, rework.stderr)
             self.assertEqual(list(run_root.glob("run-*")), [run_dir])
@@ -804,7 +859,12 @@ class ImplLoopLaunchTests(unittest.TestCase):
             )
             self.assertEqual(direct.returncode, 0, direct.stderr)
 
-            result = self._launch(primary=primary, project=worktree, base=base)
+            result = self._launch(
+                primary=primary,
+                project=worktree,
+                base=base,
+                run_id=direct.stdout.strip(),
+            )
 
             self.assertEqual(result.returncode, 0, result.stderr)
             session = primary / ".claude" / "harness-state" / ".sessions" / "sid-fast-launch"
@@ -891,6 +951,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 project=worktree,
                 base=base,
                 provider_conclusion="SPEC_GAP_FOUND",
+                run_id=_announced_run_id(gap),
             )
             self.assertEqual(relaunch.returncode, 76, relaunch.stderr)
             self.assertIn("dcness-helper end-run", relaunch.stderr)
@@ -939,7 +1000,10 @@ class ImplLoopLaunchTests(unittest.TestCase):
             self.assertIsNone(previous["active_runs"][previous_rid].get("completed_at"))
             self.assertIsNone(previous["active_runs"][previous_rid].get("finalized_at"))
 
-            rerun = self._launch(primary=primary, project=worktree, base=base)
+            # 닫힌 run 을 명시해도 이어 쓰지 않고 새 run 을 연다 (#1397).
+            rerun = self._launch(
+                primary=primary, project=worktree, base=base, run_id=first_rid
+            )
 
             self.assertEqual(rerun.returncode, 0, rerun.stderr)
             self.assertEqual(self.provider_count.read_text(encoding="utf-8"), "2")
@@ -1010,6 +1074,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 project=worktree,
                 base=base,
                 provider_conclusion="IMPLEMENTATION_ESCALATE",
+                run_id=_announced_run_id(result),
             )
 
             self.assertEqual(relaunch.returncode, 76, relaunch.stderr)
