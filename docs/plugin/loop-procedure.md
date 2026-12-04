@@ -153,6 +153,10 @@ fi
 
 Codex wrapper 는 Codex 실행 전에 `begin-step <agent> [MODE]` 로 step 시작을 기록한다. 호출자가 같은 agent/mode step 을 이미 열었으면(예: 마감 시퀀스의 candidate freeze) 그 step 을 이어 쓴다. 이어서 설치된 `dcness-<agent>/SKILL.md` 내용을 prompt 에 직접 포함한 뒤 `codex exec -C "$PROJECT_ROOT" -s read-only` 로 실행한다. 마지막 응답은 `/tmp` prose 파일에 받은 뒤 `dcness-helper end-step <agent> --provider codex-headless --prose-file ...` 로 저장한다. 따라서 Codex 분기 경로에서는 메인이 별도 `begin-step`·`end-step` 을 한 번 더 부르지 않는다. Claude Agent의 완료는 PostToolUse lifecycle hook이, Codex wrapper의 완료는 wrapper가 소유하며 둘 다 메인이 prose를 읽어 집계한다. wrapper가 end-step까지 수행해도 counter 소유자는 메인이다. `DCNESS_CODEX_MODEL` 을 설정하면 wrapper 가 `-m` 모델 override 를, `DCNESS_CODEX_EFFORT` 를 설정하면 `-c model_reasoning_effort=...` override 를 전달한다. 둘 다 미설정이면 사용자 Codex config 를 그대로 상속하며, dcNess 는 특정 Codex 모델명을 하드코딩하지 않는다. 분기 config 파일명은 `routing.json` 이고 repo 파일이 아니라 `~/.claude/plugins/data/dcness-dcness/routing.json` 에 있으며, validation 비활성/미설정 기본값은 Claude 다.
 
+**headless validator 의 작업 공간 검사**: `dcness-codex-validator` 와 `dcness-claude-validator` 는 실행 전후 `git status` 에서 추적 안 된 파일(`??`) 행을 뺀 나머지(추적 중 파일 수정·staged·삭제, 서브모듈 변경)를 비교해, 바뀌면 end-step 없이 BLOCKED 로 끝난다. 추적 안 된 파일은 검증 명령의 빌드 도구가 validator 없이 만들 수 있으므로 차단하지 않는다. 실행 중 새로 생긴 파일은 `UNTRACKED_REMAINING`, 사라진 파일은 `UNTRACKED_REMOVED` 목록으로 stderr 와 raw log 에 남기고, 자동으로 지우거나 되돌리지 않는다. 메인은 목록이 있으면 validator 결과를 쓰기 전에 파일마다 판단한다.
+- 검증 명령이 만든 빌드 도구 산출물로 판단되면 지우지 않고 진행한다. 남은 경로와 판단 근거를 보고하고, 프로젝트 `.gitignore` 보강이 근본 해결임을 사용자에게 알린다.
+- ignore 규칙·검증 도구 설정처럼 다른 파일의 판정이나 검증 결과를 바꾸는 파일, validator 가 직접 쓰거나 지운 것으로 보이는 파일, 출처가 불명확한 파일은 읽기 전용 계약 위반 가능성으로 보고 validator 결과를 쓰지 않은 채 사용자에게 넘긴다.
+
 **implementation provider 분기 (headless-chain 기본)**: `/impl-loop` 메인은 provider resolve·state init·previous-task reset·run/step lifecycle을 각각 호출하지 않는다. feature worktree에서 implementation chain 한 호출이 순서대로 소유한다.
 
 ```bash

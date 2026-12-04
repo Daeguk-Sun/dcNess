@@ -1417,63 +1417,97 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             self.assertIn("dist/bundle.js", result.stderr)
             self.assertTrue(helper_args.exists())
 
+    def _run_claude_validator_fixture(self, tmp: Path, mutation: str):
+        project = tmp / "project"
+        project.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+        (project / "tracked.py").write_text("ok\n", encoding="utf-8")
+        subprocess.run(["git", "add", "tracked.py"], cwd=project, check=True)
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"],
+            cwd=project,
+            check=True,
+        )
+
+        prompt_file = tmp / "prompt.md"
+        prompt_file.write_text("Review only.\n", encoding="utf-8")
+        helper_args = tmp / "helper-args.txt"
+        prose_capture = tmp / "prose.md"
+
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "claude").write_text(
+            "#!/bin/sh\n"
+            "cat >/dev/null\n"
+            f"{mutation}\n"
+            "printf 'Claude validator prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "claude").chmod(0o755)
+        helper = tmp / "dcness-helper"
+        _write_helper(helper, helper_args, prose_capture)
+
+        env = os.environ.copy()
+        env.update(
+            {
+                "DCNESS_RUN_ID": "run-abcddcba",
+                "DCNESS_SESSION_ID": "sid-claude-validator",
+                "HELPER_ARGS": str(helper_args),
+                "PATH": f"{bin_dir}{os.pathsep}/usr/bin:/bin:/usr/sbin:/sbin",
+                "PROSE_CAPTURE": str(prose_capture),
+            }
+        )
+
+        result = subprocess.run(
+            [
+                str(CLAUDE_VALIDATOR),
+                "impl-validator",
+                "--prompt-file",
+                str(prompt_file),
+                "--project-root",
+                str(project),
+                "--helper",
+                str(helper),
+            ],
+            capture_output=True,
+            env=env,
+            text=True,
+        )
+        return result, helper_args
+
     def test_validator_blocks_workspace_mutation_without_end_step(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            project = tmp / "project"
-            project.mkdir()
-            subprocess.run(["git", "init", "-q"], cwd=project, check=True)
-
-            prompt_file = tmp / "prompt.md"
-            prompt_file.write_text("Review only.\n", encoding="utf-8")
-            helper_args = tmp / "helper-args.txt"
-            prose_capture = tmp / "prose.md"
-
-            bin_dir = tmp / "bin"
-            bin_dir.mkdir()
-            _write_executable(
-                bin_dir / "claude",
-                """\
-                #!/bin/sh
-                cat >/dev/null
-                mkdir -p src
-                printf 'bad\\n' > src/mutated.py
-                printf 'Claude validator prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'
-                """,
-            )
-            helper = tmp / "dcness-helper"
-            _write_helper(helper, helper_args, prose_capture)
-
-            env = os.environ.copy()
-            env.update(
-                {
-                    "DCNESS_RUN_ID": "run-abcddcba",
-                    "DCNESS_SESSION_ID": "sid-claude-validator",
-                    "HELPER_ARGS": str(helper_args),
-                    "PATH": f"{bin_dir}{os.pathsep}/usr/bin:/bin:/usr/sbin:/sbin",
-                    "PROSE_CAPTURE": str(prose_capture),
-                }
-            )
-
-            result = subprocess.run(
-                [
-                    str(CLAUDE_VALIDATOR),
-                    "impl-validator",
-                    "--prompt-file",
-                    str(prompt_file),
-                    "--project-root",
-                    str(project),
-                    "--helper",
-                    str(helper),
-                ],
-                capture_output=True,
-                env=env,
-                text=True,
+            result, helper_args = self._run_claude_validator_fixture(
+                Path(td), "printf 'bad\\n' > tracked.py"
             )
 
             self.assertEqual(result.returncode, 1)
             self.assertIn("changed git status", result.stderr)
             self.assertFalse(helper_args.exists())
+
+    def test_validator_blocks_staged_new_file_without_end_step(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            result, helper_args = self._run_claude_validator_fixture(
+                Path(td), "mkdir -p src && printf 'bad\\n' > src/new.py && git add src/new.py"
+            )
+
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("changed git status", result.stderr)
+            self.assertFalse(helper_args.exists())
+
+    def test_validator_reports_untracked_build_output_without_blocking(self) -> None:
+        """검증 중 빌드 도구가 만든 추적 안 된 파일은 차단하지 않고 메인 판단 목록으로 넘긴다."""
+        with tempfile.TemporaryDirectory() as td:
+            result, helper_args = self._run_claude_validator_fixture(
+                Path(td),
+                "mkdir -p .kotlin/errors && printf 'daemon\\n' > .kotlin/errors/err.log",
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("BLOCKED", result.stderr)
+            self.assertIn("UNTRACKED_REMAINING", result.stderr)
+            self.assertIn(".kotlin/errors/err.log", result.stderr)
+            self.assertTrue(helper_args.exists())
 
 
 class ImplementationChainTests(unittest.TestCase):
