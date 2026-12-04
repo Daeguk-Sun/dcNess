@@ -1873,7 +1873,7 @@ def _close_validation_sequence_status(
         return (
             "validator_failed",
             "holistic impl-validator is not terminal PASS: "
-            f"{validator_conclusion or 'MISSING'}",
+            f"{validator_conclusion or '결론 없음'} (prose: {validator.get('prose_file')})",
         )
     if not isinstance(acceptance, dict):
         return (
@@ -1916,7 +1916,7 @@ def _close_validation_sequence_status(
         return (
             "acceptance_failed",
             "product-acceptance is not terminal PASS: "
-            f"{acceptance_conclusion or 'MISSING'}",
+            f"{acceptance_conclusion or '결론 없음'} (prose: {acceptance.get('prose_file')})",
         )
 
     frozen_head = cast(str, identity[0])
@@ -2014,34 +2014,13 @@ def _holds_auto_end_run(
                 )
             except Exception:  # nosec B110
                 pass
-        if status == "validator_failed":
-            recovery = (
-                "product-acceptance를 시작하지 말고 finding을 same implementation "
-                "owner가 수정한 뒤 Cartography sync와 새 candidate validator부터 재실행"
-            )
-        elif status == "acceptance_failed":
-            recovery = (
-                "tracked tree가 그대로인 device/external transient면 validator PASS를 "
-                "유지하고 acceptance만 재실행; code/harness finding이면 same "
-                "implementation owner 수정 뒤 새 candidate validator부터 재실행"
-            )
-        elif status in {"validator_missing", "acceptance_missing"}:
-            recovery = "같은 candidate에서 required next validation step을 실행"
-        elif status == "workspace_unverified":
-            recovery = (
-                "frozen worktree 경로와 git 접근을 확인한 뒤 candidate probe를 재시도"
-            )
-        else:
-            recovery = (
-                "Cartography sync와 candidate freeze부터 새 validation sequence를 시작"
-            )
-        if exhausted:
-            recovery += (
-                "; 자동 안내 한도 소진 — false-close하지 말고 명시적 복구 또는 run abort 필요"
-            )
+        # 다음 행동(기다림·재실행 범위·수정 주체·run 정리)은 메인이 판정 prose 와 마감 절차
+        # 문서를 읽고 정한다. 훅은 마감 조건이 아직 충족되지 않았다는 사실만 알린다.
         reason = (
             "[dcness Stop hook · close validation sequence] "
-            f"{detail}. 다음: {recovery}. (판정 대상 session={sid}, run={rid})"
+            f"{detail}. 마감 조건(같은 candidate 에서 impl-validator PASS 뒤 "
+            "product-acceptance PASS)이 아직 충족되지 않아 run 을 닫지 않습니다. "
+            f"(판정 대상 session={sid}, run={rid})"
         )
         print(json.dumps({"decision": "block", "reason": reason}))
         return True

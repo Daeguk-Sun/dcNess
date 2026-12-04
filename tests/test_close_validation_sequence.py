@@ -134,10 +134,42 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
         self.assertTrue(blocked)
         reason = json.loads(stdout.getvalue())["reason"]
         self.assertIn("impl-validator is not terminal PASS", reason)
-        self.assertIn("product-acceptance를 시작하지 말고", reason)
+        # 다음 행동은 메인이 판정 prose 를 읽고 정한다 — 훅은 사실과 prose 위치만 알린다.
+        self.assertIn("impl-validator-default.md", reason)
         # 막힌 run 을 사용자가 바로 찾도록 판정 대상 session/run id 를 표시한다.
         self.assertIn(SID, reason)
         self.assertIn(RID, reason)
+
+    def test_stop_reports_running_acceptance_as_fact_without_prescription(self) -> None:
+        """#1376 — 검수가 진행 중(시작만 기록)이면 실패 처방 없이 빠진 사실만 알린다.
+
+        결론 줄 없는 대기 응답은 receipt 로 기록되지 않으므로, 백그라운드 실행을 기다리는
+        검수는 시작 기록만 있고 완료 기록이 없는 상태로 남는다.
+        """
+        self._start("impl-validator", None)
+        self._complete("impl-validator", None, "PASS")
+        self._start("product-acceptance", "STORY_ACCEPTANCE")
+
+        reasons = []
+        for _ in range(4):
+            slot = session_state.read_live(SID, base_dir=self.base)["active_runs"][RID]
+            stdout = StringIO()
+            with redirect_stdout(stdout):
+                held = _holds_auto_end_run(
+                    sid=SID,
+                    rid=RID,
+                    slot=slot,
+                    active={RID: slot},
+                    last_agent="impl-validator",
+                    last_mode=None,
+                    base_dir=self.base,
+                )
+            self.assertTrue(held)
+            reasons.append(json.loads(stdout.getvalue())["reason"])
+        for reason in reasons:
+            self.assertIn("product-acceptance", reason)
+            self.assertNotIn("재실행", reason)
+            self.assertNotIn("한도 소진", reason)
 
     def test_acceptance_fail_preserves_validator_for_unchanged_tree_transient(
         self,
@@ -166,7 +198,7 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
         self.assertTrue(blocked)
         reason = json.loads(stdout.getvalue())["reason"]
         self.assertIn("product-acceptance is not terminal PASS", reason)
-        self.assertIn("validator PASS를 유지하고 acceptance만 재실행", reason)
+        self.assertIn("product-acceptance-EPIC_ACCEPTANCE.md", reason)
 
     def test_candidate_probe_unknown_warns_bounded_then_allows_stop_only(
         self,
@@ -327,9 +359,8 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
             self.assertTrue(blocked)
             outputs.append(json.loads(stdout.getvalue())["reason"])
 
-        self.assertNotIn("자동 안내 한도 소진", outputs[0])
-        self.assertNotIn("자동 안내 한도 소진", outputs[1])
-        self.assertIn("false-close하지 말고", outputs[2])
+        # 상한 뒤에도 같은 사실로 계속 막는다 (조용히 통과시키지 않는다).
+        self.assertEqual(outputs[0], outputs[2])
         slot = session_state.read_live(SID, base_dir=self.base)["active_runs"][RID]
         counts = slot["stop_block_count"]
         self.assertEqual(len(counts), 1)
