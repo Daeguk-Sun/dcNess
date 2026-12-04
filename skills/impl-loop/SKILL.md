@@ -192,6 +192,7 @@ mark에 쓸 commit sha를 읽을 때 worker 보고의 `JOURNEY_ENV_PREFLIGHT` �
 - worker는 impl 파일의 `## 사전 준비` pointer만 따라 focused read한다.
 - 200 line 초과 문서는 관련 section만 `rg` + offset read하고, 수정하지 않는 모듈은 signature만 읽는다. 메인은 worker 대신 문서를 통째로 읽지 않는다.
 - task local commit과 실제 검증 명령·exit code·clean status가 report에 있어야 PASS다.
+- 추적 안 된 파일이 남은 PASS는 메인이 mark 전에 빌드 도구 산출물인지 worker 가 작성한 범위 밖 파일인지 판단한다. 기준은 `impl-loop-routing.md`의 task clean 항목이다.
 - Story 마지막 task는 Story AC 전항목을 종합 검증으로 덮는다. 앞 task 증거로 덮는 AC에는 닿지 않는 이유가 있어야 한다. 종합 REQ가 없으면 `SPEC_GAP_FOUND`다.
 - 기본 build-worker는 task를 읽은 직후 자동 `(JOURNEY)` 선언을 감지하고, 같은
   worker context에서 source read/edit보다 먼저 `JOURNEY_ENV_PREFLIGHT`를 내부
