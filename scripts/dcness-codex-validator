@@ -172,50 +172,7 @@ cd "$PROJECT_ROOT"
 
 dcness_resolve_headless_context "dcness-codex-validator" "$PROJECT_ROOT" "$SCRIPT_DIR"
 
-# Claude Agent 경로는 begin-step 또는 SubagentStart 훅이 step 시작을 기록한다. Codex 경로에는
-# 그 훅이 없으므로 wrapper 가 같은 시작 기록을 남긴다. 호출자가 같은 agent/mode 로 이미
-# begin-step 을 열었으면(마감 시퀀스의 candidate freeze 등) 그 step 을 그대로 쓴다.
-ensure_validator_step() {
-  local state=""
-
-  [ "${DCNESS_HEADLESS_CONTEXT_DEGRADED:-0}" = "1" ] && return 0
-  state="$(
-    PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
-      python3 - "$RESOLVED_SID" "$RESOLVED_RID" "$AGENT" "$MODE" <<'PY'
-import sys
-from harness import ledger
-
-sid, rid, agent, mode = sys.argv[1:5]
-last_started = None
-for event in ledger.read_events(sid, rid):
-    if event.get("event") == "step_started":
-        last_started = event
-    elif event.get("event") in {
-        "step_completed",
-        "step_aborted",
-        "run_blocked",
-        "run_finished",
-    }:
-        last_started = None
-if (
-    last_started is not None
-    and last_started.get("agent") == agent
-    and (last_started.get("mode") or "") == mode
-):
-    print("active")
-else:
-    print("missing")
-PY
-  )" || return $?
-  [ "$state" = "active" ] && return 0
-  if [ -n "$MODE" ]; then
-    "$HELPER" begin-step "$AGENT" "$MODE" >/dev/null
-  else
-    "$HELPER" begin-step "$AGENT" >/dev/null
-  fi
-}
-
-if ! ensure_validator_step; then
+if ! dcness_ensure_validator_step; then
   echo "[dcness-codex-validator] begin-step failed; Codex validation not started" >&2
   exit 1
 fi
@@ -497,3 +454,6 @@ if [ "$BASELINE_CLEAN" = "1" ]; then
 fi
 
 dcness_record_end_step "dcness-codex-validator" "codex-headless" "$HELPER" "$AGENT" "$MODE" "$TMP_PROSE" "$RAW_LOG"
+END_STEP_RC=$?
+dcness_report_unrecorded_validator_result "dcness-codex-validator"
+exit "$END_STEP_RC"

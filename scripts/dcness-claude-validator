@@ -27,6 +27,9 @@ Environment:
 The wrapper runs Claude Code in print mode with hooks/plugins enabled:
   claude -p --permission-mode dontAsk --allowedTools Read,Grep,Glob --output-format text
 
+Before Claude starts, the wrapper records begin-step <agent> [MODE] unless the
+caller already started the same agent/mode step in this run.
+
 It stores raw headless logs under the active run directory and only sends the
 final prose through end-step. If git status other than untracked ("??") lines
 changes, the wrapper exits non-zero. Untracked files that appear or
@@ -158,6 +161,11 @@ fi
 cd "$PROJECT_ROOT"
 
 dcness_resolve_headless_context "dcness-claude-validator" "$PROJECT_ROOT" "$SCRIPT_DIR"
+
+if ! dcness_ensure_validator_step; then
+  echo "[dcness-claude-validator] begin-step failed; Claude validation not started" >&2
+  exit 1
+fi
 
 BEFORE_GIT_STATUS="$(dcness_validator_git_status "$PROJECT_ROOT")"
 BEFORE_STATUS="$(dcness_validator_blocking_lines "$BEFORE_GIT_STATUS")"
@@ -413,3 +421,6 @@ if [ "$BASELINE_CLEAN" = "1" ]; then
 fi
 
 dcness_record_end_step "dcness-claude-validator" "claude-headless" "$HELPER" "$AGENT" "$MODE" "$TMP_PROSE" "$RAW_LOG"
+END_STEP_RC=$?
+dcness_report_unrecorded_validator_result "dcness-claude-validator"
+exit "$END_STEP_RC"

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import shlex
 import subprocess  # nosec B404
 import sys
 from pathlib import Path
@@ -35,6 +36,7 @@ clear_pid_current_run = _state.clear_pid_current_run
 current_session_id = _state.current_session_id
 diagnose_sid_rid_resolution = _state.diagnose_sid_rid_resolution
 evaluate_order_gate_for_step = _state.evaluate_order_gate_for_step
+format_open_run_candidates = _state.format_open_run_candidates
 generate_run_id = _state.generate_run_id
 get_cc_pid_via_ppid_chain = _state.get_cc_pid_via_ppid_chain
 journey_deferred = _state.journey_deferred
@@ -126,6 +128,21 @@ def _cli_begin_run(args: Any) -> int:
     lane = getattr(args, "lane", None)
     stage = getattr(args, "stage", None)
     acceptance_required = bool(getattr(args, "acceptance_required", False))
+    # 새 run 을 열어도 같은 세션의 이전 run 은 닫히지 않는다. 메인이 판단하도록 사실만 보여 준다.
+    try:
+        open_runs = format_open_run_candidates(session_id=sid)
+    except Exception:  # nosec B110 — 안내 출력 실패가 run 시작을 막지 않는다
+        open_runs = ""
+    if open_runs:
+        helper = Path(__file__).resolve().parents[1] / "scripts" / "dcness-helper"
+        print(
+            "[begin-run] 이 세션에 아직 열린 run 이 있음. 새 run 을 열어도 닫히지 않음:\n"
+            f"{open_runs}\n"
+            "더 쓰지 않는 run 은 닫음: "
+            f"cd {shlex.quote(str(Path.cwd()))} && "
+            f"DCNESS_SESSION_ID={sid} DCNESS_RUN_ID=<rid> {shlex.quote(str(helper))} end-run",
+            file=sys.stderr,
+        )
     try:
         transition(
             sid, "run_started", run_id=rid, entry_point=args.entry_point,
