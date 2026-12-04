@@ -65,9 +65,11 @@
 
 ## 결론과 보고
 
-마지막 단락에 `PASS` 또는 `ESCALATE`를 쓴다. 목업 후보 PASS에는 HTML draft 경로, 핵심 node-id, 다음 사용자 PICK 요청이 있어야 한다. 프로토타입 PASS에는 파일 경로·검증 결과·미연결 및 도달 불가 목록·미실행 검사와 이유를 보고한다. 확정 목업 PICK 요청은 없다.
+결론 줄에 `PASS` 또는 `ESCALATE`를 쓴다. 목업 후보 PASS에는 HTML draft 경로, 핵심 node-id, 다음 사용자 PICK 요청이 있어야 한다. 프로토타입 PASS에는 파일 경로·검증 결과·미연결 및 도달 불가 목록·미실행 검사와 이유를 보고한다. 확정 목업 PICK 요청은 없다.
 
 ## 템플릿과 참고 문서
 
 - [`templates/html-variant.md`](templates/html-variant.md)
 - [`templates/design-report.md`](templates/design-report.md)
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.

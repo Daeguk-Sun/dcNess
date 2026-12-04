@@ -80,10 +80,10 @@ class DesignRunRecordTests(unittest.TestCase):
                 {
                     "av1.md": (
                         "Must finding: TASK_LOCAL at docs/x.md:1\n"
-                        "Still failing\nFAIL\n"
+                        'Still failing\n결론: FAIL\nMUST FIX: 0\n'
                     ),
-                    "ma.md": "보강 완료\nPASS\n",
-                    "av2.md": "Resolved TASK_LOCAL.\nPASS\n",
+                    "ma.md": '보강 완료\n결론: PASS\nMUST FIX: 0\n',
+                    "av2.md": 'Resolved TASK_LOCAL.\n결론: PASS\nMUST FIX: 0\n',
                 },
             )
             record = build_design_record(run_dir, repo_path=tmp)
@@ -139,9 +139,9 @@ class DesignRunRecordTests(unittest.TestCase):
                     },
                 ],
                 {
-                    "av-claude.md": "Must finding: SYSTEM_BOUNDARY at docs/a.md:1\nFAIL\n",
-                    "ma.md": "system checkpoint 반영\nPASS\n",
-                    "av-codex.md": "Resolved SYSTEM_BOUNDARY.\nPASS\n",
+                    "av-claude.md": 'Must finding: SYSTEM_BOUNDARY at docs/a.md:1\n결론: FAIL\nMUST FIX: 0\n',
+                    "ma.md": 'system checkpoint 반영\n결론: PASS\nMUST FIX: 0\n',
+                    "av-codex.md": 'Resolved SYSTEM_BOUNDARY.\n결론: PASS\nMUST FIX: 0\n',
                 },
             )
             record = build_design_record(run_dir, repo_path=tmp)
@@ -188,7 +188,7 @@ class DesignRunRecordTests(unittest.TestCase):
                     _step("architecture-validator", "av.md", "2026-07-01T00:01:00+00:00"),
                     {"event": "run_finished", "ts": "2026-07-01T00:02:00+00:00"},
                 ],
-                {"av.md": "문제 없음\nPASS\n"},
+                {"av.md": '문제 없음\n결론: PASS\nMUST FIX: 0\n'},
             )
 
             first = write_design_record(run_dir, repo_path=tmp)
@@ -243,7 +243,7 @@ class DesignRunRecordTests(unittest.TestCase):
                             "ts": "2026-07-01T00:02:00+00:00",
                         },
                     ],
-                    {"av.md": "문제 없음\nPASS\n"},
+                    {"av.md": '문제 없음\n결론: PASS\nMUST FIX: 0\n'},
                 )
 
                 record = write_design_record(run_dir, repo_path=worktree)

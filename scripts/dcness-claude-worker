@@ -684,6 +684,8 @@ if [ "$TDD_RC" -eq 1 ]; then
   exit 1
 fi
 
+dcness_validate_report_conclusion "$SCRIPT_DIR" "$TMP_PROSE" "$AGENT" || exit 76
+
 MISSING_PHASE_PROSE=""
 if [ "${DCNESS_PHASE_EVIDENCE_REQUIRED:-0}" = "1" ] \
   && [ "$AGENT" = "build-worker" ] \

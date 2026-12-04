@@ -71,7 +71,7 @@ class CodexValidatorWrapperTests(unittest.TestCase):
                     done
                     cat > "$PROMPT_CAPTURE"
                     printf '%s\\n%s\\n' "$DCNESS_SESSION_ID" "$DCNESS_RUN_ID" > "$CODEX_ENV_CAPTURE"
-                    printf 'Codex prose\\n\\nPASS\\n' > "$out"
+                    printf 'Codex prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                     """
                 ),
                 encoding="utf-8",
@@ -151,7 +151,7 @@ class CodexValidatorWrapperTests(unittest.TestCase):
             )
             self.assertEqual(
                 prose_capture.read_text(encoding="utf-8"),
-                "Codex prose\n\nPASS\n",
+                'Codex prose\n\n결론: PASS\nMUST FIX: 0\n',
             )
             self.assertEqual(
                 codex_env_capture.read_text(encoding="utf-8"),
@@ -197,7 +197,7 @@ class CodexValidatorWrapperTests(unittest.TestCase):
                       esac
                     done
                     cat >/dev/null
-                    printf 'Codex prose\\n\\nPASS\\n' > "$out"
+                    printf 'Codex prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                     """
                 ),
                 encoding="utf-8",
@@ -298,7 +298,7 @@ class CodexValidatorWrapperTests(unittest.TestCase):
                       esac
                     done
                     cat >/dev/null
-                    printf 'Codex prose\\n\\nPASS\\n' > "$out"
+                    printf 'Codex prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                     """
                 ),
                 encoding="utf-8",
@@ -412,7 +412,7 @@ class CodexValidatorWrapperTests(unittest.TestCase):
                     done
                     cat >/dev/null
                     printf '%s\\n%s\\n' "$DCNESS_SESSION_ID" "$DCNESS_RUN_ID" > "$CODEX_ENV_CAPTURE"
-                    printf 'Codex prose\\n\\nPASS\\n' > "$out"
+                    printf 'Codex prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                     """
                 ),
                 encoding="utf-8",
@@ -621,7 +621,7 @@ class CodexValidatorStepLifecycleTests(unittest.TestCase):
           esac
         done
         cat >/dev/null
-        printf 'Codex prose\\n\\nPASS\\n' > "$out"
+        printf 'Codex prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
         """
     )
 
@@ -813,7 +813,7 @@ class CodexWorkerWrapperTests(unittest.TestCase):
                       esac
                     done
                     cat >/dev/null
-                    printf 'Worker prose\\n\\nPASS\\n' > "$out"
+                    printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                     """
                 ),
                 encoding="utf-8",
@@ -1165,7 +1165,7 @@ class CodexWorkerWrapperTests(unittest.TestCase):
                     cat > "$PROMPT_CAPTURE"
                     mkdir -p src
                     printf 'print("ok")\\n' > src/generated.py
-                    printf 'Worker prose\\n\\nPASS\\n' > "$out"
+                    printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                     """
                 ),
                 encoding="utf-8",
@@ -1242,7 +1242,7 @@ class CodexWorkerWrapperTests(unittest.TestCase):
             )
             self.assertEqual(
                 prose_capture.read_text(encoding="utf-8"),
-                "Worker prose\n\nPASS\n",
+                'Worker prose\n\n결론: PASS\nMUST FIX: 0\n',
             )
 
     def test_worker_passes_model_and_effort_overrides_when_env_is_set(self) -> None:
@@ -1284,7 +1284,7 @@ class CodexWorkerWrapperTests(unittest.TestCase):
                       esac
                     done
                     cat >/dev/null
-                    printf 'Worker prose\\n\\nPASS\\n' > "$out"
+                    printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                     """
                 ),
                 encoding="utf-8",
@@ -1383,7 +1383,7 @@ class CodexWorkerWrapperTests(unittest.TestCase):
                     cat >/dev/null
                     mkdir -p docs
                     printf 'bad\\n' > docs/bad.md
-                    printf 'Worker prose\\n\\nPASS\\n' > "$out"
+                    printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                     """
                 ),
                 encoding="utf-8",
@@ -1470,7 +1470,7 @@ class CodexWorkerWrapperTests(unittest.TestCase):
                     cat >/dev/null
                     mkdir -p src
                     printf 'export const price = 1;\\n' > src/price.ts
-                    printf 'Worker prose\\n\\nPASS\\n' > "$out"
+                    printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                     """
                 ),
                 encoding="utf-8",
@@ -1559,7 +1559,7 @@ class CodexWorkerWrapperTests(unittest.TestCase):
                     mkdir -p src
                     printf 'export const price = 1;\\n' > src/price.ts
                     printf 'test("price", () => {});\\n' > src/price.test.ts
-                    printf 'Worker prose\\n\\nPASS\\n' > "$out"
+                    printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                     """
                 ),
                 encoding="utf-8",
@@ -1752,7 +1752,7 @@ class CodexValidatorWrapperMktempTests(unittest.TestCase):
                       esac
                     done
                     cat >/dev/null
-                    printf 'Codex prose\\n\\nPASS\\n' > "$out"
+                    printf 'Codex prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                     """
                 ),
                 encoding="utf-8",
@@ -1814,7 +1814,7 @@ class CodexValidatorWrapperMktempTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
 
             self.assertEqual(
-                prose_capture.read_text(encoding="utf-8"), "Codex prose\n\nPASS\n"
+                prose_capture.read_text(encoding="utf-8"), 'Codex prose\n\n결론: PASS\nMUST FIX: 0\n'
             )
             # Only the pre-seeded residue remains; the wrapper cleaned its own files.
             leftovers = sorted(p.name for p in wrapper_tmpdir.iterdir())

@@ -105,7 +105,7 @@
 
 - 실행하지 못한 검증을 코드 읽기(정적 분석)로 대체해 `PASS` 를 보고하지 않는다. 실행되지 않은 검증은 검증이 아니다.
 - `build-validate.md` 에 무엇을 실행하려 했고 어떻게 막혔는지(명령, 차단/오류 메시지)를 남긴다.
-- 마지막 단락 결론은 `VALIDATION_BLOCKED` 로 쓰고, 메인이 대신 실행할 검증 명령 목록을 함께 적는다. 메인이 같은 명령을 직접 실행해 종료코드로 판정을 복원한다.
+- 결론 줄은 `VALIDATION_BLOCKED` 로 쓰고, 메인이 대신 실행할 검증 명령 목록을 함께 적는다. 메인이 같은 명령을 직접 실행해 종료코드로 판정을 복원한다.
 - 검증이 실행됐는데 실패한 것은 `VALIDATION_BLOCKED` 가 아니라 `TESTS_FAIL` 이다. 실행 불가와 실행 실패를 섞지 않는다.
 
 ## 도구 사용 가드
@@ -148,9 +148,11 @@
 
 ## 결론과 보고
 
-마지막 단락에 `PASS`, `SPEC_GAP_FOUND`, `TESTS_FAIL`, `VALIDATION_BLOCKED`, `IMPLEMENTATION_ESCALATE` 중 하나를 쓴다. `PASS` 포함 모든 구현 결과에는 Cartography impact의 의미 축과 refresh 필요 여부를 자유 prose로 남긴다. 자동 journey가 있으면 내부 `JOURNEY_ENV_PREFLIGHT`의 ready/자동 준비 완료/검출불확실 진행/확실한 미충족 중 하나와 probe 근거를 같은 task 결과에 포함하고, `JOURNEY_CONVERGENCE` 결과에는 실행별 신호·수정·commit 증거와 다시 실행하지 않은 대상의 이유를 포함한다. `SPEC_GAP_FOUND`에는 small, medium, large 중 분량 메타를 함께 쓴다. `VALIDATION_BLOCKED`에는 메인이 대신 실행할 검증 명령 목록을 함께 쓰되, worker substrate 부재는 host 대행으로 우회하지 않는다.
+결론 줄에 `PASS`, `SPEC_GAP_FOUND`, `TESTS_FAIL`, `VALIDATION_BLOCKED`, `IMPLEMENTATION_ESCALATE` 중 하나를 쓴다. `PASS` 포함 모든 구현 결과에는 Cartography impact의 의미 축과 refresh 필요 여부를 자유 prose로 남긴다. 자동 journey가 있으면 내부 `JOURNEY_ENV_PREFLIGHT`의 ready/자동 준비 완료/검출불확실 진행/확실한 미충족 중 하나와 probe 근거를 같은 task 결과에 포함하고, `JOURNEY_CONVERGENCE` 결과에는 실행별 신호·수정·commit 증거와 다시 실행하지 않은 대상의 이유를 포함한다. `SPEC_GAP_FOUND`에는 small, medium, large 중 분량 메타를 함께 쓴다. `VALIDATION_BLOCKED`에는 메인이 대신 실행할 검증 명령 목록을 함께 쓰되, worker substrate 부재는 host 대행으로 우회하지 않는다.
 
 ## 템플릿과 참고 문서
 
 - [`templates/build-worker-report.md`](templates/build-worker-report.md)
 - [`templates/phase-report.md`](templates/phase-report.md)
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.

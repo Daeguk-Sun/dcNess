@@ -48,15 +48,14 @@ Environment:
 
 Exit codes:
   0   Headless provider completed with a PASS conclusion and recorded end-step.
-      Also used when the conclusion could not be read from the final prose; the
-      chain prints a WARN in that case so the caller verifies the workspace.
   75  Chain reached Claude main. Caller must run the main Agent path and record
       end-step with --provider claude-main.
   76  The agent conclusion recorded for this run is not PASS. Either the provider
       just ran to completion with a non-PASS conclusion, or this launch was a
       no-op on a run that already holds a non-PASS terminal receipt. The receipt
       is preserved; route on the reported conclusion instead of advancing the
-      task.
+      task. Missing or malformed report conclusion lines also return 76 without
+      provider fallback; inspect the raw log and correct the report.
 
 Raw provider logs are preserved under the active run directory in headless-logs/.
 USAGE
@@ -754,16 +753,19 @@ else:
         if prose_file:
             from pathlib import Path
 
-            from harness.run_review import _extract_final_conclusion_enum
+            from harness.report_conclusion import parse_report
 
             try:
-                conclusion = _extract_final_conclusion_enum(
-                    Path(prose_file).read_text(encoding="utf-8", errors="replace")
+                result = parse_report(
+                    Path(prose_file).read_text(encoding="utf-8", errors="replace"), agent=agent
                 )
+                conclusion = result.conclusion
+                if result.error:
+                    print(result.error, file=sys.stderr)
             except OSError:
                 conclusion = ""
-        if conclusion and conclusion != "PASS":
-            print(f"completed-non-pass:{conclusion}")
+        if conclusion != "PASS":
+            print("completed-non-pass:" + (conclusion or "MISSING"))
         else:
             print("completed")
     else:
@@ -1109,6 +1111,13 @@ run_headless_stage() {
       return 0
     fi
 
+    if [ "$rc" -eq 76 ]; then
+      echo "[dcness-implementation-chain] 결론 줄 없음/형식 오류: $AGENT 보고를 수정하세요. raw log: $log" >&2
+      rm -f "$failure_file"
+      [ -z "$recovery_prompt" ] || rm -f "$recovery_prompt"
+      exit 76
+    fi
+
     failure_category=""
     failure_raw_log="$log"
     failure_permission_required="false"
@@ -1254,9 +1263,8 @@ for STAGE in "${STAGES[@]}"; do
             exit 0
             ;;
           "")
-            echo "[dcness-implementation-chain] WARN: $AGENT conclusion could not be read from the final prose; falling back to the provider exit code. Verify the workspace before advancing." >&2
-            emit_completion_route "$STAGE"
-            exit 0
+            echo "[dcness-implementation-chain] 결론 줄 없음/형식 오류: $AGENT 보고를 수정하세요." >&2
+            exit 76
             ;;
           *)
             echo "[dcness-implementation-chain] IMPLEMENTATION_NOT_COMPLETED conclusion=$STAGE_CONCLUSION provider=$STAGE" >&2

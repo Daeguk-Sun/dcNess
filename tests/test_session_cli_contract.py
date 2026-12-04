@@ -176,8 +176,25 @@ class SessionCliLifecycleContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             session_state.transition(self.sid, "acceptance_required_marked", run_id=design_rid)
 
+    def test_end_step_rejects_invalid_contract_without_completing_step(self) -> None:
+        for prose, message in (
+            ("PASS", "결론 줄 없음"),
+            ("결론: PASS 설명", "결론 줄 형식 오류"),
+            ("결론: PASS", "MUST FIX 줄 없음"),
+        ):
+            with self.subTest(prose=prose):
+                source = self._complete("impl-validator", prose)
+                stderr = StringIO()
+                with redirect_stdout(StringIO()), redirect_stderr(stderr):
+                    rc = finalize._cli_end_step(SimpleNamespace(
+                        agent="impl-validator", mode=None, prose_file=str(source), provider=None,
+                    ))
+                self.assertEqual(rc, 1)
+                self.assertIn(message, stderr.getvalue())
+                self.assertEqual(ledger.read_step_completed(self.sid, self.rid), [])
+
     def test_end_step_logs_prose_receipt_and_rejects_missing_input(self) -> None:
-        source = self._complete("impl-validator", "검증 완료\n\nPASS\n")
+        source = self._complete("impl-validator", '검증 완료\n\n결론: PASS\nMUST FIX: 0\n')
         stdout = StringIO()
         stderr = StringIO()
         with redirect_stdout(stdout), redirect_stderr(stderr):
@@ -462,7 +479,7 @@ class SessionCliLifecycleContractTests(unittest.TestCase):
         self.assertNotIn("--acceptance-required", stderr.getvalue())
 
     def test_finalize_run_emits_status_persists_snapshot_and_chains_review(self) -> None:
-        source = self._complete("impl-validator", "MUST FIX 없음\n\nPASS\n")
+        source = self._complete("impl-validator", 'MUST FIX 없음\n\n결론: PASS\nMUST FIX: 0\n')
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             self.assertEqual(
                 finalize._cli_end_step(
@@ -478,7 +495,7 @@ class SessionCliLifecycleContractTests(unittest.TestCase):
 
         def fake_review(argv: list[str]) -> int:
             self.assertEqual(argv[:2], ["--run-id", self.rid])
-            print("review complete\n\nPASS")
+            print('review complete\n\n결론: PASS\nMUST FIX: 0\n')
             return 0
 
         stdout = StringIO()

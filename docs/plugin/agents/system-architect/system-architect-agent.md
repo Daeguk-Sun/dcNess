@@ -125,7 +125,7 @@
 
 ## 결론과 보고
 
-마지막 단락에 `PASS`, `ESCALATE`, `NEW_DEP_ESCALATE` 중 하나를 명확히 쓴다. THIN_BOOTSTRAP `PASS` 보고에는 topology 부재 판정, 작성·수정한 root topology/decision 파일, module-architect 가 읽을 포인터를 포함하고, 별도 검증 없이 module-architect 로 이어진다는 사실을 남긴다. CHECKPOINT `PASS` 보고에는 작성·수정한 파일, 핵심 결정, module/decision 계약 배치 여부, Agent Operability 증거, 모듈 설계 원칙 적용 증거를 포함한다.
+결론 줄에 `PASS`, `ESCALATE`, `NEW_DEP_ESCALATE` 중 하나를 명확히 쓴다. THIN_BOOTSTRAP `PASS` 보고에는 topology 부재 판정, 작성·수정한 root topology/decision 파일, module-architect 가 읽을 포인터를 포함하고, 별도 검증 없이 module-architect 로 이어진다는 사실을 남긴다. CHECKPOINT `PASS` 보고에는 작성·수정한 파일, 핵심 결정, module/decision 계약 배치 여부, Agent Operability 증거, 모듈 설계 원칙 적용 증거를 포함한다.
 
 ## BROWNFIELD 모드 (역설계 부트스트랩)
 
@@ -138,7 +138,7 @@
 - **채움 대상 vs 사용자 문서 구분**: `/init-dcness` 가 템플릿에서 만든 **빈 seed 문서**(내용 없는 골격 — 예: seed 그대로인 `docs/conventions.md`·`docs/architecture.md`)는 역설계 내용으로 채운다(그것이 목적이다). 반면 **사용자가 이미 쓴 내용이 있는 기존 문서**·산재 문서·비표준 ADR 은 덮어쓰거나 이동하지 않고, 규격 위치/양식으로의 정렬은 초안(diff)으로만 보고해 메인이 사용자 승인 후 적용하게 한다.
 - **PRD 경계 유지**: 권한 경계의 "PRD 수정 금지" 는 BROWNFIELD 에서도 유효하다. PRD 역추론 초안(DRAFT 표기 + 사용자 확인 게이트)은 `/migrate-dcness` 흐름의 메인 Claude 가 담당하고, 본 agent 는 `docs/prd.md` 를 쓰지 않는다.
 - **집계 파생 섹션**: 전역 `docs/index.md` 의 generated 섹션은 기본 모드와 동일하게 직접 편집하지 않고 메인이 `scripts/aggregate_index_map.mjs` 로 갱신하도록 보고한다. 온디맨드 architecture report는 BROWNFIELD에서도 필수 입력이나 as-built 증거가 아니며 checked-in freshness를 전제하지 않는다.
-- **결론**: 마지막 단락에 `PASS`(전역 docs 초안 작성 완료) 또는 코드 모순 시 `ESCALATE` 를 쓴다. 보고에는 작성한 전역 docs 파일, 역추론 근거(어떤 manifest/entrypoint/lifecycle wiring에서 무엇을 도출했는지), Cartography 상태 증거, `DRAFT` 표기 결정, 기존 문서 충돌 diff 후보를 포함한다.
+- **결론**: 결론 줄에 `PASS`(전역 docs 초안 작성 완료) 또는 코드 모순 시 `ESCALATE` 를 쓴다. 보고에는 작성한 전역 docs 파일, 역추론 근거(어떤 manifest/entrypoint/lifecycle wiring에서 무엇을 도출했는지), Cartography 상태 증거, `DRAFT` 표기 결정, 기존 문서 충돌 diff 후보를 포함한다.
 
 ## 템플릿과 참고 문서
 
@@ -147,3 +147,5 @@
 - [`templates/decision.md`](templates/decision.md)
 - [`templates/epic-architecture.md`](templates/epic-architecture.md)
 - [`templates/domain-model.md`](templates/domain-model.md)
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.

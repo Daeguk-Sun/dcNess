@@ -202,7 +202,7 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
             cat >/dev/null
             case "${FAILURE_CASE:-auth}" in
               success)
-                printf 'Codex success\\n\\nPASS\\n' > "$output"
+                printf 'Codex success\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$output"
                 exit 0
                 ;;
               auth)
@@ -235,7 +235,7 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
             #!/bin/sh
             printf 'call\\n' >> "$FALLBACK_CALLS"
             cat >/dev/null
-            printf 'Claude fallback\\n\\nPASS\\n'
+            printf 'Claude fallback\\n\\n결론: PASS\\nMUST FIX: 0\\n'
             """,
         )
         env = os.environ.copy()

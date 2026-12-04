@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Optional
 
 from harness.context_docs import audit_claude_md_file
+from harness.report_conclusion import parse_report
 from harness.session_state import StateFormatError
 
 # Reuse existing pricing util.
@@ -42,15 +43,11 @@ except Exception:
 
 # must_fix 는 저장 receipt가 아니라 prose SSOT에서 다시 계산한다.
 try:
-    from harness.session_state import _has_positive_must_fix
     from harness.session_state_fail_open import (
         collect_fail_open_summary,
         format_fail_open_warning,
     )
 except Exception:
-    def _has_positive_must_fix(_prose: str) -> bool:  # type: ignore
-        return False
-
     def collect_fail_open_summary(*_args, **_kwargs) -> dict:  # type: ignore
         return {"total": 0}
 
@@ -127,16 +124,10 @@ MUST_FIX_GHOST_PASS_ENUMS = {"PASS"}
 
 
 def unresolved_must_fix_flags(rounds: list[tuple]) -> list[bool]:
-    """각 step 의 MUST FIX 가 *미해소* 인지 판정한다 (#1203).
+    """Track explicit positive counts until a later clean PASS for the same role.
 
-    ``rounds`` 는 실행 순서대로의 ``(agent, mode, must_fix, verdict)`` 다. 재리뷰 run 은
-    직전 라운드 finding 의 해소를 prose 에 인용할 수밖에 없으므로, 같은 게이트 역할의
-    직전 non-PASS 라운드와 그 사이의 rework 가 ledger 로 확인되면 그 언급은 인용이며
-    미해소가 아니다. prose 표현이 아니라 step 순서로만 판정한다 — 해소·부정 표현의
-    blacklist 확장은 표현이 무한해 구조적으로 수렴하지 않는다.
-
-    역할은 ``(agent, mode)`` 다. 같은 agent 라도 mode 가 다르면 검증 범위가 달라서,
-    한쪽 mode 의 PASS 가 다른 mode 의 미해결을 닫으면 안 된다.
+    A current positive count is never reinterpreted as a citation. Earlier failures
+    can be resolved by rework followed by PASS with a zero count.
     """
     normalized = [_normalize_round(entry) for entry in rounds]
     flags: list[bool] = []
@@ -148,13 +139,7 @@ def unresolved_must_fix_flags(rounds: list[tuple]) -> list[bool]:
             # producer 의 must_fix 재진술은 원래 게이트 신호가 아니다.
             flags.append(True)
             continue
-        cleared_citation = (
-            verdict in MUST_FIX_GHOST_PASS_ENUMS
-            and _has_rework_chain_before(normalized, idx)
-        )
-        # 그 라운드가 FAIL 이었더라도 이후 rework 를 거쳐 같은 역할이 PASS 로 닫았으면
-        # 해소다. 이걸 빼면 정상 재리뷰 run 이 리포트에서 계속 미해결로 남는다.
-        flags.append(not (cleared_citation or _closed_by_later_pass(normalized, idx)))
+        flags.append(not _closed_by_later_pass(normalized, idx))
     return flags
 
 
@@ -180,43 +165,11 @@ def _closed_by_later_pass(rounds: list[tuple], idx: int) -> bool:
             last_same_role = j
     if last_same_role < 0:
         return False
-    if rounds[last_same_role][3] not in MUST_FIX_GHOST_PASS_ENUMS:
+    if rounds[last_same_role][2] or rounds[last_same_role][3] not in MUST_FIX_GHOST_PASS_ENUMS:
         return False
     return any(
         (rounds[k][0], rounds[k][1]) != role for k in range(idx + 1, last_same_role)
     )
-
-
-def _has_rework_chain_before(rounds: list[tuple], idx: int) -> bool:
-    """같은 역할의 직전 non-PASS 라운드 → rework → 현재 step 체인이 있는가."""
-    role = _same_role_indices(rounds, idx)
-    for j in range(idx - 1, -1, -1):
-        if (rounds[j][0], rounds[j][1]) != role:
-            continue
-        if rounds[j][3] in MUST_FIX_GHOST_PASS_ENUMS:
-            return False
-        # 같은 역할의 직전 non-PASS 라운드. 그 사이에 다른 역할의 rework 가 있어야
-        # 재리뷰 체인이다. 같은 역할이 연달아 두 번 돈 것은 rework 가 아니다.
-        return any(
-            (rounds[k][0], rounds[k][1]) != role for k in range(j + 1, idx)
-        )
-    return False
-
-
-def gate_verdict_from_prose(verdict: str, prose: str) -> str:
-    """해소 판정이 쓸 verdict — prose 의 *마지막* 결론을 진본으로 본다 (#1203).
-
-    라벨 우선순위 추출기(`_extract_conclusion_enum`)는 본문 중간의 `tests PASS` 나
-    이전 라운드의 `결론: FAIL` 인용을 집는다. 두 오인식이 반대 방향으로 작동해,
-    한쪽은 실제 실패를 해소로 지우고 다른 쪽은 정상 재리뷰를 미해결로 남긴다.
-    위치 기반 `_extract_final_conclusion_enum` 이 그 소비자용 진본이다.
-    """
-    final = _extract_final_conclusion_enum(prose) if prose else ""
-    if final:
-        return final
-    if verdict in MUST_FIX_GHOST_PASS_ENUMS and _prose_final_verdict_is_fail(prose):
-        return "FAIL"
-    return verdict
 
 
 def _rounds_from_steps(steps) -> list[tuple[str, Optional[str], bool, str]]:
@@ -225,15 +178,13 @@ def _rounds_from_steps(steps) -> list[tuple[str, Optional[str], bool, str]]:
             s.agent,
             s.mode,
             bool(s.must_fix),
-            gate_verdict_from_prose(
-                _resolved_verdict(s), s.prose_full or s.prose_excerpt
-            ),
+            _resolved_verdict(s),
         )
         for s in steps
     ]
 def _resolved_verdict(step) -> str:
     """현재 prose SSOT에서 추출한 step verdict."""
-    return step.conclusion_enum or ""
+    return parse_report(step.prose_full or step.prose_excerpt, agent=step.agent).conclusion
 
 # DCN-CHG-20260430-38: 구현 결과 self-verify echo anchor 옵션 (DCN-30-34 강제 → DCN-30-38 자율화).
 # prose 끝에 *어느 한 anchor* 라도 있으면 통과. 형식 자율 + substance 의무.
@@ -311,7 +262,7 @@ class StepRecord:
     tool_use_count: int = 0
     # issue #383 B4 — prose 본문 끝 결론 enum.
     # prose-only mode helper sentinel = `PROSE_LOGGED` → agent prose
-    # 마지막 단락 결론 (agents/impl-validator.md 의 결론 + 권장 다음 단계 "PASS / FAIL / ESCALATE")
+    # 결론 줄 값만 표시하며 구형 보고는 판정 불가로 표시한다.
     # 을 표시 단계에서 추출. 부재 시 빈 문자열 (= sentinel 그대로 표시 fallback).
     conclusion_enum: str = ""
     # 같은 run finding의 재발 판정 근거로 ledger prose_file 경로를 보존한다.
@@ -670,211 +621,6 @@ def _parse_iso(ts: str) -> Optional[datetime]:
         return None
 
 
-# issue #383 B4 — prose 본문 결론 enum 추출.
-# 명시적인 `결론:` 라인은 위치와 무관하게 우선하고, 구형 prose 호환을 위해 마지막
-# N줄 단어 매칭을 fallback 한다. 부정문 (예: "FAIL 없음", "PASS 불가") 회피를 위해
-# 같은 줄에 부정 마커가 있으면 skip.
-_CONCLUSION_ENUMS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    # 현행 agents/*.md 결론 enum. 구체적 enum을 일반 enum보다 먼저 매칭한다.
-    ("VALIDATION_BLOCKED", re.compile(r"\bVALIDATION_BLOCKED\b")),
-    ("TESTS_FAIL", re.compile(r"\bTESTS_FAIL\b")),
-    ("SPEC_GAP_FOUND", re.compile(r"\bSPEC_GAP_FOUND\b")),
-    ("IMPLEMENTATION_ESCALATE", re.compile(r"\bIMPLEMENTATION_ESCALATE\b")),
-    ("SYSTEM_CHECKPOINT_REQUIRED", re.compile(r"\bSYSTEM_CHECKPOINT_REQUIRED\b")),
-    ("NEW_DEP_ESCALATE", re.compile(r"\bNEW_DEP_ESCALATE\b")),
-    ("UX_FLOW_READY", re.compile(r"\bUX_FLOW_READY\b")),
-    ("UX_FLOW_PATCHED", re.compile(r"\bUX_FLOW_PATCHED\b")),
-    ("UX_REFINE_READY", re.compile(r"\bUX_REFINE_READY\b")),
-    ("UX_FLOW_ESCALATE", re.compile(r"\bUX_FLOW_ESCALATE\b")),
-    ("PASS", re.compile(r"\bPASS\b")),
-    ("FAIL", re.compile(r"\bFAIL\b")),
-    ("ESCALATE", re.compile(r"\bESCALATE\b")),
-)
-# 단독 결론 (negation 검사 skip 대상) — 단어 자체가 부정 형태 가질 수 없음.
-_STANDALONE_CONCLUSIONS: frozenset[str] = frozenset({
-    "SPEC_GAP_FOUND", "TESTS_FAIL", "VALIDATION_BLOCKED",
-    "IMPLEMENTATION_ESCALATE", "SYSTEM_CHECKPOINT_REQUIRED", "NEW_DEP_ESCALATE",
-    "UX_FLOW_READY", "UX_FLOW_PATCHED", "UX_REFINE_READY", "UX_FLOW_ESCALATE",
-})
-_CONCLUSION_LABELS = frozenset(label for label, _pattern in _CONCLUSION_ENUMS)
-_EXPLICIT_CONCLUSION_RE = re.compile(
-    r"^\s*(?:[-*+]\s+)?(?:#{1,6}\s+)?(?:\*\*)?결론(?:\*\*)?\s*[:：]"
-    r"\s*(?:\*\*)?\s*(?P<enum>[A-Z][A-Z_]*)\b",
-    re.IGNORECASE,
-)
-_NEGATION_RE = re.compile(
-    r"(없|미발견|아님|아니|불필요|불가능|불가|불충분|못|"  # 한글 부정
-    r"\bno\b|\bnot\b|\bzero\b|\b0\s*\b|"     # 영어 부정
-    r"없음)",
-    re.IGNORECASE,
-)
-
-
-# issue #771 — GHOST 가드용. _extract_conclusion_enum 은 라벨 우선순위(PASS 먼저)
-# 로 끝 15줄을 스캔해 "tests PASS" 같은 incidental pass 단어를 결론으로 잡을 수 있다.
-# GHOST 는 게이트가 *진짜* 통과했을 때만 모순이므로, prose 의 *위치상 마지막* 결론이
-# fail-class 면(= 실제 실패) pass 단어가 섞였어도 GHOST 에서 제외한다 (fail wins).
-_FAIL_CLASS_VERDICTS = frozenset({
-    "FAIL", "TESTS_FAIL", "ESCALATE",
-    "SPEC_GAP_FOUND", "IMPLEMENTATION_ESCALATE", "SYSTEM_CHECKPOINT_REQUIRED",
-    "NEW_DEP_ESCALATE", "UX_FLOW_ESCALATE", "VALIDATION_BLOCKED",
-})
-_PASS_CLASS_VERDICTS = frozenset({"PASS"})
-_VERDICT_ALTERNATION = (
-    r"PASS|TESTS_FAIL|SPEC_GAP_FOUND|IMPLEMENTATION_ESCALATE|"
-    r"SYSTEM_CHECKPOINT_REQUIRED|NEW_DEP_ESCALATE|UX_FLOW_ESCALATE|"
-    r"VALIDATION_BLOCKED|FAIL|ESCALATE"
-)
-_ANY_VERDICT_RE = re.compile(rf"\b({_VERDICT_ALTERNATION})\b")
-# `\b`는 뒤에 한글이 붙으면 끊긴다 — `TESTS_FAIL입니다`가 매칭되지 않는다. prose 형식은
-# agent 자율이므로 조사가 붙은 서술도 결론이다. ASCII 경계만 요구해 이를 받는다.
-_VERDICT_WITH_PARTICLE_RE = re.compile(
-    rf"(?<![A-Za-z0-9_])({_VERDICT_ALTERNATION})(?![A-Za-z0-9_])"
-)
-
-
-def _final_verdict_token(prose: str, pattern: "re.Pattern[str]" = _ANY_VERDICT_RE) -> str:
-    """prose 를 아래에서 위로 스캔해 *결론줄* 의 verdict 토큰을 반환 (없으면 빈 문자열).
-
-    dcness agent 규약 = 마지막 단락에 결론. verdict 토큰을 가진 첫 줄(아래에서)이 결론줄.
-    혼합줄("PASS / FAIL 중 FAIL", "PASS 아님 — FAIL")은 위치상 *마지막*(rightmost) 토큰이
-    결론이다 (round4↔round5 진동 종결, issue #771).
-    """
-    for line in reversed([line for line in prose.splitlines() if line.strip()]):
-        matches = list(pattern.finditer(line))
-        if not matches:
-            continue  # verdict 없는 줄 — 위로
-        last = matches[-1].group(1)
-        if last in _PASS_CLASS_VERDICTS and _NEGATION_RE.search(line):
-            continue  # 마지막 토큰이 부정된 pass — 결론 불명, 위로
-        return last
-    return ""
-
-
-def _prose_final_verdict_is_fail(prose: str) -> bool:
-    """결론줄이 fail-class 결론인지 (issue #771 GHOST 가드용)."""
-    return _final_verdict_token(prose) in _FAIL_CLASS_VERDICTS
-
-
-def _extract_conclusion_enum(prose: str) -> str:
-    """prose 에서 positive 결론 enum 추출.
-
-    매칭 룰:
-    - 문서 전체에서 `결론:` 바로 뒤의 enum 우선 (여러 개면 마지막 라인)
-    - 명시 라인이 없으면 끝 15줄 (마지막 단락 가정)
-    - fallback 결론 enum은 같은 줄에 부정 마커가 있으면 제외
-    - 구체적 worker enum > PASS > FAIL > ESCALATE 우선순위
-    - 다 매칭 실패 시 빈 문자열 반환 (= 호출자가 helper sentinel 그대로 표시)
-    """
-    if not prose:
-        return ""
-    lines = prose.splitlines()
-    explicit_matches = [
-        match for line in lines if (match := _EXPLICIT_CONCLUSION_RE.match(line))
-    ]
-    for match in reversed(explicit_matches):
-        label = match.group("enum").upper()
-        if label in _CONCLUSION_LABELS:
-            return label
-
-    tail = lines[-15:] if len(lines) > 15 else lines
-    for label, pattern in _CONCLUSION_ENUMS:
-        for line in tail:
-            if pattern.search(line):
-                # routing enum 자체는 같은 줄의 부정 표현과 무관하게 명시 결론으로 본다.
-                if label in _STANDALONE_CONCLUSIONS:
-                    return label
-                # 일반 PASS/FAIL/ESCALATE — 같은 줄에 부정 마커 있으면 skip
-                if _NEGATION_RE.search(line):
-                    continue
-                return label
-    return ""
-
-
-# 마지막 단락 안에서는 heading/emphasis/목록/인용 장식을 모두 허용한다. 이 창 안의 줄은
-# 계약상 결론 자리이므로 근거 bullet 과 구분할 필요가 없다.
-_VERDICT_DECLARATION_PREFIX_RE = re.compile(r"^[\s>#*\-+`_]*")
-
-
-def _standalone_verdict_label(line: str) -> str:
-    """줄이 결론 *선언*이면 그 verdict 토큰, 아니면 빈 문자열.
-
-    선언줄은 verdict 토큰으로 시작하고 뒤따르는 말은 그 결론의 설명이다 —
-    `PASS — 이전 TESTS_FAIL 해소`는 `PASS`이고 `TESTS_FAIL — 목표는 PASS`는
-    `TESTS_FAIL`이다. 선두 토큰이 아니라 마지막 토큰을 고르면 설명이 결론을 뒤집는다.
-
-    문장 안에 낀 verdict (`... fixture 검사가 PASS.`)는 근거이지 선언이 아니다.
-    """
-    stripped = _VERDICT_DECLARATION_PREFIX_RE.sub("", line)
-    match = _ANY_VERDICT_RE.match(stripped)
-    if not match:
-        return ""
-    label = match.group(1)
-    if label in _PASS_CLASS_VERDICTS:
-        # 부정은 *선두 토큰 자체* 에만 적용한다. 뒤따르는 다른 verdict 를 부정하는 설명
-        # (`PASS — TESTS_FAIL 없음`) 까지 부정으로 보면 성공 보고가 차단된다.
-        following = _ANY_VERDICT_RE.search(stripped, match.end())
-        span = stripped[match.end():following.start()] if following else stripped[match.end():]
-        if _NEGATION_RE.search(span):
-            return ""  # "PASS 아님" 류 — 선언이 부정됐으므로 결론 불명
-    return label
-
-
-def _final_paragraph_lines(prose: str) -> list[str]:
-    """빈 줄로 나눈 마지막 비어있지 않은 단락."""
-    paragraph: list[str] = []
-    for line in reversed(prose.splitlines()):
-        if line.strip():
-            paragraph.append(line)
-        elif paragraph:
-            break
-    paragraph.reverse()
-    return paragraph
-
-
-def _extract_final_conclusion_enum(prose: str) -> str:
-    """agent 가 *마지막 단락에 선언한* 결론 enum (없으면 빈 문자열).
-
-    `_extract_conclusion_enum` 과 질문이 다르다. 그쪽은 "이 prose 에 어떤 routing enum 이
-    보이는가" 를 문서 전체에서 라벨 우선순위로 답하므로, 이전 라운드의 `TESTS_FAIL` 해소를
-    서술한 뒤 `PASS` 로 끝낸 prose 도 `TESTS_FAIL` 로 읽는다. 리포트 라벨에는 충분하지만
-    "이 실행이 끝났는가" 를 판정하는 쪽이 그 값을 쓰면 정상 `PASS` 를 실패로 차단한다.
-
-    본 함수는 창을 계약 그대로 **마지막 단락** 하나로 고정한다 (`build-worker-agent.md`
-    의 "마지막 단락에 결론 enum 하나를 쓴다"). 그 단락 안의 결론 선언줄이 결론이고,
-    선언줄이 없으면 같은 단락의 명시 `결론:` 라인이며, 둘 다 없으면 판독 불가다. 앞선
-    본문·근거·인용은 창 밖이라 결론을 바꾸지 못한다.
-
-    **자유 prose 판독은 완전할 수 없다.** 표현이 무한하므로 규칙을 계속 늘리는 대신
-    오판의 *방향*을 안전한 쪽으로 고정한다. non-PASS 를 PASS·판독불가로 오판하면
-    `dcness_build_outcome_requires_phase_prose` 가 canonical phase prose 3개 실존을
-    요구해 산출물 없는 실행을 `phase_evidence` 로 차단한다. 반대로 PASS 를 non-PASS 로
-    오판하면 정상 구현이 차단되고 그 결정적 안전망이 없다. 따라서 모호하면 non-PASS 로
-    단정하지 않는다.
-    """
-    if not prose:
-        return ""
-    paragraph = _final_paragraph_lines(prose)
-
-    # 단락은 위에서 아래로 본다. 계약이 "결론 단어와 사유를 다시 쓴다" 이므로 첫 선언줄이
-    # 결론이고 뒤는 그 사유다. 거꾸로 보면 사유줄의 단어가 결론을 뒤집는다
-    # (`TESTS_FAIL` 뒤 `PASS criteria remain unmet`).
-    for line in paragraph:
-        label = _standalone_verdict_label(line)
-        if label:
-            return label
-
-    for line in reversed(paragraph):
-        match = _EXPLICIT_CONCLUSION_RE.match(line)
-        if match:
-            label = match.group("enum").upper()
-            if label in _CONCLUSION_LABELS:
-                return label
-
-    # 선언 형태가 아니어도 마지막 단락 안의 enum 은 결론이다 — prose 형식은 agent
-    # 자율이라 `검증 결과는 TESTS_FAIL입니다.` 도 유효한 결론 서술이다. 이걸 판독 불가로
-    # 두면 phase prose 를 정상 기록한 실패 task 가 완료로 집계된다.
-    return _final_verdict_token("\n".join(paragraph), _VERDICT_WITH_PARTICLE_RE)
 
 
 def parse_steps(
@@ -912,7 +658,8 @@ def parse_steps(
                 except OSError:
                     pass
 
-        must_fix = _has_positive_must_fix(prose_full)
+        result = parse_report(prose_full, agent=agent)
+        must_fix = bool(result.must_fix_count)
 
         steps.append(StepRecord(
             idx=idx,
@@ -923,7 +670,7 @@ def parse_steps(
             must_fix=must_fix,
             prose_excerpt=rec.get("prose_excerpt", ""),
             prose_full=prose_full,
-            conclusion_enum=_extract_conclusion_enum(prose_full),
+            conclusion_enum=result.conclusion,
             prose_file=str(prose_file or ""),
         ))
 
@@ -1091,11 +838,7 @@ def detect_wastes(
     # 실측 41/41 false positive. 진짜 신호는 *게이트가 advance(PASS)하면서
     # blocker 를 남긴* 경우뿐 — producer(build-worker)의 must_fix
     # 와 reviewer 의 FAIL 은 정상. 마지막 step 미해결은 MUST_FIX_LEAK 담당이라 제외.
-    # issue #1203 — 재리뷰 run 은 직전 라운드 finding 의 해소를 prose 에 인용할 수밖에
-    # 없다. 같은 게이트의 직전 FAIL → 그 사이 rework → 현재 PASS 체인이 ledger 로
-    # 확인되면 그 MUST FIX 언급은 인용이므로 발화하지 않는다. 표현 blacklist 확장으로
-    # 풀지 않는 이유는 해소·부정 표현이 무한해 구조적으로 수렴하지 않기 때문이다.
-    ghost_rounds = _rounds_from_steps(steps)
+    # 보고의 명시적 양수 개수만 사용하며 본문 인용이나 재리뷰 이력으로 지우지 않는다.
     for i, s in enumerate(steps):
         if not (s.must_fix and i + 1 < len(steps)):
             continue
@@ -1104,20 +847,14 @@ def detect_wastes(
         verdict = _resolved_verdict(s)
         if verdict not in MUST_FIX_GHOST_PASS_ENUMS:
             continue
-        # prose 의 위치상 마지막 결론이 fail-class 면 incidental pass 단어를
-        # conclusion_enum이 잘못 집은 것이므로 정상 fail→fix 루프로 본다.
-        if _prose_final_verdict_is_fail(s.prose_full or s.prose_excerpt):
-            continue
-        if _has_rework_chain_before(ghost_rounds, i):
-            continue
         findings.append(WasteFinding(
             pattern="MUST_FIX_GHOST",
             severity="MEDIUM",
             step_idx=i,
             agent=s.agent,
             detail=(
-                f"step {i} ({s.agent}) {verdict} 결론인데 prose 에 MUST FIX 언급 — "
-                "직전 라운드 해소 체인이 없어 확인이 필요합니다"
+                f"step {i} ({s.agent}) {verdict} 결론인데 MUST FIX 개수가 양수 — "
+                "결론과 개수의 일관성을 확인해야 합니다"
             ),
             fix=f"agents/{s.agent}.md 결론 일관성 — 미해결 MUST FIX 가 있으면 PASS 가 아니라 FAIL",
         ))
@@ -1126,8 +863,7 @@ def detect_wastes(
     # 는 MUST_FIX_GHOST 룰이 *다음 step 없음* 으로 skip → wastes 비어있는
     # 회귀 발생 (jajang run-459cce99 impl-validator 케이스). 사용자에게 caveat
     # 통지 누락 회피 위해 wastes 1+ 써서 회귀 차단.
-    # issue #1203 — 마지막 step 이 재리뷰 PASS 면 그 MUST FIX 언급은 해소 인용이라
-    # caveat 통지 대상이 아니다. GHOST 와 같은 구조 판정을 쓴다.
+    # 마지막 보고의 양수 개수는 재리뷰 여부와 무관하게 미해결이다.
     last = steps[-1] if steps else None
     leak_rounds = _rounds_from_steps(steps) if steps else []
     last_unresolved = bool(leak_rounds and unresolved_must_fix_flags(leak_rounds)[-1])
@@ -1542,7 +1278,7 @@ def render_report(report: RunReport) -> str:
         marker = "└─" if i == len(report.steps) - 1 else "├─"
         mode_str = f" [{s.mode}]" if s.mode else ""
         flag = " ⚠️" if s.must_fix else ""
-        display_enum = s.conclusion_enum or s.enum
+        display_enum = s.conclusion_enum or "판정 불가"
         # issue #1203 — elapsed 는 다음 step 과의 ts 차이라 마지막 step 은 계산 불가다.
         elapsed_str = f"{s.elapsed_s}s" if i + 1 < len(report.steps) else "elapsed 미측정"
         lines.append(f"{marker} {s.agent}{mode_str} ({elapsed_str}) → {display_enum}{flag}")
@@ -1581,7 +1317,7 @@ def render_report(report: RunReport) -> str:
             # UTC ISO → system local time (Mac 기본: 한국 KST)
             ts_local = ts_dt.astimezone().strftime("%H:%M:%S")
         # issue #383 B4 — prose 결론 enum 우선 표시 (sentinel fallback).
-        display_enum = s.conclusion_enum or s.enum
+        display_enum = s.conclusion_enum or "판정 불가"
         lines.append(
             f"| {s.idx} | {ts_local} | {s.agent} | {s.mode or '-'} | {elapsed_str} | "
             f"{dur_s} | {out_tok} | {tot_tok} | {tu_str} | {cost} | "
@@ -1918,7 +1654,7 @@ def render_story_report(report: StoryReport) -> str:
             marker = "└─" if step_index == len(entry.report.steps) - 1 else "├─"
             mode_str = f" [{step.mode}]" if step.mode else ""
             flag = " ⚠️" if step.must_fix else ""
-            display_enum = step.conclusion_enum or step.enum
+            display_enum = step.conclusion_enum or "판정 불가"
             elapsed_str = (
                 f"{step.elapsed_s}s"
                 if step_index + 1 < len(entry.report.steps)
@@ -1996,9 +1732,9 @@ def build_report(
     # has_must_fix / has_ambiguous (= helper sentinel 기반) 그대로 — 의미 변경 없음.
     final_enum = ""
     if steps:
-        final_enum = steps[-1].conclusion_enum or steps[-1].enum
+        final_enum = steps[-1].conclusion_enum or "판정 불가"
     has_must_fix = any(unresolved_must_fix_flags(_rounds_from_steps(steps)))
-    has_ambiguous = any(s.enum == "AMBIGUOUS" for s in steps)
+    has_ambiguous = any(not s.conclusion_enum or s.enum == "AMBIGUOUS" for s in steps)
     final_clean = bool(
         final_enum and not has_must_fix and not has_ambiguous
         and len([w for w in wastes if w.severity == "HIGH"]) == 0

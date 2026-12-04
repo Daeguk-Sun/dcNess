@@ -35,7 +35,7 @@ class WriteReadProseTests(unittest.TestCase):
         self._td.cleanup()
 
     def test_write_then_read_round_trip(self) -> None:
-        prose = "## 검증 결과\n\n전체 통과.\n\n## 결론\n\nPASS\n"
+        prose = '## 검증 결과\n\n전체 통과.\n\n## 결론\n\n결론: PASS\nMUST FIX: 0\n'
         path = write_prose(
             "impl-validator", "run_001", prose, mode=None, base_dir=self.base
         )
@@ -55,7 +55,7 @@ class WriteReadProseTests(unittest.TestCase):
         self.assertTrue((self.base / "deep-run" / "architect.md").exists())
 
     def test_write_unicode(self) -> None:
-        prose = "한글 결론\n\nPASS\n"
+        prose = '한글 결론\n\n결론: PASS\nMUST FIX: 0\n'
         write_prose(
             "architecture-validator", "r", prose, mode=None, base_dir=self.base
         )

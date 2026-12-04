@@ -225,7 +225,7 @@ def _order_gate(
                 elif variant in {"missing-count", "logged-stale"}:
                     live = read_live(sid, base_dir=base)
                     saved_step = dict(live["active_runs"][rid]["current_step"])
-                    prose = "completed\n\nPASS\n"
+                    prose = 'completed\n\n결론: PASS\nMUST FIX: 0\n'
                     prose_path = run_dir(sid, rid, base_dir=base) / f"{current_step}.md"
                     prose_path.write_text(prose, encoding="utf-8")
                     transition(
@@ -278,7 +278,7 @@ def _stop_hook(agent: str, *, auto_end: bool) -> Probe:
                 entry_point="impl",
                 lane="lite",
             )
-            prose = "completed\n\nPASS\n"
+            prose = 'completed\n\n결론: PASS\nMUST FIX: 0\n'
             prose_path = run_dir(sid, rid, base_dir=base) / f"{agent}.md"
             prose_path.write_text(prose, encoding="utf-8")
             transition(
@@ -332,14 +332,14 @@ def _begin_step_order_gate(
             )
             rd = base / ".sessions" / sid / "runs" / rid
             if build_worker_output:
-                _write_file(rd, "build-worker.md", "implementation\n\nPASS\n")
+                _write_file(rd, "build-worker.md", 'implementation\n\n결론: PASS\nMUST FIX: 0\n')
             if impl_validator_pass:
-                _write_file(rd, "impl-validator.md", "validated\n\nPASS\n")
+                _write_file(rd, "impl-validator.md", 'validated\n\n결론: PASS\nMUST FIX: 0\n')
             if impl_validator_mode_pass:
                 _write_file(
                     rd,
                     "impl-validator-VERIFY_ONLY.md",
-                    "validated\n\nPASS\n",
+                    'validated\n\n결론: PASS\nMUST FIX: 0\n',
                 )
             message = evaluate_order_gate_for_step(
                 sid, rid, agent, mode, base_dir=base,
@@ -397,7 +397,7 @@ for rel, content in json.loads(os.environ["CODEX_WRITE_SPEC"]).items():
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
-pathlib.Path(out).write_text("Worker prose\\n\\nPASS\\n", encoding="utf-8")
+pathlib.Path(out).write_text("Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n", encoding="utf-8")
 """,
                 encoding="utf-8",
             )

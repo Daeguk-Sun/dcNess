@@ -155,7 +155,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 (run_dir / phase).write_text(f"{phase} fixture evidence\\n", encoding="utf-8")
             PY
             fi
-            printf 'Worker completed without fixture mutation.\\n\\n%s\\n' "$PROVIDER_CONCLUSION"
+            printf 'Worker completed without fixture mutation.\\n\\n결론: %s\\n' "$PROVIDER_CONCLUSION"
             """,
         )
         env = os.environ.copy()
@@ -652,7 +652,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
             )
             self.assertEqual(began.returncode, 0, began.stderr)
             prose = base / "validator.md"
-            prose.write_text("MUST FIX: src/a.kt\n\nFAIL\n", encoding="utf-8")
+            prose.write_text('MUST FIX: src/a.kt\n\n결론: FAIL\nMUST FIX: 1\n', encoding="utf-8")
             ended = subprocess.run(
                 [helper, "end-step", "impl-validator", "--prose-file", str(prose)],
                 cwd=worktree, capture_output=True, text=True, env=env,

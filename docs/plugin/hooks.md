@@ -9,7 +9,7 @@ dcNess 의 강제 영역은 두 가지뿐이다.
 1. **작업 순서** — agent 시퀀스 + retry 전제
 2. **접근 영역** — 파일 경계 + 외부 상태 변경 차단
 
-그 외 prose 형식, handoff 형식, preamble, marker, status JSON, flag 는 agent 자율이다. 이 문서는 위 두 강제 영역이 실제 실행 환경에서 어느 레이어에 걸려 있는지 보여준다.
+진행 판정용 결론 줄은 harness가 읽는 약속이며, 그 외 prose 형식, handoff 형식, preamble, marker, status JSON, flag 는 agent 자율이다. 이 문서는 위 두 강제 영역이 실제 실행 환경에서 어느 레이어에 걸려 있는지 보여준다.
 
 ## 한눈 요약
 
@@ -581,3 +581,5 @@ catastrophic-gate 에는 marker override 가 없다. `tdd-exempt: <사유>` 는 
 
 - [`hooks/hooks.json`](../../hooks/hooks.json) — CC hook 등록
 - [`.claude-plugin/plugin.json`](../../.claude-plugin/plugin.json) — plug-in metadata
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.

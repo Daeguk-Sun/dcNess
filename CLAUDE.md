@@ -64,7 +64,7 @@
 > **harness 가 강제하는 것은 단 2가지 — (1) 작업 순서, (2) 접근 영역. 그 외 모두 agent 자율.**
 > - **작업 순서** = 시퀀스 (설계/구현/검증 단계의 선후관계) + retry 정책
 > - **접근 영역** = file path 경계 (agent-boundary ALLOW/READ_DENY) + 외부 상태 변경 차단 (push, gh issue, plugin 디렉토리)
-> - **출력 형식 / handoff 형식 / preamble / marker / status JSON / Flag = agent 자율, harness 강제 X.**
+> - **출력 형식은 agent 자율. 단, 진행 여부를 정하는 결론 줄 1줄(결론 값·MUST FIX 개수)만 harness 가 읽는 약속으로 정한다.** handoff 형식 / preamble / marker / status JSON / Flag는 agent 자율이다.
 
 **강제 vs 자율 vs 권고**:
 - **강제 (코드)**: 순서 차단 훅의 작업 순서 보호 ([`docs/plugin/hooks.md`](docs/plugin/hooks.md#catastrophic-gatesh)) + 권한 경계 ([`harness/agent_boundary.py`](harness/agent_boundary.py)). escalate 결론 자동 복구 금지.
@@ -74,7 +74,7 @@
 **안티패턴 (룰 추가 시 피하기)**:
 1. **룰이 룰을 부르는 reactive cycle** — 신규 룰 추가 전 기존 룰 제거 가능성 먼저 검토. 추가→제거 비대칭이 기술 부채.
 2. **강제 vs 권고 혼동** — 강제(block) = 중대 차단만. 권고(warn) = 형식 위반/비용 폭증 등은 측정+경고+사용자 개입. 권고 → 강제 자동 승격 금지.
-3. **에이전트 자율성 침해** — agent prompt 안 강제 형식 박기 금지. 결론+이유 명확히 쓰도록 가이드만 (형식이 아니라 의미).
+3. **에이전트 자율성 침해** — 진행 판정용 결론 줄 약속 외에는 agent prompt 안 강제 형식 박기 금지. 본문은 결론의 이유를 명확히 쓰도록 가이드한다.
 4. **불필요한 흐름 강제** — 작업 순서 보호만 중대 차단이다. 시퀀스 내부 행동 = 에이전트 자율.
 5. **신규 공개 진입점 무근거 추가** — 새 skill/command/agent/gate 를 추가하기 *전*, 왜 기존 위험 분기([`workflow-router.md`](docs/plugin/workflow-router.md)) 구현 경로 + validator/reviewer + 공개 진입점 계약([`positioning.md`](docs/plugin/positioning.md))으로 부족한지 먼저 설명한다. 사용자-facing 공개 노출 범위는 작게 유지가 기본 — 추가는 justification 동반 (안티패턴 1 reactive cycle 과 한 쌍, 설계 원칙의 "외부 UX 는 단순하게" 취지).
 

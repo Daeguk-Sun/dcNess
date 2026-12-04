@@ -701,7 +701,7 @@ class CatastrophicRuleE2eTests(unittest.TestCase):
             / ".sessions" / self.sid / "runs" / self.rid
         )
         (run_path / "module-architect.md").write_text(
-            "PASS", encoding="utf-8",
+            'PASS\n결론: PASS\nMUST FIX: 0\n', encoding="utf-8",
         )
         result = _run_python_hook(
             "pretooluse-agent",
@@ -727,7 +727,7 @@ class CatastrophicRuleE2eTests(unittest.TestCase):
         )
         # #1020 — impl-validator is the merged read-only reviewer; there is no
         # separate pre-review validator PASS gate before it.
-        (run_path / "build-worker.md").write_text("PASS", encoding="utf-8")
+        (run_path / "build-worker.md").write_text('PASS\n결론: PASS\nMUST FIX: 0\n', encoding="utf-8")
         result = _run_python_hook(
             "pretooluse-agent",
             {

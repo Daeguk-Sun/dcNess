@@ -161,7 +161,7 @@ fi
   --prompt-file "$PROMPT_FILE"
 ```
 
-`dcness-implementation-chain` 은 worktree/default-branch 검사를 state mutation보다 먼저 수행하고, story state·previous tasks·현재 task run·`step_started`를 한 번만 준비한 뒤 provider를 fork한다. wrapper는 `.dcness/tdd-hooks.json`을 scan 없이 prompt 계약으로 변환하고 canonical primary run directory 및 phase prose 절대경로를 주입한다. Codex에는 그 exact run directory만 추가 writable root로 연다. PASS 전 wrapper가 phase prose 3개, task boundary, post-run TDD guard를 검사한다. 결론이 `PASS`가 아닌 terminal receipt는 phase prose clean 게이트로 재시도하지 않고 원래 결론을 그대로 보존하며, chain은 그 결론을 읽어 `IMPLEMENTATION_NOT_COMPLETED conclusion=<enum>` + exit 76으로 노출한다. 자동 `(JOURNEY)` 검수 환경이 미충족이어도 구현은 중단하지 않는다 — 환경 처분은 마감의 수렴 직전이 소유한다.
+`dcness-implementation-chain` 은 worktree/default-branch 검사를 state mutation보다 먼저 수행하고, story state·previous tasks·현재 task run·`step_started`를 한 번만 준비한 뒤 provider를 fork한다. wrapper는 `.dcness/tdd-hooks.json`을 scan 없이 prompt 계약으로 변환하고 canonical primary run directory 및 phase prose 절대경로를 주입한다. Codex에는 그 exact run directory만 추가 writable root로 연다. PASS 전 wrapper가 phase prose 3개, task boundary, post-run TDD guard를 검사한다. 결론이 `PASS`가 아닌 terminal receipt는 phase prose clean 게이트로 재시도하지 않고 원래 결론을 그대로 보존하며, chain은 그 결론을 읽어 `IMPLEMENTATION_NOT_COMPLETED conclusion=<enum>` + exit 76으로 노출한다. 결론 줄이 없거나 형식이 잘못되면 wrapper는 해당 진단과 exit 76을 반환하며, chain은 provider 인프라 실패로 분류하거나 다른 provider로 fallback하지 않는다. 보고를 수정한 뒤 다시 기록해야 한다. 자동 `(JOURNEY)` 검수 환경이 미충족이어도 구현은 중단하지 않는다 — 환경 처분은 마감의 수렴 직전이 소유한다.
 
 chain은 `headless-chain`(Codex headless → Claude headless → Claude main), `claude-headless`, `claude` 를 같은 routing config 로 실행한다. workspace 변경 전 실패만 다음 provider로 넘어간다. workspace/HEAD 변경 뒤 `timeout`·`idle_timeout`·`empty_output`·`boundary_violation`·`tdd_guard`·`phase_evidence`는 기존 diff를 보존하고 같은 provider/같은 workspace에서 기본 2회 bounded continuation한다. permission receipt가 있으면 첫 실패에서 사용자 승인 경로로 멈춘다. 복구 불가 category나 한도 소진은 자동 폴백·revert 없이 중단한다. `boundary_violation` 소진은 run에 boundary BLOCK을 기록해 다음 step을 막는다. 사용자가 보존된 변경을 받아들이면 `dcness-helper accept-boundary-block --reason "<수용 근거>"`가 결정·근거·원래 BLOCK 정보를 ledger `boundary_block_accepted`로 남기고 같은 run의 다음 step을 연다.
 
@@ -180,7 +180,7 @@ worker가 `DCNESS_PROVIDER_FAILURE_FILE` 내부 JSON으로 전달하는 failure 
 - ❌ **이미 SSOT 문서에 기록된 결정의 사본을 prompt 에 재기입 금지** — 합의 스택·계약·설계 결정은 agent 가 자기 "먼저 읽을 문서" 규약대로 SSOT 문서를 직접 읽어 획득한다. 같은 결정이 prompt 와 문서 두 곳에 살면 진본이 둘이 되어, 한쪽만 갱신될 때 어느 쪽이 맞는지 모르는 drift 가 생긴다 (dcNess 가 본래 막으려는 사본 drift 를 절차 자신이 유발).
 - ❌ **agent 본업을 "뭐뭐 해라"로 절차 재지시 금지** — 판단 축·작업 흐름·완료 기준은 각 `agent.md` 가 소유한다. 메인은 컨텍스트·제약·사실관계만 넘기고 *어떻게 할지* 는 agent 가 정한다 (아래 [finding 수용 원칙](#finding-수용-원칙-점-패치-금지-근본-수정) 의 relay 와 동형 — "해법 메커니즘은 메인이 처방하지 말 것").
 - ✅ **예외 — 미기록 결정**: 아직 어떤 SSOT 문서에도 적히지 않은 결정 (예: 기술 스택 그릴미 합의) 은 prompt 에 담되 (= 일회성 전달 채널), 그 결정을 SSOT 문서에 기록하도록 해당 agent 에게 지시한다 (문서 = 영구 진본).
-- 위 4요소·금지는 *의미* 규약이다 — hook 으로 차단(block)하지 않는다 (출력·handoff 형식은 agent 자율, [`CLAUDE.md` 강제 원칙](https://github.com/Daeguk-Sun/dcNess/blob/main/CLAUDE.md#dcness-강제-원칙-룰-추가설계-시-가드레일)). 강제는 아니지만, 메인이 4요소를 빠짐없이 담고 *방법 처방* 을 흘려넣지 않도록 **권장 슬롯 템플릿** 을 제공한다 — [`agent-prompt-slots.md`](templates/agent-prompt-slots.md) 가 슬롯 헤더 + 칸 내 가드로 layer-by-layer 지시를 억제하는 것과 같은 위상. 슬롯은 메인이 *쓰는 입력* 형식 권고일 뿐, agent 의 출력·작업 방식 자율은 건드리지 않는다.
+- 위 4요소·금지는 *의미* 규약이다 — hook 으로 차단(block)하지 않는다 (진행 판정용 결론 줄을 제외한 출력·handoff 형식은 agent 자율, [`CLAUDE.md` 강제 원칙](https://github.com/Daeguk-Sun/dcNess/blob/main/CLAUDE.md#dcness-강제-원칙-룰-추가설계-시-가드레일)). 강제는 아니지만, 메인이 4요소를 빠짐없이 담고 *방법 처방* 을 흘려넣지 않도록 **권장 슬롯 템플릿** 을 제공한다 — [`agent-prompt-slots.md`](templates/agent-prompt-slots.md) 가 슬롯 헤더 + 칸 내 가드로 layer-by-layer 지시를 억제하는 것과 같은 위상. 슬롯은 메인이 *쓰는 입력* 형식 권고일 뿐, agent 의 출력·작업 방식 자율은 건드리지 않는다.
 
 ##### 권장 슬롯 템플릿
 
@@ -193,7 +193,7 @@ worker가 `DCNESS_PROVIDER_FAILURE_FILE` 내부 JSON으로 전달하는 failure 
 
 **worktree 활성 시 worktree 절대 경로 전달 — MUST**: foreground Claude Agent는 SubagentStart hook, headless worker는 wrapper가 worktree 절대경로를 첫 prompt에 직접 넣는다. main repo abs path 사용 금지 — 머지 전 옛 코드 read 로 false positive가 난다. hook/wrapper가 동적 경로를 전달하므로 메인이 Bash stdout을 다시 prompt로 relay하지 않는다.
 
-**자유서술 방식** (이슈 #280/#284): end-step stdout = `PROSE_LOGGED`. 메인 Claude 가 prose 자체 (`<run_dir>/<agent>[-<mode>].md`) 를 직접 읽고 다음 호출을 판단한다 — 호출한 loop skill 의 `<skill>-routing.md` (분기 규칙 진본) 참조. 결정 못 하면 사용자에게 위임 (prose 본문에 "결정 불가" 명시 — issue #392: routing_telemetry cascade marker 폐기, 자연어 위임만).
+**자유서술 방식** (이슈 #280/#284): end-step은 별도 줄 `결론: <ENUM>`과 검증 agent의 `MUST FIX: <정수>`를 검증하며 누락·형식 오류면 완료 기록을 거부한다. 나머지 본문 형식은 자유다. 성공 시 stdout = `PROSE_LOGGED`. 메인 Claude 가 prose 자체 (`<run_dir>/<agent>[-<mode>].md`) 를 직접 읽고 다음 호출을 판단한다 — 호출한 loop skill 의 `<skill>-routing.md` (분기 규칙 진본) 참조. 결정 못 하면 사용자에게 위임 (prose 본문에 "결정 불가" 명시 — issue #392: routing_telemetry cascade marker 폐기, 자연어 위임만).
 
 #### 결과 echo + 평가 — MUST (5~12줄)
 

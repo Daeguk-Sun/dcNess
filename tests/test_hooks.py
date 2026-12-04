@@ -133,7 +133,7 @@ class StrictConveyorContractTests(unittest.TestCase):
                 base_dir=base,
             )
             prose_path = run_dir(self.sid, self.rid, base_dir=base) / "module-architect.md"
-            prose_path.write_text("PASS", encoding="utf-8")
+            prose_path.write_text('PASS\n결론: PASS\nMUST FIX: 0\n', encoding="utf-8")
             transition(
                 self.sid,
                 "step_completed",
@@ -141,7 +141,7 @@ class StrictConveyorContractTests(unittest.TestCase):
                 agent="module-architect",
                 mode=None,
                 enum="PROSE_LOGGED",
-                prose="PASS",
+                prose='PASS\n결론: PASS\nMUST FIX: 0\n',
                 prose_path=prose_path,
                 base_dir=base,
             )
@@ -243,7 +243,7 @@ class StopHookContractTests(unittest.TestCase):
             lane="lite",
             base_dir=base,
         )
-        prose = "작업 완료\n\nPASS\n"
+        prose = '작업 완료\n\n결론: PASS\nMUST FIX: 0\n'
         prose_path = run_dir(self.sid, rid, base_dir=base) / f"{agent}.md"
         prose_path.write_text(prose, encoding="utf-8")
         transition(
@@ -316,7 +316,7 @@ class StopHookContractTests(unittest.TestCase):
                 base_dir=base,
             )
             transition(self.sid, "run_completed", run_id=rid, base_dir=base)
-            prose = "검증 완료\n\nPASS\n"
+            prose = '검증 완료\n\n결론: PASS\nMUST FIX: 0\n'
             prose_path = run_dir(self.sid, rid, base_dir=base) / "impl-validator.md"
             prose_path.write_text(prose, encoding="utf-8")
             transition(
@@ -446,7 +446,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                 "tool_input": {"subagent_type": "impl-validator"},
                 "tool_response": {
                     "status": "completed",
-                    "content": [{"type": "text", "text": "검증 완료\n\nPASS\n"}],
+                    "content": [{"type": "text", "text": '검증 완료\n\n결론: PASS\nMUST FIX: 0\n'}],
                 },
             }
 
@@ -611,7 +611,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                 self.assertFalse(any(e["event"] == "step_aborted" for e in events))
                 self.assertEqual(ledger.read_step_completed(self.sid, self.rid, base_dir=base), [])
 
-                self._subagent_stop(base, {"last_assistant_message": "검증 완료\n\nPASS\n"})
+                self._subagent_stop(base, {"last_assistant_message": '검증 완료\n\n결론: PASS\nMUST FIX: 0\n'})
 
                 steps = ledger.read_step_completed(self.sid, self.rid, base_dir=base)
                 self.assertEqual(len(steps), 1)
@@ -651,7 +651,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
             self._pretool(base)
             self._spawn(base)
             self._async_launched(base)
-            self._subagent_stop(base, {"last_assistant_message": "PASS"})
+            self._subagent_stop(base, {"last_assistant_message": 'PASS\n결론: PASS\nMUST FIX: 0\n'})
 
             started = [
                 e for e in ledger.read_events(self.sid, self.rid, base_dir=base)
@@ -667,14 +667,14 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
             self._base(base)
             self._pretool(base)
             self._spawn(base)
-            self._subagent_stop(base, {"last_assistant_message": "PASS"})
+            self._subagent_stop(base, {"last_assistant_message": 'PASS\n결론: PASS\nMUST FIX: 0\n'})
             with redirect_stdout(StringIO()):
                 handle_posttooluse_agent(
                     {
                         "session_id": self.sid,
                         "tool_use_id": "tool-1",
                         "tool_input": {"subagent_type": "dcness:impl-validator"},
-                        "tool_response": {"status": "completed", "text": "PASS"},
+                        "tool_response": {"status": "completed", "text": "결론: PASS\nMUST FIX: 0"},
                     },
                     base_dir=base,
                 )
@@ -696,7 +696,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                         "session_id": self.sid,
                         "tool_use_id": "tool-1",
                         "tool_input": {"subagent_type": "dcness:impl-validator"},
-                        "tool_response": {"status": "completed", "text": "PASS"},
+                        "tool_response": {"status": "completed", "text": "결론: PASS\nMUST FIX: 0"},
                     },
                     base_dir=base,
                 )
@@ -709,7 +709,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
             self._pretool(base)
             self._spawn(base)
             self._async_launched(base)
-            self._subagent_stop(base, {"last_assistant_message": "PASS"}, agent_id="agent-other")
+            self._subagent_stop(base, {"last_assistant_message": 'PASS\n결론: PASS\nMUST FIX: 0\n'}, agent_id="agent-other")
 
             self.assertEqual(ledger.read_step_completed(self.sid, self.rid, base_dir=base), [])
 
@@ -750,7 +750,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                         "session_id": self.sid,
                         "tool_use_id": "tool-1",
                         "tool_input": {"subagent_type": "impl-validator"},
-                        "tool_response": {"status": "completed", "text": "PASS"},
+                        "tool_response": {"status": "completed", "text": "결론: PASS\nMUST FIX: 0"},
                     },
                     base_dir=base,
                 )
@@ -773,7 +773,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                 run_dir(self.sid, self.rid, base_dir=base)
                 / "impl-validator-VERIFY_ONLY.md"
             )
-            first_prose.write_text("headless unavailable\n\nESCALATE\n", encoding="utf-8")
+            first_prose.write_text('headless unavailable\n\n결론: ESCALATE\nMUST FIX: 0\n', encoding="utf-8")
             transition(
                 self.sid,
                 "step_completed",
@@ -811,7 +811,7 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                         "tool_input": {"subagent_type": "impl-validator"},
                         "tool_response": {
                             "status": "completed",
-                            "text": "Claude main retry completed\n\nPASS\n",
+                            "text": 'Claude main retry completed\n\n결론: PASS\nMUST FIX: 0\n',
                         },
                     },
                     base_dir=base,

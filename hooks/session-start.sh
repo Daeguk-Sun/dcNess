@@ -151,6 +151,7 @@ msg = handoff_block + header + f'''## [dcness 활성 환경]
 - 파일 경계 + 외부 상태 변경: file-guard
 - 테스트 선행 (구현 전 테스트 먼저): tdd-guard
 - run 종료 자동화: stop-end-run
+- agent 보고는 별도 줄 결론: <ENUM>, MUST FIX를 보고하면 MUST FIX: <정수>를 쓴다. 나머지 본문은 자유 prose다.
 
 {next_pointer_msg}
 

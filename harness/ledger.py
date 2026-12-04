@@ -256,11 +256,6 @@ _BACKTICK_RE = re.compile(r"`([^`\n]+)`")
 _PATH_TOKEN_RE = re.compile(r"^[\w.][\w./\-]*$")
 # PR / issue URL.
 _PR_URL_RE = re.compile(r"https?://[^\s`)\]]+/pull/\d+")
-_FAIL_RE = re.compile(r"\bFAIL\b")
-_FAIL_NEGATION_RE = re.compile(
-    r"(없|미발견|아님|아니|불필요|\bno\b|\bnot\b|\bzero\b|\b0\s*\b)",
-    re.IGNORECASE,
-)
 
 
 def extract_evidence_paths(prose: str) -> List[str]:
@@ -312,15 +307,6 @@ def infer_next_action(
     return ""
 
 
-def _product_acceptance_fail_from_prose(prose: str) -> bool:
-    """product-acceptance 자유서술 방식 결론에서 FAIL hint 만 보수적으로 추출."""
-    for line in reversed(prose.splitlines()):
-        stripped = line.strip()
-        if not stripped:
-            continue
-        return bool(_FAIL_RE.search(stripped) and not _FAIL_NEGATION_RE.search(stripped))
-    return False
-
 
 def build_receipt(
     agent: str,
@@ -336,14 +322,18 @@ def build_receipt(
     """저장된 prose + known state 에서 receipt dict 생성 (helper-generated).
 
     현재 receipt 필드(prose_excerpt / prose_file / must_fix / sha256 /
-    evidence_paths / next_action)를 helper가 생성한다. agent 출력 형식 강제 X.
+    evidence_paths / next_action)를 helper가 생성한다. 진행 판정용 결론 줄 외의 본문 형식은 자유다.
     """
-    from harness.session_state import _extract_prose_summary, _has_positive_must_fix
+    from harness.session_state import _extract_prose_summary
+    from harness.report_conclusion import parse_report
 
-    must_fix = _has_positive_must_fix(prose)
+    result = parse_report(prose, agent=agent)
+    if result.error:
+        raise ValueError(result.error)
+    must_fix = bool(result.must_fix_count)
     hint_enum = enum
     if agent == "product-acceptance" and enum == "PROSE_LOGGED":
-        hint_enum = "FAIL" if _product_acceptance_fail_from_prose(prose) else enum
+        hint_enum = result.conclusion
     receipt = {
         "agent": agent,
         "mode": mode,

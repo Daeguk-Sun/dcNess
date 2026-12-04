@@ -18,3 +18,5 @@ model: sonnet
 1. [`docs/plugin/agents/ux-architect/ux-architect-agent.md`](../docs/plugin/agents/ux-architect/ux-architect-agent.md)를 읽는다.
 2. PRD와 현재 UI 상태를 기준으로 화면 흐름, 상태, 인터랙션, 디자인 시스템 축을 정리한다.
 3. UX Flow Doc은 [`templates/ux-flow.md`](../docs/plugin/agents/ux-architect/templates/ux-flow.md)를 참고한다.
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.

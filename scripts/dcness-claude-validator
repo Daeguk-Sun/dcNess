@@ -193,7 +193,7 @@ AGENT_DETAIL="$SCRIPT_DIR/../docs/plugin/agents/$AGENT/$AGENT-agent.md"
   echo "You are executing this dcNess validation step through Claude headless."
   echo "Run with hooks and plugins enabled; do not use safe-mode, bare mode, or hook-skipping modes."
   echo "Read-only request. Do not edit files, create files inside the repo, commit, push, or open PRs."
-  echo "Return prose only. The final paragraph must contain exactly one conclusion word: PASS, FAIL, or ESCALATE."
+  echo "Return prose with a separate final line 결론: <ENUM> (PASS, FAIL, or ESCALATE) and a separate MUST FIX: <integer> line. Keep the rest of the report free prose."
   echo
   if [ -f "$AGENT_DOC" ]; then
     echo "----- BEGIN agents/$AGENT.md -----"

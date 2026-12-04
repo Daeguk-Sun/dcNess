@@ -31,10 +31,10 @@ cp scripts/hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-com
 
 ## 자유서술 방식 패턴 (검증 에이전트)
 
-본 저장소는 [`CLAUDE.md`](CLAUDE.md#dcness-강제-원칙-룰-추가설계-시-가드레일) (자유서술 방식 원칙 — 형식 강제 X) 에 따라 검증 결과를 **자유 prose** 로 emit 한다. 검증 에이전트(impl-validator, architecture-validator, product-acceptance 등) 호출 시:
+본 저장소는 [`CLAUDE.md`](CLAUDE.md#dcness-강제-원칙-룰-추가설계-시-가드레일) (자유서술 방식 원칙 — 진행 판정용 결론 줄만 예외) 에 따라 검증 결과를 **자유 prose** 로 emit 한다. 검증 에이전트(impl-validator, architecture-validator, product-acceptance 등) 호출 시:
 
 1. **stdout 으로 prose**: 형식 자유 (markdown / 평문 / 표). harness 가 prose 파일로 저장(`.claude/harness-state/<run_id>/<agent>[-<MODE>].md`).
-2. **결론 enum**: prose 의 *마지막 단락* 에 enum 단어 1개 명시 (검증 에이전트 통일 — `PASS` / `FAIL` / `ESCALATE`). 모호한 표현 금지.
+2. **결론 줄**: 보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.
 3. **이유 필수**: 결론 근거 = 파일 path + 라인 번호 + 구체적 사실. 추측 금지.
 4. **폐기된 컨벤션**:
    - `---MARKER:X---` 마지막 줄 정형 + `MARKER_ALIASES` 폴백 (사다리 자체 폐기)
@@ -44,7 +44,7 @@ cp scripts/hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-com
 
 자세한 형식: [`agents/impl-validator.md`](agents/impl-validator.md), [`agents/architecture-validator.md`](agents/architecture-validator.md), [`CLAUDE.md`](CLAUDE.md#dcness-강제-원칙-룰-추가설계-시-가드레일).
 
-orchestrator 측 결론의 다음 호출 판단은 메인 Claude 가 prose 자체를 직접 읽고 판단 (자유서술 방식, 이슈 #280/#284). [`harness/signal_io.py`](harness/signal_io.py) 는 prose 파일 I/O (`write_prose` / `read_prose`) 만 담당 — `MissingSignal` 은 not_found / empty 단일 normalize.
+orchestrator는 결론 줄의 결정적 판정과 본문 근거를 읽고 다음 호출을 판단한다. [`harness/signal_io.py`](harness/signal_io.py) 는 prose 파일 I/O (`write_prose` / `read_prose`) 만 담당 — `MissingSignal` 은 not_found / empty 단일 normalize.
 
 ## 참조
 

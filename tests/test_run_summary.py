@@ -39,7 +39,7 @@ class RunSummaryRetentionTests(unittest.TestCase):
     ) -> Path:
         state.transition(SID, "run_started", run_id=rid, base_dir=self.base, entry_point="impl")
         run_dir = state.run_dir(SID, rid, base_dir=self.base, create=True)
-        prose = "독립 검토 결과\nFAIL\n"
+        prose = '독립 검토 결과\n결론: FAIL\nMUST FIX: 0\n'
         prose_path = run_dir / "impl-validator.md"
         prose_path.write_text(prose, encoding="utf-8")
         state.transition(

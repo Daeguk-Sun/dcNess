@@ -115,26 +115,30 @@ dcness_missing_build_phase_prose() {
   done
 }
 
-# Positional final conclusion, not label-priority extraction: a rework PASS that
-# narrates the previously fixed TESTS_FAIL must read as PASS, or a correct
-# implementation gets blocked.
+# Read the shared deterministic conclusion contract.
 dcness_prose_conclusion_enum() {
   local script_dir="$1"
   local prose_file="$2"
 
   PYTHONPATH="$script_dir/..${PYTHONPATH:+:$PYTHONPATH}" \
-    python3 - "$prose_file" <<'PY'
+    python3 - "$prose_file" "${3:-}" <<'PY'
 import sys
 from pathlib import Path
 
-from harness.run_review import _extract_final_conclusion_enum
+from harness.report_conclusion import parse_report
 
-print(
-    _extract_final_conclusion_enum(
-        Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
-    )
-)
+result = parse_report(Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace"),
+                      agent=sys.argv[2] or None)
+if result.error:
+    print(result.error, file=sys.stderr)
+    sys.exit(1)
+print(result.conclusion)
 PY
+}
+
+# Report contract failures are agent output errors, not provider infrastructure failures.
+dcness_validate_report_conclusion() {
+  dcness_prose_conclusion_enum "$1" "$2" "$3" > /dev/null || return 76
 }
 
 dcness_build_outcome_requires_phase_prose() {
@@ -176,6 +180,8 @@ dcness_record_end_step() {
   local prose_file="$6"
   local raw_log="$7"
   local rc=0
+
+  dcness_validate_report_conclusion "$SCRIPT_DIR" "$prose_file" "$agent" || return 76
 
   if [ -n "$mode" ]; then
     "$helper" end-step "$agent" "$mode" --provider "$provider" --prose-file "$prose_file"
