@@ -6,10 +6,8 @@
 
 - **🔁 /impl-loop task 사이 영역 통합 — next-task subcommand (#471)**: review echo + 다음 task pre-flight + begin-run 을 1 helper 호출로 통합. 메인이 task 사이 mechanical 3~5 turn 소모하던 부분을 helper 1번으로 흡수. PR #477.
 
-- **🐛 /impl-loop 결함 A/B/C 3 단독 fix (#469)**:
-  - **결함 A — Stop hook continuation signal** (PR #473): 중간 step PASS 후 메인 turn 자동 발화 안 되던 회귀 → continuation 신호 강제 emit.
-  - **결함 B — helper sid/rid 폴백** (PR #475): env var 부재 시 `active_runs` scan 으로 폴백 → 컴팩션 후 helper 재발화 회복.
-  - **결함 C — tdd-guard path matcher 6-tier 확장** (PR #476): grandparent + src_root monorepo 케이스 cover. `src/components/Foo.tsx` ↔ `__tests__/components/Foo.test.tsx` 매칭 회복.
+- **Stop hook과 helper run 탐지** — 중간 step PASS 뒤 다음 step이 남아 있으면 Stop hook은 run을 열어 둔다. helper가 run ID를 환경 변수나 PID 매핑에서 얻지 못하면, 세션을 식별한 경우 그 세션의 열린 run만 찾는다.
+- **tdd-guard path matcher 6-tier 확장** (PR #476): grandparent + src_root monorepo 케이스 cover. `src/components/Foo.tsx` ↔ `__tests__/components/Foo.test.tsx` 매칭 회복.
 
 - **🪶 메인 자율 insight CLI 호출 가이드 슬림화 (#391)**: 이전엔 "잘 됐다 누적" 까지 권유 → 메인 self-report 메시지 부풀림 + 누적 noise. 가이드를 "실수 / 회귀 / waste 관찰 시에만 1줄 환기" 로 한정. `/run-review` 시그널 명확. PR #470.
 
@@ -60,7 +58,7 @@
 
 - **🔧 harness/ docstring archive 경로 정리 (#179)** (`DCN-CHG-20260506-08`): Story 1.3 인용처 갱신 누락분. `harness/session_state.py` + `harness/hooks.py` 의 `docs/conveyor-design.md` 인용 → `docs/archive/conveyor-design.md`.
 
-- **🔒 main 직접 commit 차단 hook 게이트 신설 (#173)** (`DCN-CHG-20260506-07`): `scripts/hooks/pre-commit` + `scripts/hooks/cc-pre-commit.sh` 양쪽에 main 브랜치 차단 추가. 자연어 룰만 있던 카테고리 mechanical 강제 (Story 1.3 회귀 방지). governance §2.7 게이트 매트릭스에 row 추가.
+- **main 직접 commit 차단** — 실제 커밋 대상 저장소의 `scripts/hooks/pre-commit`이 브랜치를 확인한다.
 
 - **📂 Epic 2 — docs 폴더 분리 (#151)** (**완료**):
   - **Story 2.5** (`DCN-CHG-20260506-13`): 전체 저장소 구 경로 참조 일괄 갱신. agents/ 16개 (orchestration/issue-lifecycle/known-hallucinations 경로), commands/ 5개, docs/internal cross-ref, `harness/agent_boundary.py` DCNESS_INFRA_PATTERNS 갱신 (삭제된 loop-catalog 제거 포함), `tests/test_agent_boundary.py` 4건, CLAUDE.md/README.md/AGENTS.md, scripts/hooks/.github 주석 경로 전수 갱신. `docs/process/` 참조 0건 확인.
@@ -180,12 +178,6 @@
   - **#3 engineer banner**: agents/engineer.md H1 직후 `⚠️ CRITICAL — extended thinking 본문 드래프트 금지` 추가. architect sub-mode 7 + product-planner (DCN-30-39) 패턴 동일. 자장 4 stall 실측 (614/1102/429/670s) 명시.
   - **#4 prose_excerpt cap 4 → 12**: `_append_step_status` cap 5~12 룰 정합.
   - **다른 patterns** (INFRA_READ / READONLY_BASH / EXTERNAL_VERIFIED_*) — path fix 로 정확도 자동 회복.
-- **🧪 pytest pre-commit 게이트 (paths 분기)** (`DCN-CHG-20260501-07`):
-  - 직전 task (`-06`) 로 protection 폐기 → CI `unittest discover` 표시 레벨로 떨어짐. 사용자 — doc-sync 동급 mechanical 차단 원함.
-  - **`scripts/check_python_tests.sh`** 신규 — staged `harness/` / `tests/` / `agents/` / `python-tests.yml` 매칭 시만 `python3 -m unittest discover -s tests`. 비매칭 0초, 매칭 ~3초. `GITHUB_ACTIONS` skip.
-  - **pre-commit chain 화** — `scripts/hooks/pre-commit` + `scripts/hooks/cc-pre-commit.sh` 둘 다 doc-sync 통과 후 pytest 호출.
-  - **governance.md §2.7** — 게이트 매트릭스 표 신설 (doc-sync = 모든 commit / pytest = paths 분기). 우회 = `--no-verify` (룰 위반).
-  - 사용자 PICK 옵션 B (paths 분기) — 사용자 의도 정합. 옵션 A (무조건) / C (branch protection 재활성) 기각.
 - **🔄 branch protection 폐기 + paths 필터 복구 (DCN-CHG-20260501-04 revert)** (`DCN-CHG-20260501-06`):
   - 사용자 의도 재확인 — "doc-sync 정도의 제어" 였음. 이전 세션 ("CI 강제해서 실패 못하게") 과해석으로 protection ON + paths 필터 OFF 동반 결정. 본 task 로 둘 다 revert.
   - **branch protection live 폐기** — `gh api -X DELETE repos/alruminum/dcNess/branches/main/protection` 200. 재호출 → 404 "Branch not protected" 확인.

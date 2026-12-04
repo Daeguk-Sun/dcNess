@@ -1646,7 +1646,7 @@ def handle_stop(
         if steps_count_at_begin >= len(steps):
             return 0  # begin-step 후 end-step 미호출 — 진행 중
 
-    # 마감 검증 순서 위반(block 출력) 또는 중간 step 통과(조용히 보류)면 자동 end-run 을 하지 않는다.
+    # 마감 검증 순서 미충족이나 중간 step 통과 시 run 을 열어 둔다.
     if _holds_auto_end_run(
         sid=sid, rid=rid, slot=slot, active=active,
         last_agent=last_agent, last_mode=last_mode,

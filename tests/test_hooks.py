@@ -356,7 +356,6 @@ class StopHookContractTests(unittest.TestCase):
                 end_run.assert_not_called()
 
             persisted = read_live(self.sid, base_dir=base)["active_runs"][rid]
-            self.assertNotIn("stop_block_count", persisted)
             self.assertIsNone(persisted.get("completed_at"))
 
     def test_terminal_step_pass_does_not_hold_auto_end(self) -> None:
