@@ -2,7 +2,7 @@
 
 ## 목적
 
-사용자가 확인할 수 있는 UI draft 를 만든다. 산출물은 `docs/design-variants/drafts/` 아래 static HTML 단일 파일이며, 실제 제품 코드는 build-worker가 구현한다. 확정본 승격과 파생 산출물 생성은 내부 `canvas-design` 절차에서 메인이 수행한다.
+사용자가 확인할 수 있는 UI draft 를 만든다. 목업 후보는 `docs/design-variants/drafts/` 아래 static HTML 단일 파일이며, 실제 제품 코드는 build-worker가 구현한다. 프로토타입 요청에서는 `docs/design-variants/prototype.html`을 작성·검증한다. 확정본 승격과 보드·진입점 생성은 내부 `canvas-design` 절차에서 메인이 수행한다.
 
 ## 입력
 
@@ -35,17 +35,14 @@
 4. 한 가지 완성된 draft 를 만든다.
 5. `docs/design-variants/drafts/<screen-id>-draft<N>.html` 단독 파일로 저장하고, PICK 설명은 HTML이 아니라 보고에 둔다.
 6. 모든 변형에 `data-variant`와 필요한 `data-variant-values`를 붙이고 helper 3종을 참조한다.
-7. ux-flow 화면 흐름에서 이 화면이 출발점인 전이마다 누르는 요소에 `data-goto` 를 붙인다(`<screen-id>`, `<screen-id>#<variant>`, ux-flow 별칭, `back`). 같은 요소에서 상황에 따라 도착 화면이 갈리면 대상을 공백으로 나눠 함께 적는다(예: 로그인 버튼 `C3 C12`). 프로토타입은 이 표시로 화면 사이를 이동한다. 규칙 진본은 [`design-variants.md`의 이동 표시](../../design-variants.md#이동-표시)다.
-   - 모든 변형의 기기 화면(폰 화면 틀) 요소에 `data-device-frame` 을 붙인다. 프로토타입은 이 요소만 보여 준다([기기 화면 표시](../../design-variants.md#기기-화면-표시)).
-8. 사용자 PICK 이후의 `screens/<screen-id>.html` 승격과 보드·진입점·프로토타입 재생성은 메인이 한다.
+7. 누를 수 있는 요소마다 서로 다른 `data-node-id`를 붙인다(확인창 버튼·탭·칩 각각). 스크롤 영역은 유효한 높이 제약과 `overflow-y: auto`로 실제로 스크롤되게 한다. 각 변형의 기기 화면에는 `data-device-frame`을 둔다.
+8. 사용자 PICK 이후 확정본 승격과 보드·진입점 생성은 메인이 한다.
 
-### 이동 표시 보강
+### 프로토타입 작성
 
-메인이 "이동 표시 없는 전이" 목록과 함께 보강을 맡기면 새 draft 를 만들지 않는다.
+메인이 프로토타입을 맡기면 확정 목업과 ux-flow를 읽고 `docs/design-variants/prototype.html`을 직접 작성한다. 앱 화면은 확정 목업 iframe(`screens/<ID>.html#only=<변형>&device=1`)만 사용한다. 직접 그린 OS 화면·연출은 `data-proto-drawn`으로 표시한다. 확정본의 기존 node-id에 연결하고 `proto-map` JSON에 연결 목록과 원문 해시를 남긴다. 확정본 자체는 수정하지 않는다.
 
-1. 대상 확정본을 `docs/design-variants/drafts/<screen-id>-goto.html` 로 복사한다.
-2. 목록의 전이에 해당하는 기존 요소에 `data-goto` 속성만 더한다. 기기 화면 요소에 `data-device-frame` 이 없으면 함께 더한다. 요소·문구·스타일·순서·공백을 바꾸지 않는다. 메인이 두 속성을 지운 결과가 원본과 같은지 기계로 검사한다.
-3. 누를 요소를 찾지 못한 전이는 고치지 않고 화면·전이·사유를 보고한다(예: 버튼이 아닌 시스템 동작, 해당 변형이 그려져 있지 않음).
+[프로토타입 계약](../../design-variants.md#프로토타입)에 따라 선택지·자동 넘김·뒤로/복귀·외부 상황을 구현한다. 사람에게 내부 ID가 보이지 않게 한다. `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root .` 실행 → 실패 수정 → 재검증한다. 가능한 환경에서는 `--browser`와 실제 클릭 여정 smoke로 콘솔 오류·스크롤·겹침·복귀를 확인한다. 미연결 전이·도달 불가 화면·직접 그린 요소와 목업의 한계 및 미실행 검사는 보고한다.
 
 ## 완료 기준
 
@@ -62,13 +59,13 @@
 - Model, store, hook, API 호출 변경 금지
 - 외부 build 의존 없이 static HTML 단일 파일로 만든다.
 - HTML draft 는 `:root` CSS custom property 토큰, `data-node-id`, `data-variant`를 포함한다.
-- Write 허용은 `docs/design-variants/drafts/` 뿐이다.
+- Write 허용은 `docs/design-variants/drafts/`와 `docs/design-variants/prototype.html`이다.
 - `docs/design-variants/screens/`, `docs/design-variants/boards/`, 진입점, `_lib/`는 수정하지 않는다.
 - design.md의 Components 영역은 참고할 수 있지만, 본 agent 가 갱신하지 않는다.
 
 ## 결론과 보고
 
-마지막 단락에 `PASS` 또는 `ESCALATE`를 쓴다. PASS에는 HTML draft 경로, 핵심 node-id, 다음 사용자 PICK 요청이 있어야 한다. 이동 표시 보강의 PASS에는 후보 경로와 누를 요소를 찾지 못한 전이 목록이 있어야 하며 사용자 PICK 요청은 없다.
+마지막 단락에 `PASS` 또는 `ESCALATE`를 쓴다. 목업 후보 PASS에는 HTML draft 경로, 핵심 node-id, 다음 사용자 PICK 요청이 있어야 한다. 프로토타입 PASS에는 파일 경로·검증 결과·미연결 및 도달 불가 목록·미실행 검사와 이유를 보고한다. 확정 목업 PICK 요청은 없다.
 
 ## 템플릿과 참고 문서
 

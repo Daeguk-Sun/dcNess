@@ -26,7 +26,7 @@ UI 기준을 `docs/design-variants/`에 남긴다. 사람은 후보를 PICK하�
 3. draft가 필요하면 foreground designer를 호출한다. designer는 `drafts/`에 확정본과 같은 형식의 후보만 만든다.
 4. 후보를 사용자에게 제시해 PICK을 받는다. NG면 다시 만들고, OK면 선택본을 같은 이름의 `screens/<screen-id>.html`로 이동한다.
 5. 같은 화면의 탈락 후보만 제거한다. 다른 화면 후보는 보존한다.
-6. plugin 소유 생성기 4종을 실행해 저니 보드, 변형 전수 보드, 두 진입점, 프로토타입을 갱신한다. 이어서 네 생성기의 `--check`를 모두 통과시킨다. 프로토타입 생성기가 출력한 "이동 표시 없는 전이"는 호출자에게 그대로 반환한다(새 확정본이면 누락 신호).
+6. plugin 소유 보드·진입점 생성기 3종을 실행하고 각각 `--check`를 통과시킨다. designer 또는 메인이 확정 목업·ux-flow를 읽어 `prototype.html`을 작성한 뒤 `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root .`로 검증하고 실패를 수정한다. 가능한 환경에서는 `--browser`와 클릭 여정 smoke를 수행하고, 미연결·도달 불가 목록 및 미실행 이유를 호출자에게 반환한다.
 7. 확정본 경로, 보드 경로, 핵심 node-id, 의도적 차이를 호출자에게 반환한다.
 
 사용자 PICK 대기 중에는 결론을 내리지 않는다.

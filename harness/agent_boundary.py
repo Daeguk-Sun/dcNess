@@ -177,6 +177,7 @@ ALLOW_MATRIX: dict[str, tuple[str, ...]] = {
     ),
     "designer": (
         r'^docs/design-variants/drafts/',
+        r'^docs/design-variants/prototype\.html$',
     ),
     # ux-architect — 화면 플로우/와이어프레임 + design system token (agents/ux-architect 권한 경계).
     # ux-flow 는 epic 단위가 canonical (docs/epics/.../ux-flow.md — /design 흐름).
@@ -202,7 +203,7 @@ ALLOW_MATRIX: dict[str, tuple[str, ...]] = {
 # build-worker의 언어 중립 ALLOW 패턴(lib/·internal/·cmd/·
 # tests?/·spec/·test_*.py 등)은 re.search 라 docs/ 하위 동명 디렉토리(docs/internal/·
 # docs/spec/·docs/tests/)나 docs 안 테스트 파일명을 *우회 허용* 한다. docs/ 는 설계 agent,
-# docs/design-variants/ 는 canvas-design/main 전용이고, drafts 만 designer 전용이므로
+# docs/design-variants/ 는 설계 산출물이며 designer는 drafts와 prototype만 쓰므로
 # 코드 agent 의 write 를 ALLOW 검사보다 *먼저* 차단해 역할 경계를 지킨다.
 # (기존 src/ 패턴의 docs/src/ 우회도 함께 닫힌다.)
 _CODE_AGENTS: frozenset = frozenset({"build-worker"})

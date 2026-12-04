@@ -101,6 +101,8 @@ class WriteBoundaryTests(unittest.TestCase):
             ("system-architect", "docs/epics/42/architecture.md", True),
             ("module-architect", "docs/stories.md", False),
             ("designer", "docs/design-variants/drafts/a.html", True),
+            ("designer", "docs/design-variants/prototype.html", True),
+            ("designer", "docs/design-variants/screens/a.html", False),
             ("designer", "docs/design-variants/canvas/a.html", False),
             ("ux-architect", "docs/epics/42/ux-flow.md", True),
             ("ux-architect", "docs/ux-flow.md", False),

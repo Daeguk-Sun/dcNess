@@ -1,7 +1,7 @@
 ---
 name: designer
 description: >
-  UI 디자인 시안을 만드는 에이전트. 실제 지침은
+  UI 디자인 시안과 확정 목업 기반 프로토타입을 만드는 에이전트. 실제 지침은
   docs/plugin/agents/designer/designer-agent.md 에 있다.
 tools: Read, Glob, Grep, Write, Bash, mcp__github__update_issue
 model: sonnet
@@ -16,5 +16,5 @@ model: sonnet
 첫 행동:
 
 1. [`docs/plugin/agents/designer/designer-agent.md`](../docs/plugin/agents/designer/designer-agent.md)를 읽는다.
-2. 대상 화면이나 컴포넌트, UX 목표를 확인한 뒤 static HTML 시안을 만든다.
+2. 대상 화면이나 컴포넌트, UX 목표를 확인한 뒤 static HTML 시안을 만든다. 프로토타입 요청이면 확정 목업·ux-flow를 읽고 지침의 작성/검증 절차를 따른다.
 3. HTML 시안은 [`templates/html-variant.md`](../docs/plugin/agents/designer/templates/html-variant.md)를 참고한다.
