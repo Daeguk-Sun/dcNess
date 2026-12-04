@@ -17,9 +17,9 @@
 
 ### Claude Code
 
-`.claude/settings.json` 에 PreToolUse hook(`cc-pre-commit.sh`)이 등록되어 `git commit` 실행 시 자동으로 게이트가 작동한다. 별도 조치 불필요.
+`.claude/settings.json` 에 PreToolUse hook(`cc-pre-commit.sh`)이 등록되어 브랜치 생성·PR 생성 명령의 이름 형식을 검사한다. main 직접 commit 차단은 아래 git pre-commit hook 이 담당한다.
 
-### 외부 에이전트 (Codex 등) / 사람
+### 공통 (Claude Code / 외부 에이전트 / 사람)
 
 git pre-commit hook 1회 설치:
 
