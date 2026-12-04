@@ -35,15 +35,15 @@
 4. 한 가지 완성된 draft 를 만든다.
 5. `docs/design-variants/drafts/<screen-id>-draft<N>.html` 단독 파일로 저장하고, PICK 설명은 HTML이 아니라 보고에 둔다.
 6. 모든 변형에 `data-variant`와 필요한 `data-variant-values`를 붙이고 helper 3종을 참조한다.
-7. 누를 수 있는 요소마다 서로 다른 `data-node-id`를 붙인다(확인창 버튼·탭·칩 각각). 스크롤 영역은 유효한 높이 제약과 `overflow-y: auto`로 실제로 스크롤되게 한다. 각 변형의 기기 화면에는 `data-device-frame`을 둔다.
+7. [화면 확정본 규격](../../design-variants.md#화면-확정본)을 지킨다. 특히 누를 수 있는 요소마다 고유 node-id(다른 변형은 `--변형 이름` 접미사), 실제로 스크롤되는 본문과 위치 표시 속성, 각 변형의 `data-device-frame`, 이어지는 화면의 같은 예시 인물을 확인한다.
 8. 보드·입구 요청에서는 확정 목업과 ux-flow의 여정 의미를 읽어 메인에게 전달한다. 메인이 확정 목업 iframe만으로 작성하고 `verify-boards.mjs --project-root .` 검증 → 실패 수정 → 재검증한다.
 9. 사용자 PICK 이후 확정본 승격과 보드·진입점 LLM 작성·검증은 메인이 한다.
 
 ### 프로토타입 작성
 
-메인이 프로토타입을 맡기면 확정 목업과 ux-flow를 읽고 `docs/design-variants/prototype.html`을 직접 작성한다. 앱 화면은 확정 목업 iframe(`screens/<ID>.html#only=<변형>&device=1`)만 사용한다. 직접 그린 OS 화면·연출은 `data-proto-drawn`으로 표시한다. 확정본의 기존 node-id에 연결하고 `proto-map` JSON에 연결 목록과 원문 해시를 남긴다. 확정본 자체는 수정하지 않는다.
+메인이 프로토타입을 맡기면 확정 목업과 ux-flow를 읽고 `docs/design-variants/prototype.html`을 직접 작성한다. 앱 화면은 확정 목업 iframe(`screens/<ID>.html#only=<변형>&device=1`)만 사용하고, 확정본의 기존 node-id에 연결한다. 기존 확정본은 수정하지 않는다. 갈 곳의 확정 목업이 없으면 확정본 규격으로 `drafts/`에 만들어 메인에게 승격을 요청한다.
 
-[프로토타입 계약](../../design-variants.md#프로토타입)에 따라 선택지·자동 넘김·뒤로/복귀·외부 상황을 구현한다. 사람에게 내부 ID가 보이지 않게 한다. `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root .` 실행 → 실패 수정 → 재검증한다. 가능한 환경에서는 `--browser`와 실제 클릭 여정 smoke로 콘솔 오류·스크롤·겹침·복귀를 확인한다. 미연결 전이·도달 불가 화면·직접 그린 요소와 목업의 한계 및 미실행 검사는 보고한다.
+[프로토타입 계약](../../design-variants.md#프로토타입)과 [작성 규칙](../../design-variants.md#작성-규칙)을 따른다. `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root . --browser` 실행 → 실패 수정 → 재검증한다.
 
 ## 완료 기준
 
@@ -66,7 +66,7 @@
 
 ## 결론과 보고
 
-결론 줄에 `PASS` 또는 `ESCALATE`를 쓴다. 목업 후보 PASS에는 HTML draft 경로, 핵심 node-id, 다음 사용자 PICK 요청이 있어야 한다. 프로토타입 PASS에는 파일 경로·검증 결과·미연결 및 도달 불가 목록·미실행 검사와 이유를 보고한다. 확정 목업 PICK 요청은 없다.
+결론 줄에 `PASS` 또는 `ESCALATE`를 쓴다. 목업 후보 PASS에는 HTML draft 경로, 핵심 node-id, 다음 사용자 PICK 요청이 있어야 한다. 프로토타입 PASS 보고는 첫 줄에 반영한 지시 목록을 쓰고, 파일 경로·검증 결과·미연결 및 도달 불가 목록·새로 만든 화면(사람 확인 대상)·기존 목업의 한계·미실행 검사와 이유를 담는다. 확정 목업 PICK 요청은 없다.
 
 ## 템플릿과 참고 문서
 
