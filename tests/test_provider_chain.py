@@ -32,6 +32,7 @@ def _write_helper(path: Path, helper_args: Path, prose_capture: Path) -> None:
         path,
         """\
         #!/bin/sh
+        [ "$1" = "begin-step" ] && exit 0
         printf '%s\\n' "$*" > "$HELPER_ARGS"
         while [ "$#" -gt 0 ]; do
           case "$1" in
@@ -377,6 +378,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
 
             env = self._degraded_base_env(bin_dir, helper_args)
             env["PROVIDER_CALLED"] = str(provider_called)
+            env["CLAUDE_CODE_SESSION_ID"] = "sid-degraded-main"
 
             result = subprocess.run(
                 [
@@ -407,6 +409,13 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             raw_log = logs[0].read_text(encoding="utf-8")
             self.assertIn("UNATTRIBUTED", raw_log)
             self.assertIn("Claude validator degraded prose", raw_log)
+            # 미기록 사실과 재실행 명령이 출력 마지막 부분에 보여야 메인이 알아챈다.
+            tail = "\n".join(result.stderr.strip().splitlines()[-3:])
+            self.assertIn("NOT RECORDED", tail)
+            self.assertIn("not close evidence", tail)
+            # 세션 id 와 run id 는 같은 출력 줄에서 한 쌍으로 고르게 한다.
+            self.assertIn("DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid>", tail)
+            self.assertNotIn("sid-degraded-main", tail)
 
     def test_codex_validator_degraded_context_runs_provider(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -449,6 +458,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
 
             env = self._degraded_base_env(bin_dir, helper_args)
             env["PROVIDER_CALLED"] = str(provider_called)
+            env["CLAUDE_CODE_SESSION_ID"] = "sid-degraded-main"
 
             result = subprocess.run(
                 [
@@ -479,6 +489,13 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             raw_log = logs[0].read_text(encoding="utf-8")
             self.assertIn("UNATTRIBUTED", raw_log)
             self.assertIn("Codex validator degraded prose", raw_log)
+            # 미기록 사실과 재실행 명령이 출력 마지막 부분에 보여야 메인이 알아챈다.
+            tail = "\n".join(result.stderr.strip().splitlines()[-3:])
+            self.assertIn("NOT RECORDED", tail)
+            self.assertIn("not close evidence", tail)
+            # 세션 id 와 run id 는 같은 출력 줄에서 한 쌍으로 고르게 한다.
+            self.assertIn("DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid>", tail)
+            self.assertNotIn("sid-degraded-main", tail)
 
     def _assert_worker_records_boundary_block(
         self,
@@ -1508,6 +1525,93 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             self.assertIn("UNTRACKED_REMAINING", result.stderr)
             self.assertIn(".kotlin/errors/err.log", result.stderr)
             self.assertTrue(helper_args.exists())
+
+
+class ClaudeValidatorStepLifecycleTests(unittest.TestCase):
+    """Claude validator 도 Codex validator 처럼 시작·완료 step 기록을 남긴다.
+
+    시작 기록이 없는 완료 기록은 마감 판정이 증거로 인정하지 않는다.
+    """
+
+    def _run(self, *, begin_first: bool) -> tuple[subprocess.CompletedProcess, list[dict]]:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            project = tmp / "project"
+            project.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+            (project / "tracked.txt").write_text("before\n", encoding="utf-8")
+            subprocess.run(["git", "add", "tracked.txt"], cwd=project, check=True)
+            subprocess.run(
+                ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"],
+                cwd=project,
+                check=True,
+            )
+            state_base = project / ".claude" / "harness-state"
+            sid, rid = "sid-claude-lifecycle", "run-c1a0de01"
+            transition(
+                sid, "run_started", run_id=rid, base_dir=state_base,
+                entry_point="impl", lane="lite",
+            )
+            if begin_first:
+                transition(
+                    sid, "step_started", run_id=rid, base_dir=state_base,
+                    agent="impl-validator", mode=None,
+                )
+
+            prompt_file = tmp / "prompt.md"
+            prompt_file.write_text("Review this implementation.\n", encoding="utf-8")
+            bin_dir = tmp / "bin"
+            bin_dir.mkdir()
+            _write_executable(
+                bin_dir / "claude",
+                """\
+                #!/bin/sh
+                cat >/dev/null
+                printf 'Claude prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'
+                """,
+            )
+
+            env = os.environ.copy()
+            env.pop("DCNESS_SESSION_ID", None)
+            env["CLAUDE_CODE_SESSION_ID"] = sid
+            env["DCNESS_RUN_ID"] = rid
+            env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
+            result = subprocess.run(
+                [
+                    str(CLAUDE_VALIDATOR),
+                    "impl-validator",
+                    "--prompt-file",
+                    str(prompt_file),
+                    "--project-root",
+                    str(project),
+                ],
+                capture_output=True,
+                env=env,
+                text=True,
+                cwd=project,
+            )
+            events = ledger.read_events(sid, rid, base_dir=state_base)
+            return result, [e for e in events if e.get("agent") == "impl-validator"]
+
+    @staticmethod
+    def _count(events: list[dict], kind: str) -> int:
+        return sum(1 for event in events if event.get("event") == kind)
+
+    def test_records_step_start_and_completion_without_drift_warning(self) -> None:
+        result, events = self._run(begin_first=False)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("DRIFT WARN", result.stderr)
+        self.assertEqual(self._count(events, "step_started"), 1)
+        self.assertEqual(self._count(events, "step_completed"), 1)
+
+    def test_reuses_step_already_started_by_caller(self) -> None:
+        result, events = self._run(begin_first=True)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("DRIFT WARN", result.stderr)
+        self.assertEqual(self._count(events, "step_started"), 1)
+        self.assertEqual(self._count(events, "step_completed"), 1)
 
 
 class ImplementationChainTests(unittest.TestCase):

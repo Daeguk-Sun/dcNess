@@ -104,6 +104,51 @@ dcness_append_final_prose_to_raw_log() {
   } >> "$raw_log"
 }
 
+# Claude Agent 경로는 begin-step 또는 SubagentStart 훅이 step 시작을 기록한다. headless
+# validator 경로에는 그 훅이 없으므로 wrapper 가 같은 시작 기록을 남긴다. 시작 기록이 없는
+# 완료 기록은 마감 판정이 증거로 인정하지 않는다. 호출자가 같은 agent/mode 로 이미
+# begin-step 을 열었으면(마감 시퀀스의 candidate freeze 등) 그 step 을 그대로 쓴다.
+# 호출 전 SCRIPT_DIR·HELPER·AGENT·MODE 와 dcness_resolve_headless_context 결과가 있어야 한다.
+dcness_ensure_validator_step() {
+  local state=""
+
+  [ "${DCNESS_HEADLESS_CONTEXT_DEGRADED:-0}" = "1" ] && return 0
+  state="$(
+    PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
+      python3 - "$RESOLVED_SID" "$RESOLVED_RID" "$AGENT" "$MODE" <<'PY'
+import sys
+from harness import ledger
+
+sid, rid, agent, mode = sys.argv[1:5]
+last_started = None
+for event in ledger.read_events(sid, rid):
+    if event.get("event") == "step_started":
+        last_started = event
+    elif event.get("event") in {
+        "step_completed",
+        "step_aborted",
+        "run_blocked",
+        "run_finished",
+    }:
+        last_started = None
+if (
+    last_started is not None
+    and last_started.get("agent") == agent
+    and (last_started.get("mode") or "") == mode
+):
+    print("active")
+else:
+    print("missing")
+PY
+  )" || return $?
+  [ "$state" = "active" ] && return 0
+  if [ -n "$MODE" ]; then
+    "$HELPER" begin-step "$AGENT" "$MODE" >/dev/null
+  else
+    "$HELPER" begin-step "$AGENT" >/dev/null
+  fi
+}
+
 # Validator workspace status, read once per check. "??" lines (untracked files)
 # are reported to the main session; every other line is compared and blocks.
 dcness_validator_git_status() {
@@ -244,4 +289,15 @@ dcness_record_end_step() {
   fi
 
   return "$rc"
+}
+
+# 메인이 validator 출력 끝만 보고도 알아채도록, run 에 기록되지 않은 결과면 그 사실과
+# 재실행 형태를 마지막에 둔다. 열린 run 후보는 바로 위 end-step 진단에 있다.
+# run 은 메인이 대화 맥락(begin-run·chain 출력의 run id)으로 고른다. 실행은 막지 않는다.
+dcness_report_unrecorded_validator_result() {
+  local prefix="$1"
+
+  [ "${DCNESS_HEADLESS_CONTEXT_DEGRADED:-0}" = "1" ] || return 0
+  echo "[$prefix] NOT RECORDED: this result was not recorded in any run, so it is not close evidence. Open run candidates are listed above." >&2
+  echo "[$prefix] To record it, re-run with the session id and run id from the same begin-run or chain output (or the same candidate line): DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid> <same command>" >&2
 }
