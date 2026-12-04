@@ -272,7 +272,73 @@ if (!errors.some(x=>x.includes('fixture console error')) || !errors.some(x=>x.in
         result = subprocess.run(['node', '--input-type=module', '-e', program], capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def write_screen(self, name, html):
+        (self.design / 'screens' / f'{name}.html').write_text(html)
+        self.map['sources'][f'screens/{name}.html'] = hashlib.sha256(html.encode()).hexdigest()
 
+    def test_sequence_interlude_keeps_each_sequence_separate(self):
+        flow = self.root / 'docs/epics/sample/ux-flow.md'
+        flow.write_text('## 화면 흐름\n```mermaid\nstateDiagram-v2\n[*] --> A\nA --> B : 열기\nA --> C : 바로\n```\n')
+        self.extra = '<div data-proto-drawn="@permission"></div>'
+        self.map['links'] = [
+            {'from': 'A#ready', 'node': 'A.open', 'to': '@permission>B#ready'},
+            {'from': 'C#ready', 'node': 'C.open', 'to': '@permission>C#ready'},
+        ]
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['unreachable'], ['C'])
+        self.assertEqual(report['unconnected'], ['A → C'])
+
+    def test_duplicate_ids_fail(self):
+        self.write_screen('B', '<section data-variant="ready" data-device-frame><svg><linearGradient id="g"></linearGradient></svg><svg><linearGradient id="g"></linearGradient></svg></section>')
+        result = self.run_check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(any('중복 id' in e for e in json.loads(result.stdout)['errors']))
+
+    def run_module(self, program):
+        result = subprocess.run(['node', '--input-type=module', '-e', program % json.dumps(SCRIPT.as_uri())], capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
+    def test_journey_back_mismatch_fixture(self):
+        self.run_module("""import { journeyCheck } from %s;
+// Runtime: A.open -> B, B.open -> C, back pops. Options break one behavior each.
+function fakePage({staleFrame = false, backMoves = true, wrongTarget = false} = {}) {
+  const path = ['A#ready']; let state = 'A#ready'; let frame = 'A#ready';
+  return {
+    waitForTimeout: async () => {},
+    goBack: async () => { if (!backMoves) return; path.pop(); state = path.at(-1); if (!staleFrame) frame = state; },
+    evaluate: async () => { const [id, variant] = frame.split('#'); return {state, frames: [{visible: true, path: `/docs/design-variants/screens/${id}.html`, variant}]}; },
+    press: async nodeId => {
+      let next = {'A.open': 'B#ready', 'B.open': 'C#ready'}[nodeId]; if (!next) return '보이는 요소 없음';
+      if (wrongTarget && nodeId === 'A.open') next = 'C#ready';
+      path.push(next); state = next; frame = next; return null;
+    },
+  };
+}
+const run = (page, steps) => journeyCheck(page, steps, (target, nodeId) => target.press(nodeId));
+const journey = [{node: 'A.open', expect: 'B#ready'}, {node: 'B.open', expect: 'C#ready'}, {back: 'B#ready'}, {back: 'A#ready'}];
+const check = async (options, expectText) => {
+  const errors = await run(fakePage(options), journey);
+  if (expectText ? !errors.some(e => expectText.every(t => e.includes(t))) : errors.length) { console.log(JSON.stringify(options), errors); process.exit(1); }
+};
+await check({}, null);
+await check({staleFrame: true}, ['뒤로', 'iframe=']);
+await check({backMoves: false}, ['뒤로', '기대 상태 B#ready']);
+await check({wrongTarget: true}, ['A.open', '기대 상태 B#ready']);
+const drawnProbe = visible => ({waitForTimeout: async () => {}, evaluate: async () => ({state: '@perm:x', frames: [], drawn: [{name: '@perm', visible}, {name: '배너', visible: true}]})});
+if ((await journeyCheck(drawnProbe(true), [])).length) process.exit(1);
+const hidden = await journeyCheck(drawnProbe(false), []);
+if (!hidden.some(e => e.includes('직접 그린 화면 표시 없음 @perm'))) { console.log('hidden', hidden); process.exit(1); }
+const missing = await run(fakePage(), [{node: 'nothing', expect: 'B#ready'}]);
+if (!missing.some(e => e.includes('nothing'))) { console.log('missing', missing); process.exit(1); }
+""")
+
+    def test_journey_declaration_is_validated(self):
+        for journey, ok in [([{'node': 'A.open', 'expect': 'B#ready'}, {'back': 'A#ready'}], True), ([{'node': 'A.open', 'expect': 'B'}], False), (['A.open'], False), ([{'node': 'A.open', 'expect': 'B#missing'}], False), ([{'back': 'back'}], False)]:
+            with self.subTest(journey=journey):
+                self.map['journey'] = journey
+                self.assertEqual(self.run_check().returncode == 0, ok)
 
     def test_flow_inventory_aliases_survive_presentation_parser_removal(self):
         flow = self.root / 'docs/epics/sample/ux-flow.md'
