@@ -1,7 +1,7 @@
 """Close-path fail-fast validation contracts for issue #1194."""
 from __future__ import annotations
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 import os
@@ -17,6 +17,7 @@ from harness.chain_view import ChainTask, substeps_for
 from harness.hooks import (
     _close_validation_sequence_status,
     _holds_auto_end_run,
+    handle_stop,
     _strict_conveyor_gate_message,
 )
 
@@ -86,6 +87,11 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
             strict_identity=True,
         )
 
+    def _held_notice(self, stdout: StringIO, stderr: StringIO) -> str:
+        """마감 순서 미충족 보류는 block 없이 stderr 진단만 남긴다 (#1389)."""
+        self.assertEqual(stdout.getvalue(), "")
+        return stderr.getvalue()
+
     def _acceptance_gate(
         self,
         *,
@@ -119,8 +125,8 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
         self._complete("impl-validator", None, "FAIL")
 
         slot = session_state.read_live(SID, base_dir=self.base)["active_runs"][RID]
-        stdout = StringIO()
-        with redirect_stdout(stdout):
+        stdout, stderr = StringIO(), StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
             blocked = _holds_auto_end_run(
                 sid=SID,
                 rid=RID,
@@ -132,7 +138,7 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
             )
 
         self.assertTrue(blocked)
-        reason = json.loads(stdout.getvalue())["reason"]
+        reason = self._held_notice(stdout, stderr)
         self.assertIn("impl-validator is not terminal PASS", reason)
         # 다음 행동은 메인이 판정 prose 를 읽고 정한다 — 훅은 사실과 prose 위치만 알린다.
         self.assertIn("impl-validator-default.md", reason)
@@ -153,8 +159,8 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
         reasons = []
         for _ in range(4):
             slot = session_state.read_live(SID, base_dir=self.base)["active_runs"][RID]
-            stdout = StringIO()
-            with redirect_stdout(stdout):
+            stdout, stderr = StringIO(), StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
                 held = _holds_auto_end_run(
                     sid=SID,
                     rid=RID,
@@ -165,7 +171,7 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
                     base_dir=self.base,
                 )
             self.assertTrue(held)
-            reasons.append(json.loads(stdout.getvalue())["reason"])
+            reasons.append(self._held_notice(stdout, stderr))
         for reason in reasons:
             self.assertIn("product-acceptance", reason)
             self.assertNotIn("재실행", reason)
@@ -180,11 +186,11 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
         self._complete("product-acceptance", "EPIC_ACCEPTANCE", "FAIL")
 
         slot = session_state.read_live(SID, base_dir=self.base)["active_runs"][RID]
-        stdout = StringIO()
+        stdout, stderr = StringIO(), StringIO()
         with patch(
             "harness.hooks._current_tracked_candidate",
             return_value=(HEAD, TREE, True),
-        ), redirect_stdout(stdout):
+        ), redirect_stdout(stdout), redirect_stderr(stderr):
             blocked = _holds_auto_end_run(
                 sid=SID,
                 rid=RID,
@@ -196,29 +202,26 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
             )
 
         self.assertTrue(blocked)
-        reason = json.loads(stdout.getvalue())["reason"]
+        reason = self._held_notice(stdout, stderr)
         self.assertIn("product-acceptance is not terminal PASS", reason)
         self.assertIn("product-acceptance-EPIC_ACCEPTANCE.md", reason)
 
-    def test_candidate_probe_unknown_warns_bounded_then_allows_stop_only(
-        self,
-    ) -> None:
+    def test_candidate_probe_unknown_holds_run_without_block(self) -> None:
         self._start("impl-validator", None)
         self._complete("impl-validator", None)
         self._start("product-acceptance", "EPIC_ACCEPTANCE")
         self._complete("product-acceptance", "EPIC_ACCEPTANCE")
 
-        outputs = []
         for _ in range(3):
             slot = session_state.read_live(SID, base_dir=self.base)[
                 "active_runs"
             ][RID]
-            stdout = StringIO()
+            stdout, stderr = StringIO(), StringIO()
             with patch(
                 "harness.hooks._current_tracked_candidate",
                 return_value=None,
-            ), redirect_stdout(stdout):
-                blocked = _holds_auto_end_run(
+            ), redirect_stdout(stdout), redirect_stderr(stderr):
+                held = _holds_auto_end_run(
                     sid=SID,
                     rid=RID,
                     slot=slot,
@@ -227,29 +230,11 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
                     last_mode="EPIC_ACCEPTANCE",
                     base_dir=self.base,
                 )
-            self.assertTrue(blocked)
-            outputs.append(stdout.getvalue())
+            self.assertTrue(held)
+            self.assertIn("workspace", self._held_notice(stdout, stderr))
 
-        self.assertEqual(
-            [json.loads(value)["decision"] for value in outputs[:2]],
-            ["block", "block"],
-        )
-        self.assertEqual(outputs[2], "")
         slot = session_state.read_live(SID, base_dir=self.base)["active_runs"][RID]
-        self.assertEqual(
-            slot["stop_block_count"],
-            {"close-validation-sequence:workspace_unverified": 2},
-        )
-        diagnostics = [
-            json.loads(line)
-            for line in (self.base / "fail-open-events.jsonl")
-            .read_text(encoding="utf-8")
-            .splitlines()
-        ]
-        self.assertEqual(
-            diagnostics[-1]["category"],
-            "close_candidate_probe_unavailable",
-        )
+        self.assertNotIn("stop_block_count", slot)
 
     def _record_merge(self, head: str = HEAD) -> None:
         session_state.transition(
@@ -271,8 +256,8 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
 
     def _stop_once(self) -> tuple[bool, str]:
         slot = session_state.read_live(SID, base_dir=self.base)["active_runs"][RID]
-        stdout = StringIO()
-        with redirect_stdout(stdout):
+        stdout, stderr = StringIO(), StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
             blocked = _holds_auto_end_run(
                 sid=SID,
                 rid=RID,
@@ -336,35 +321,30 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
             )
         self.assertEqual(status[0] if status else None, "workspace_unverified")
 
-    def test_exhausted_close_signal_budget_never_silently_allows_stop(self) -> None:
+    def test_repeated_stop_keeps_unmet_close_run_open_without_block(self) -> None:
+        """#1389 — 사용자 결정을 기다리는 턴마다 block 으로 추가 턴을 만들지 않는다.
+
+        run 을 닫지 않는 것으로 마감 순서는 보호된다. block 출력은 필요 없다.
+        """
         self._start("impl-validator", None)
         self._complete("impl-validator", None)
+        env = {"DCNESS_SESSION_ID": SID, "DCNESS_RUN_ID": RID}
 
-        outputs = []
-        for _ in range(3):
-            slot = session_state.read_live(SID, base_dir=self.base)[
-                "active_runs"
-            ][RID]
-            stdout = StringIO()
-            with redirect_stdout(stdout):
-                blocked = _holds_auto_end_run(
-                    sid=SID,
-                    rid=RID,
-                    slot=slot,
-                    active={RID: slot},
-                    last_agent="impl-validator",
-                    last_mode=None,
-                    base_dir=self.base,
-                )
-            self.assertTrue(blocked)
-            outputs.append(json.loads(stdout.getvalue())["reason"])
+        for _ in range(4):
+            stdout, stderr = StringIO(), StringIO()
+            with patch.dict(os.environ, env, clear=False), patch(
+                "harness.session_state_cli._cli_end_run", return_value=0
+            ) as end_run, redirect_stdout(stdout), redirect_stderr(stderr):
+                self.assertEqual(handle_stop({}, base_dir=self.base), 0)
+            end_run.assert_not_called()
+            self.assertIn(
+                "required next receipt missing",
+                self._held_notice(stdout, stderr),
+            )
 
-        # 상한 뒤에도 같은 사실로 계속 막는다 (조용히 통과시키지 않는다).
-        self.assertEqual(outputs[0], outputs[2])
         slot = session_state.read_live(SID, base_dir=self.base)["active_runs"][RID]
-        counts = slot["stop_block_count"]
-        self.assertEqual(len(counts), 1)
-        self.assertEqual(next(iter(counts.values())), 2)
+        self.assertIsNone(slot.get("completed_at"))
+        self.assertNotIn("stop_block_count", slot)
 
     def test_acceptance_starts_after_validator_pass_on_same_candidate(self) -> None:
         self._start("impl-validator", None)
@@ -432,8 +412,8 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
         self._complete("impl-validator", None)
 
         slot = session_state.read_live(SID, base_dir=self.base)["active_runs"][RID]
-        stdout = StringIO()
-        with redirect_stdout(stdout):
+        stdout, stderr = StringIO(), StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
             blocked = _holds_auto_end_run(
                 sid=SID,
                 rid=RID,
@@ -445,7 +425,7 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
             )
 
         self.assertTrue(blocked)
-        reason = json.loads(stdout.getvalue())["reason"]
+        reason = self._held_notice(stdout, stderr)
         self.assertIn("product-acceptance", reason)
         self.assertIn("required next receipt missing", reason)
 
@@ -560,11 +540,11 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
         self._complete("product-acceptance", "STORY_ACCEPTANCE")
 
         slot = session_state.read_live(SID, base_dir=self.base)["active_runs"][RID]
-        stdout = StringIO()
+        stdout, stderr = StringIO(), StringIO()
         with patch(
             "harness.hooks._current_tracked_candidate",
             return_value=("c" * 40, "d" * 40, True),
-        ), redirect_stdout(stdout):
+        ), redirect_stdout(stdout), redirect_stderr(stderr):
             blocked = _holds_auto_end_run(
                 sid=SID,
                 rid=RID,
@@ -576,7 +556,7 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
             )
 
         self.assertTrue(blocked)
-        self.assertIn("changed after", json.loads(stdout.getvalue())["reason"])
+        self.assertIn("changed after", self._held_notice(stdout, stderr))
 
     def test_close_sequence_requires_explicit_frozen_begin_step(self) -> None:
         slot = session_state.read_live(SID, base_dir=self.base)["active_runs"][RID]

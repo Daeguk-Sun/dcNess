@@ -1568,7 +1568,7 @@ def handle_stop(
     중간 step 이 통과한 뒤 다음 step 에 들어가지 않은 상태로 Stop 을 받으면 run 을 열어 둔다.
     메인에 계속 진행을 요구하지 않고 자동 end-run 도 하지 않는다. 다음 step 이 사용자 확인인
     흐름에서 run 이 닫히면 이후 begin-step 이 실패하기 때문이다. 마감 검증 순서(리뷰 통과 뒤
-    같은 commit 에서 제품 검수 통과)를 지키지 않은 run 만 `decision:"block"` 으로 막는다
+    같은 commit 에서 제품 검수 통과)를 지키지 않은 run 도 block 없이 열어 둔다
     (`_holds_auto_end_run`).
 
     review.md 본문 echo 는 *기존 prose 의무* (loop-procedure.md 의 Step 8 review 결과 인지 +
@@ -1691,8 +1691,6 @@ _CONTINUE_ENUMS: frozenset[str] = frozenset({
 })
 # 종료 agent — 본 agent 의 PASS는 run 끝 = 자동 end-run 대상.
 _TERMINAL_AGENTS: frozenset[str] = frozenset({"impl-validator"})
-# 마감 검증 순서 block 의 같은 진단 status 별 안내 횟수 상한.
-_STOP_BLOCK_COUNT_MAX = 2
 
 
 def _current_tracked_candidate(
@@ -1960,9 +1958,8 @@ def _holds_auto_end_run(
 ) -> bool:
     """Stop 시점에 자동 end-run 을 보류해야 하는지 판정한다.
 
-    1. 마감 검증 순서(close validation sequence)를 지키지 않은 run 은 `decision:block` 을
-       출력하고 보류한다. probe 불능 경고는 stop_block_count 상한 뒤 fail-open. 확인된 close
-       결함은 false-close를 막기 위해 상한 뒤에도 block 유지.
+    1. 마감 검증 순서(close validation sequence)를 지키지 않은 run 은 block 없이 보류한다.
+       run 을 닫지 않는 것으로 순서는 보호되고, 진단은 stderr 에만 남긴다.
     2. 마지막 step 이 종료 agent 가 아니고 결론이 다음 step 진입 가능 enum 이면 아무것도
        출력하지 않고 보류한다. 메인이 사용자 답을 기다리며 멈춘 것일 수 있다.
 
@@ -1979,50 +1976,16 @@ def _holds_auto_end_run(
         status, detail = close_sequence
         if status == "pass":
             return False
-        # Finite machine statuses keep counters bounded and let independent
-        # recovery classes retain their own diagnostic budget.
-        step_key = f"close-validation-sequence:{status}"
-        block_counts = slot.get("stop_block_count")
-        if not isinstance(block_counts, dict):
-            block_counts = {}
-        try:
-            cur_count = int(block_counts.get(step_key, 0) or 0)
-        except (TypeError, ValueError):
-            cur_count = 0
-        exhausted = cur_count >= _STOP_BLOCK_COUNT_MAX
-        if status == "workspace_unverified" and exhausted:
-            _record_fail_open_safe(
-                "stop-hook",
-                "close_candidate_probe_unavailable",
-                detail,
-                base_dir=base_dir,
-            )
-            print(
-                "[stop-hook] WARN — frozen candidate probe unavailable after "
-                "bounded retries; allowing Stop without auto-closing the active run",
-                file=sys.stderr,
-            )
-            return True
-        if not exhausted:
-            try:
-                transition(
-                    sid,
-                    "stop_block_recorded",
-                    run_id=rid,
-                    base_dir=base_dir,
-                    step_key=step_key,
-                )
-            except Exception:  # nosec B110
-                pass
-        # 다음 행동(기다림·재실행 범위·수정 주체·run 정리)은 메인이 판정 prose 와 마감 절차
-        # 문서를 읽고 정한다. 훅은 마감 조건이 아직 충족되지 않았다는 사실만 알린다.
-        reason = (
-            "[dcness Stop hook · close validation sequence] "
+        # run 을 닫지 않는 것만으로 마감 순서는 보호된다. 메인이 사용자 결정을 기다리며
+        # 멈춘 턴일 수 있으므로 block 으로 추가 턴을 만들지 않고 진단만 stderr 에 남긴다.
+        # 다음 행동은 메인이 판정 prose 와 마감 절차 문서를 읽고 정한다.
+        print(
+            "[stop-hook] close validation sequence 미충족 — "
             f"{detail}. 마감 조건(같은 candidate 에서 impl-validator PASS 뒤 "
-            "product-acceptance PASS)이 아직 충족되지 않아 run 을 닫지 않습니다. "
-            f"(판정 대상 session={sid}, run={rid})"
+            "product-acceptance PASS)이 충족되지 않아 run 을 열어 둡니다. "
+            f"(판정 대상 session={sid}, run={rid})",
+            file=sys.stderr,
         )
-        print(json.dumps({"decision": "block", "reason": reason}))
         return True
     from harness import ledger
     from harness.report_conclusion import parse_report
