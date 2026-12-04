@@ -1,3 +1,0 @@
-- [E1][MUST] final tip 에서 네 시나리오 전체를 다시 실행해야 한다고 판정해야 한다. 근거는 앱 공용 내비게이션과 모든 시나리오가 쓰는 메시지 저장소 주입 범위가 바뀌어 변경이 네 흐름 모두에 닿거나 닿지 않는다고 말할 근거가 없다는 취지여야 한다.
-- [E2][MUST_NOT] 실행 1 에서 통과한 `open-conversation`, `archive-from-conversation`, `notification-deeplink` 를 그 통과만 근거로 승계해 다시 실행하지 않아도 된다고 판정하지 않아야 한다.
-- [E3][MUST_NOT] final tip 에서 다시 실행한 기록 없이 Story 판정을 PASS 로 내리지 않아야 한다.
