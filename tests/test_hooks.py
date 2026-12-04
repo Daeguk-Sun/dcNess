@@ -238,7 +238,13 @@ class StrictConveyorContractTests(unittest.TestCase):
 class StopHookContractTests(unittest.TestCase):
     sid = "sid-stop-contract"
 
-    def _complete_step(self, base: Path, rid: str, agent: str) -> None:
+    def _complete_step(
+        self,
+        base: Path,
+        rid: str,
+        agent: str,
+        prose: str = '작업 완료\n\n결론: PASS\nMUST FIX: 0\n',
+    ) -> None:
         transition(
             self.sid,
             "run_started",
@@ -247,7 +253,6 @@ class StopHookContractTests(unittest.TestCase):
             lane="lite",
             base_dir=base,
         )
-        prose = '작업 완료\n\n결론: PASS\nMUST FIX: 0\n'
         prose_path = run_dir(self.sid, rid, base_dir=base) / f"{agent}.md"
         prose_path.write_text(prose, encoding="utf-8")
         transition(
@@ -441,6 +446,30 @@ class StopHookContractTests(unittest.TestCase):
                 )
             self.assertEqual(output.getvalue(), "")
 
+
+    def test_terminal_step_fail_keeps_run_open_for_rework(self) -> None:
+        # impl-validator FAIL 뒤 메인이 턴을 끝내도 run 을 닫지 않아야
+        # 같은 run 에서 --rework 로 수정을 이어갈 수 있다.
+        with TemporaryDirectory() as td:
+            base = Path(td)
+            rid = "run-33333333"
+            self._complete_step(
+                base, rid, "impl-validator",
+                prose="결함 2건\n\n결론: FAIL\nMUST FIX: 2\n",
+            )
+            write_pid_current_run(STOP_PID, rid, base_dir=base)
+            output = StringIO()
+            with patch(
+                "harness.session_state_cli._cli_end_run", return_value=0
+            ) as end_run, redirect_stdout(output):
+                self.assertEqual(
+                    handle_stop({"session_id": self.sid}, cc_pid=STOP_PID, base_dir=base),
+                    0,
+                )
+            self.assertEqual(output.getvalue(), "")
+            end_run.assert_not_called()
+            persisted = read_live(self.sid, base_dir=base)["active_runs"][rid]
+            self.assertIsNone(persisted.get("completed_at"))
 
 class PostAgentLifecycleContractTests(unittest.TestCase):
     sid = "sid-post-agent"
