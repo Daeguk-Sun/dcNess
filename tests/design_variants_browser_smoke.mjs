@@ -678,6 +678,65 @@ document.getElementById('screen').onload = function () { this.contentDocument.ge
     assert.deepEqual(click.nodes, ['icon', 'open', 'frame'], JSON.stringify(click));
     assert.equal(click.titleHidden, true, JSON.stringify(click));
 
+    // 엔진 스크롤 표시: 위치 표시대로 자동 스크롤하고 큰 제목이 가려지면 앱바 제목을 보인다.
+    // 프로토타입 안에서는 가로 목록을 마우스로 끌어 한 칸 넘기고, 끌기 뒤 클릭은 막는다.
+    await writeFile(path.join(screens, 'scroll.html'), `<!doctype html>
+<style>body{margin:0}.phone{width:200px;height:300px;display:flex;flex-direction:column}
+.bar{height:40px;flex:none}.bar [data-collapse-title]{display:none}.bar [data-collapse-shown]{display:inline}
+.body{flex:1;overflow-y:auto}.big{height:80px}.row{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;width:200px}
+.card{flex:none;width:200px;height:60px;scroll-snap-align:start}</style>
+<section data-variant="scrolled"><div class="phone" data-device-frame>
+<div class="bar"><span data-collapse-title>제목</span></div>
+<div class="body" id="body"><div class="big" data-collapse-source>큰 제목</div><div style="height:320px"></div>
+<div id="anchor" data-scroll-anchor>여기</div>
+<div class="row" id="row" style="scroll-behavior:auto"><div class="card" data-node-id="card-1" id="card">1</div><div class="card" data-node-id="card-2">2</div><div class="card" data-node-id="card-3">3</div></div>
+<div data-scroll-dots id="dots"><span>.</span><span>.</span><span>.</span><b data-scroll-pos>1 / 3</b></div>
+<div style="height:600px"></div></div></div></section>
+<script src="../_lib/only-variant.js"></script>`);
+    await writeFile(path.join(design, 'scroll-probe.html'), `<!doctype html>
+<iframe id="screen" style="width:200px;height:300px;border:0" src="screens/scroll.html#only=scrolled&device=1"></iframe>
+<iframe id="full" style="width:200px;height:300px;border:0" src="screens/scroll.html"></iframe>
+<script>
+const messages = [];
+window.addEventListener('message', event => { if (event.data?.type === 'dcness-click') messages.push(event.data.nodes[0]); });
+const wait = async count => { for (let i = 0; i < count; i += 1) await fetch('${PROBE_WAIT_PATH}', { cache: 'no-store' }); };
+document.getElementById('screen').onload = async function () {
+  await wait(5);
+  const doc = this.contentDocument;
+  const body = doc.getElementById('body');
+  const anchorTop = Math.round(doc.getElementById('anchor').getBoundingClientRect().top - body.getBoundingClientRect().top);
+  const titleShown = doc.querySelector('[data-collapse-title]').hasAttribute('data-collapse-shown');
+  body.scrollTop = 0;
+  await wait(2);
+  const titleAtTop = doc.querySelector('[data-collapse-title]').hasAttribute('data-collapse-shown');
+  const card = doc.getElementById('card');
+  const pointer = (type, x) => card.dispatchEvent(new this.contentWindow.PointerEvent(type, { bubbles: true, button: 0, pointerType: 'mouse', clientX: x }));
+  pointer('pointerdown', 150); pointer('pointermove', 120); pointer('pointermove', 60); pointer('pointerup', 60);
+  card.click();
+  await wait(2);
+  const afterDrag = { scrollLeft: doc.getElementById('row').scrollLeft, messages: messages.slice(),
+    current: [...doc.getElementById('dots').children].findIndex(dot => dot.getAttribute('aria-current') === 'true'),
+    position: doc.querySelector('[data-scroll-pos]').textContent,
+    inlineBehavior: doc.getElementById('row').style.scrollBehavior };
+  card.click();
+  await wait(1);
+  const full = document.getElementById('full').contentDocument;
+  const fullTop = Math.round(full.getElementById('anchor').getBoundingClientRect().top - full.getElementById('body').getBoundingClientRect().top);
+  document.documentElement.dataset.smoke = encodeURIComponent(JSON.stringify({ anchorTop, titleShown, titleAtTop, afterDrag, plainClick: messages.slice(), fullTop }));
+};
+</script>`);
+    const scroll = smokeData(await dumpDom(chrome, profile, `${base}/docs/design-variants/scroll-probe.html`));
+    assert.equal(scroll.anchorTop, 0, `scroll anchor not applied: ${JSON.stringify(scroll)}`);
+    assert.equal(scroll.titleShown, true, `collapsed title hidden: ${JSON.stringify(scroll)}`);
+    assert.equal(scroll.titleAtTop, false, `title shown at top: ${JSON.stringify(scroll)}`);
+    assert.equal(scroll.afterDrag.scrollLeft, 200, `drag did not advance one card: ${JSON.stringify(scroll)}`);
+    assert.deepEqual(scroll.afterDrag.messages, [], `click after drag reached prototype: ${JSON.stringify(scroll)}`);
+    assert.equal(scroll.afterDrag.current, 1, JSON.stringify(scroll));
+    assert.equal(scroll.afterDrag.position, '2 / 3', JSON.stringify(scroll));
+    assert.deepEqual(scroll.plainClick, ['card-1'], `plain click blocked: ${JSON.stringify(scroll)}`);
+    assert.equal(scroll.afterDrag.inlineBehavior, 'auto', `drag dropped inline scroll style: ${JSON.stringify(scroll)}`);
+    assert.equal(scroll.fullTop, 0, `full view ignored scroll anchor: ${JSON.stringify(scroll)}`);
+
     // 기기 모드: 폰 화면 요소만 남고 설명 칩·Show IDs·바깥 배경은 보이지 않는다.
     await writeFile(path.join(fixtures, 'device.html'), deviceScreenHtml());
     await writeFile(path.join(fixtures, 'device-probe.html'), deviceProbeHtml());

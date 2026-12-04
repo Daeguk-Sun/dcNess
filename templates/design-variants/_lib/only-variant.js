@@ -1,7 +1,10 @@
-/* dcness-design-engine: 1.3.0
+/* dcness-design-engine: 1.4.0
  * #only=<data-variant> 요청을 같은 확정본 안의 변형 하나로 좁힌다.
  * #only=<변형>&device=1 이면 그 변형 안의 data-device-frame 요소(기기 화면)만 남긴다.
- * 프로토타입 안에서 열리면 클릭한 요소의 node-id 목록을 부모 프로토타입에 알린다.
+ * 변형을 열면 data-scroll-anchor / data-scroll-top 위치로 스크롤하고, 스크롤에 맞춰
+ * 앱바 제목(data-collapse-title)과 점 표시(data-scroll-dots)를 갱신한다.
+ * 프로토타입 안에서 열리면 클릭한 요소의 node-id 목록을 부모 프로토타입에 알리고,
+ * 가로 스크롤 영역을 마우스로 끌어 넘길 수 있게 한다.
  */
 (function () {
   'use strict';
@@ -116,6 +119,69 @@
     document.documentElement.dataset.dcnessDevice = 'frame';
   }
 
+  function scrollable(element, axis) {
+    const style = getComputedStyle(element);
+    const overflow = axis === 'x' ? style.overflowX : style.overflowY;
+    if (overflow !== 'auto' && overflow !== 'scroll') return false;
+    return axis === 'x'
+      ? element.scrollWidth > element.clientWidth + 2
+      : element.scrollHeight > element.clientHeight;
+  }
+
+  function scrollerOf(element, axis) {
+    for (let node = element; node && node !== document.body; node = node.parentElement) {
+      if (scrollable(node, axis)) return node;
+    }
+    return null;
+  }
+
+  // 접히는 큰 제목: 큰 제목(data-collapse-source)이 앱바 아래 끝보다 위로 사라지면
+  // 같은 기기 화면의 앱바 제목(data-collapse-title)에 data-collapse-shown 을 붙인다.
+  // 확정본이 정지 그림에 직접 붙인 data-collapse-shown 은 스크롤 위치에 맞춰 다시 계산된다.
+  function updateCollapse() {
+    // 앱바 제목은 숨김 상태(display: none)일 수 있으므로 표시 여부는 앱바(부모)로 판단한다.
+    document.querySelectorAll('[data-collapse-title]').forEach(title => {
+      const bar = title.parentElement;
+      if (!bar || !bar.getClientRects().length) return;
+      const frame = title.closest('[data-device-frame]') || title.closest('[data-variant]') || document;
+      const source = frame.querySelector('[data-collapse-source]');
+      if (!source || !source.getClientRects().length) return;
+      title.toggleAttribute('data-collapse-shown', source.getBoundingClientRect().bottom <= bar.getBoundingClientRect().bottom + 1);
+    });
+  }
+
+  // 가로 스크롤 영역 바로 뒤의 data-scroll-dots 안 점(자식 요소)에 aria-current 를,
+  // data-scroll-pos 요소에 "현재 / 전체" 를 스크롤 위치대로 표시한다.
+  function updateDots(scroller) {
+    const dots = scroller.nextElementSibling;
+    if (!dots || !dots.hasAttribute('data-scroll-dots')) return;
+    const items = [...scroller.children].filter(child => child.getClientRects().length);
+    if (items.length < 2) return;
+    const width = items[1].offsetLeft - items[0].offsetLeft || scroller.clientWidth;
+    const index = Math.max(0, Math.min(items.length - 1, Math.round(scroller.scrollLeft / width)));
+    [...dots.children].filter(dot => !dot.hasAttribute('data-scroll-pos')).forEach((dot, at) => {
+      if (at === index) dot.setAttribute('aria-current', 'true');
+      else dot.removeAttribute('aria-current');
+    });
+    const position = dots.querySelector('[data-scroll-pos]');
+    if (position) position.textContent = `${index + 1} / ${items.length}`;
+  }
+
+  // "스크롤된 순간"을 그린 변형은 본문 전체를 두고 위치만 표시한다. 화면별 스크립트 없이
+  // data-scroll-top="N" 영역은 scrollTop=N, data-scroll-anchor 요소는 가장 가까운 세로
+  // 스크롤 영역의 맨 위로 맞춘다.
+  function applyScrollMarks(kept) {
+    kept.querySelectorAll('[data-scroll-top]').forEach(element => {
+      if (element.getClientRects().length) element.scrollTop = Number(element.dataset.scrollTop) || 0;
+    });
+    kept.querySelectorAll('[data-scroll-anchor]').forEach(element => {
+      if (!element.getClientRects().length) return;
+      const scroller = scrollerOf(element.parentElement, 'y');
+      if (scroller) scroller.scrollTop += element.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    });
+    updateCollapse();
+  }
+
   function apply() {
     document.getElementById(WARNING_ID)?.remove();
     clearDevice();
@@ -126,7 +192,14 @@
       element.removeAttribute(HIDDEN_ATTR);
     });
     delete document.documentElement.dataset.dcnessOnlyVariant;
-    if (!requested) return;
+    if (!requested) {
+      // 변형을 고르지 않은 전체 보기도 각 변형의 스크롤 위치 표시를 따른다.
+      requestAnimationFrame(() => applyScrollMarks(document));
+      if (document.readyState !== 'complete') {
+        window.addEventListener('load', () => applyScrollMarks(document), { once: true });
+      }
+      return;
+    }
     const matched = variants.filter(element => element.dataset.variant === requested);
     if (matched.length !== 1) {
       warning(
@@ -143,7 +216,76 @@
     hideOtherVariantGroups(matched[0]);
     document.documentElement.dataset.dcnessOnlyVariant = requested;
     if (hashParams().get('device') === '1') applyDevice(matched[0]);
+    const kept = matched[0];
+    requestAnimationFrame(() => applyScrollMarks(kept));
+    if (document.readyState !== 'complete') {
+      window.addEventListener('load', () => applyScrollMarks(kept), { once: true });
+    }
   }
+
+  document.addEventListener('scroll', event => {
+    updateCollapse();
+    if (event.target instanceof Element) updateDots(event.target);
+  }, true);
+
+  function inPrototype() {
+    return window.parent !== window && hashParams().get('device') === '1';
+  }
+
+  // 프로토타입 안에서만 가로 스크롤 영역을 마우스로 끌어 넘긴다. 6px 넘게 끌면 뒤따르는
+  // 클릭을 막고, 놓으면 끈 방향으로 한 칸 넘긴다. 터치는 브라우저 기본 스크롤을 쓴다.
+  let drag = null;
+  let suppressClick = false;
+  document.addEventListener('pointerdown', event => {
+    if (!inPrototype() || event.button !== 0 || event.pointerType === 'touch') return;
+    const scroller = scrollerOf(event.target, 'x');
+    if (!scroller) return;
+    // 끌기가 바꾸는 인라인 스타일의 원래 값을 보관했다가 끝날 때 되돌린다.
+    const saved = ['scroll-snap-type', 'scroll-behavior'].map(property => [
+      property, scroller.style.getPropertyValue(property), scroller.style.getPropertyPriority(property),
+    ]);
+    drag = { scroller, x: event.clientX, left: scroller.scrollLeft, moved: false, saved };
+  });
+  document.addEventListener('pointermove', event => {
+    if (!drag) return;
+    const dx = event.clientX - drag.x;
+    if (!drag.moved && Math.abs(dx) <= 6) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      // 끌기가 시작된 뒤에만 포인터를 잡는다. iframe 밖에서 놓아도 pointerup 이나
+      // lostpointercapture 로 끝난다. 끌기 전에 잡으면 일반 클릭의 대상이 목록으로 바뀐다.
+      try { drag.scroller.setPointerCapture(event.pointerId); } catch { /* 합성 이벤트 */ }
+      drag.scroller.style.scrollSnapType = 'none';
+      drag.scroller.style.scrollBehavior = 'auto';
+    }
+    drag.scroller.scrollLeft = drag.left - dx;
+  });
+  function endDrag() {
+    if (!drag) return;
+    const { scroller, left, moved, saved } = drag;
+    drag = null;
+    if (!moved) return;
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 0);
+    const items = [...scroller.children].filter(child => child.getClientRects().length);
+    const width = items.length > 1 ? items[1].offsetLeft - items[0].offsetLeft : scroller.clientWidth;
+    const step = Math.abs(scroller.scrollLeft - left) > 30 ? Math.sign(scroller.scrollLeft - left) : 0;
+    const index = Math.max(0, Math.min(items.length - 1, Math.round(left / width) + step));
+    for (const [property, value, priority] of saved) {
+      if (value) scroller.style.setProperty(property, value, priority);
+      else scroller.style.removeProperty(property);
+    }
+    scroller.scrollLeft = index * width;
+  }
+  document.addEventListener('pointerup', endDrag);
+  document.addEventListener('pointercancel', endDrag);
+  document.addEventListener('lostpointercapture', endDrag);
+  window.addEventListener('click', event => {
+    if (!suppressClick) return;
+    suppressClick = false;
+    event.stopPropagation();
+    event.preventDefault();
+  }, true);
 
   // 보드 칸은 pointer-events 를 끄므로 이 알림은 프로토타입에서만 쓰인다.
   document.addEventListener('click', event => {
