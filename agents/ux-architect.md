@@ -3,7 +3,7 @@ name: ux-architect
 description: >
   화면 흐름, 와이어프레임, 인터랙션을 정의하는 에이전트. 실제 지침은
   docs/plugin/agents/ux-architect/ux-architect-agent.md 에 있다.
-tools: Read, Write, Glob, Grep
+tools: Read, Write, Edit, Glob, Grep
 model: sonnet
 ---
 
