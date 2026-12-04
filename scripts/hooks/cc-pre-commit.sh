@@ -4,7 +4,8 @@
 #
 # 입력: stdin JSON ({"tool_name":"Bash","tool_input":{"command":"..."}})
 # 동작:
-#   - git commit     → main 직접 commit 차단 (전체 unit test 는 PR CI 에서만 실행)
+#   - git commit 은 검사하지 않음 — main 직접 commit 차단은 git pre-commit 훅(scripts/hooks/pre-commit)이
+#     실제 커밋 대상 저장소에서 판정한다 (cd / git -C 형태와 무관하게 정확함)
 #   - git checkout -b / git switch -c → 브랜치명 git-spec 룰 검증
 #   - gh pr create   → PR 제목 git-spec 룰 검증
 # 종료 코드:
@@ -51,20 +52,6 @@ resolve_naming_script() {
 CMD_FIRST_LINE=$(printf '%s' "$COMMAND" | head -1)
 
 case "$CMD_FIRST_LINE" in
-  *"git commit"*)
-    # cwd 의 git toplevel 우선 — 워크트리 안에서는 워크트리 top, 메인이면 메인 top (#268).
-    # CLAUDE_PROJECT_DIR 우선 시 워크트리 안 commit 이 메인 main 브랜치로 오인 차단됨.
-    TOPLEVEL=$(git rev-parse --show-toplevel 2>/dev/null)
-    [ -z "$TOPLEVEL" ] && TOPLEVEL="${CLAUDE_PROJECT_DIR:-}"
-    cd "$TOPLEVEL" 2>/dev/null || exit 0
-    current_branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
-    if [ "$current_branch" = "main" ]; then
-      echo "ERROR: main 직접 commit 금지. branch 만든 후 commit + PR." >&2
-      echo "  git checkout -b feature/<name>" >&2
-      exit 2
-    fi
-    ;;
-
   *"git checkout -b"* | *"git switch -c"*)
     BRANCH_NAME=$(printf '%s' "$COMMAND" | python3 -c '
 import sys, re

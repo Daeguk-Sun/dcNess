@@ -129,6 +129,53 @@ class GitHookGuardTelemetryTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
                 self.assertNotIn("full unit suite ran", result.stderr + result.stdout)
 
+    def test_main_block_follows_actual_commit_target_not_command_text(self) -> None:
+        # main 차단은 git pre-commit 훅이 실제 커밋 대상 저장소에서 판정한다.
+        # Claude Code 훅은 git commit 명령 문자열을 해석하지 않으므로 cd / git -C 형태와 무관하다.
+        with TemporaryDirectory() as td:
+            base = Path(td)
+            hooks = base / "hooks"
+            hooks.mkdir()
+            shutil.copy(ROOT / "scripts" / "hooks" / "pre-commit", hooks / "pre-commit")
+            main = base / "main repo"
+            main.mkdir()
+            _git(main, "init")
+            _git(main, "checkout", "-b", "feature/seed")
+            ident = ["-c", "user.name=t", "-c", "user.email=t@t"]
+            _git(main, *ident, "commit", "--allow-empty", "-m", "seed")
+            _git(main, "branch", "-m", "main")
+            _git(main, "config", "core.hooksPath", str(hooks))
+            worktree = base / "wt dir"
+            _git(main, "worktree", "add", "-b", "feature/wt_work", str(worktree))
+
+            def commit(*args: str) -> subprocess.CompletedProcess:
+                return subprocess.run(
+                    ["git", *args, *ident, "commit", "--allow-empty", "-m", "wip"],
+                    cwd=str(main),
+                    env=_env(whitelist_path=base / "projects.json"),
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+
+            self.assertNotEqual(commit().returncode, 0)
+            self.assertNotEqual(commit("-C", str(main)).returncode, 0)
+            worktree_commit = commit("-C", str(worktree))
+            self.assertEqual(worktree_commit.returncode, 0, worktree_commit.stderr)
+
+            cc = subprocess.run(
+                ["sh", str(ROOT / "scripts" / "hooks" / "cc-pre-commit.sh")],
+                cwd=str(main),
+                env=_env(),
+                input=json.dumps(
+                    {"tool_name": "Bash", "tool_input": {"command": f'cd "{worktree}" && git commit -m wip'}}
+                ),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(cc.returncode, 0, cc.stderr + cc.stdout)
+
     def test_inactive_pre_commit_block_does_not_create_telemetry(self) -> None:
         # 비활성 외부 프로젝트: main-block 차단은 유지하되 telemetry 는 남기지 않는다
         # (commit-msg / pre-push 와 동일 계약).
