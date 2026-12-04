@@ -633,7 +633,6 @@ _RUNTIME_TRANSITIONS = {
     "step_identity_bound",
     "active_agent_set",
     "prose_staged",
-    "stop_block_recorded",
     "journey_deferred_recorded",
     "post_task_marked",
     "stale_runs_cleaned",
@@ -1186,15 +1185,6 @@ def _apply_runtime_transition(
         slot["current_step"] = current
         active[run_id] = slot
         return None, True
-    if action == "stop_block_recorded":
-        run_id = _required_run_id(run_id)
-        slot = _active_slot(active, run_id)
-        counts = dict(slot.get("stop_block_count") or {})
-        key = str(data["step_key"])
-        counts[key] = int(counts.get(key, 0)) + 1
-        slot["stop_block_count"] = counts
-        active[run_id] = slot
-        return counts[key], True
     if action == "journey_deferred_recorded":
         run_id = _required_run_id(run_id)
         slot = _active_slot(active, run_id)
