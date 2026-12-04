@@ -31,6 +31,7 @@ Epic close에서는 같은 holistic merge-review invocation에 `CODEBASE_SANITY`
 - 대상 issue 가 있으면 필수: target GitHub issue AC snapshot 과 호출자가 제시한 항목별 검증 증거
 - Cartography impact가 있으면 필수: 구현 diff, build-worker impact 보고, affected Root Cartography 좌표, 상태 증거, 관련 epic/decision
 - 상황별: project convention, DB schema, API contract, design token
+- 화면을 새로 만들거나 바꾸는 diff 상황별 필수: impl 계획의 `## 디자인 참조` 가 가리키는 확정 목업 HTML 과 `의도적 차이`. design 라벨과 상관없이 확정 목업이 있으면 읽는다.
 - design:required UI 작업 상황별 필수: impl 계획의 `## 디자인 참조`, `docs/design.md`, 확정 목업 경로, 구현 diff 의 theme/component/style 상수
 - 상황별: 용어·공개 진입점·분기 표현을 검증할 때만 [`docs/plugin/terms.md`](../../terms.md)
 - 참고: [`references/finding-classes.md`](references/finding-classes.md)
@@ -82,6 +83,7 @@ delta mode에서는 다음 두 축을 우선 읽는다.
 - 의존 계약: 외부 API, 모듈 내부 import, DB schema, design token 계약을 어기지 않는가.
 - 도메인/디자인 정합: domain invariant와 design token 참조가 깨지지 않았는가.
 - 디자인 토큰 적용: design:required UI 작업에서 구현이 목업 디자인 토큰을 실제로 적용했는가. 이 축은 build-worker self-report 와 분리해 정적으로 본다.
+- 확정 목업 요소 대조: 화면을 새로 만들거나 바꾸는 diff 에 확정 목업이 있으면 아래 UI 확정 목업 정적 대조 축으로 요소별 차이를 본다.
 - 구현 위험: race, leak, 타입 우회, 부적절한 side effect처럼 실제 결함 가능성이 있는가.
 - bugfix 회귀: 원인이 제거됐고 주변 동작을 불필요하게 바꾸지 않았는가.
 - journey assertion 대조 고정 항목: merge candidate에 `(JOURNEY)`가 있으면 선언된 각 `target_ac`를 flow의 실제 assertion과 하나씩 정적으로 대조한다. 매니페스트의 AC 선언이나 journey exit 0만으로 실행 assertion이 존재한다고 보지 않고, 어떤 flow assertion이 어떤 AC를 판정하는지 파일/라인 근거를 남긴다. 누락·오태깅·assertion 약화는 `[spec-gap]`이다. 매니페스트가 `scenarios`를 선언하면 각 시나리오의 `target_ac`를 그 시나리오 `argv`가 실행하는 flow의 assertion과 대조한다. 다른 시나리오의 flow가 판정하는 AC를 담당으로 선언한 오태깅도 `[spec-gap]`이다. build-worker `self-verify`는 저자가 manifest와 flow를 함께 쓰는 자기채점이므로 유일 관문으로 인정하지 않는다. journey 실행 범위(어떤 시나리오를 실행·승계했는지)는 [`rerun-judgment.md`](../_shared/rerun-judgment.md) 기준의 agent 판단이다. 전체 시나리오를 실행하지 않았다는 사실만으로 finding 을 올리거나 전체 실행을 마감 조건으로 요구하지 않는다. 변경이 닿는 시나리오가 근거 없이 실행·승계 모두에서 빠졌을 때만 지적한다.
@@ -109,6 +111,20 @@ delta mode에서는 다음 두 축을 우선 읽는다.
 - route-only refresh: system boundary와 global decision은 그대로인데 affected Root 좌표만 stale하면 필요한 좌표, before/after, 증거를 finding에 남긴다. validator는 docs를 직접 수정하거나 refresh producer를 선택·호출하지 않는다.
 - system backpressure: 모듈 경계, invariant, storage policy, public API boundary, global decision이 바뀌면 route-only refresh로 흡수하지 않고 기존 system checkpoint 또는 `/design` backpressure가 필요하다고 보고한다.
 - 문서 정책: tracked 문서는 repo 계약대로 갱신 여부를 보되, local-only/ignored private docs를 code PR에 포함하라고 요구하지 않는다. 대신 canonical local Root refresh 또는 durable impact handoff가 다음 경계까지 보존됐는지 확인한다. durable impact handoff는 freshness 해소가 아니다. 아직 canonical local Root refresh가 적용·확인되지 않은 route-only drift는 producer routing에 필요한 증거가 갖춰진 상태일 뿐이며 PASS하지 않는다.
+
+### UI 확정 목업 정적 대조 축
+
+화면을 새로 만들거나 바꾸는 diff 이고 그 화면의 확정 목업(impl 계획의 `## 디자인 참조` 가 가리키는 `docs/design-variants/screens/<screen-id>.html`)이 있으면 켠다. design 라벨(`optional`/`required`)이나 호출자 요청과 상관없이 켠다. 화면을 바꾸지 않는 diff(로직·데이터·테스트만 바꾼 diff)에서는 켜지 않는다. 실행 화면 대조는 product-acceptance 몫이지만, 코드에서 읽히는 차이는 이 축에서 먼저 잡는다. 마감 검수나 실기기 확인까지 차이가 넘어가면 수정과 재확인 한 바퀴가 더 들기 때문이다.
+
+- 목업 HTML 을 직접 열고, 화면 요소마다 대응 구현 코드를 찾아 대조한다. 목업의 style·class·텍스트 값이 기준이다.
+  - 요소 유무와 개수: 탭·칩·아이콘(예: ✓)·뱃지·개수 표시
+  - 순서와 위치: 줄 순서, 화면 위/아래 배치(예: 스낵바 위치), 정렬·분배
+  - 크기와 채움: 높이·폭·여백, 배경 채움과 테두리, 선택 상태 표시 방식
+  - 텍스트 형식: 시각·날짜·숫자 형식, 문구
+- 차이마다 의도한 차이와 구현 오류를 나눠 쓴다. impl 계획의 `의도적 차이`, PR 본문, 결정 문서에 이유가 적혀 있으면 의도한 차이이며 finding 으로 올리지 않는다. 이유가 없으면 구현 오류다.
+- `data-node-id` 대응, 토큰 사용, build-worker 의 "디자인 정합 확인" 보고만으로 이 축을 통과시키지 않는다.
+- 코드만으로 값을 알 수 없는 속성은 추측해 단정하지 않고, product-acceptance 화면 대조에서 확인할 항목으로 적는다.
+- 구현 오류는 계획에 `## 디자인 참조` 가 있으면 `[spec-gap]`, 없으면 `[quality-gap]` 을 붙이고, 화면별 "목업 값 → 구현 값" 과 파일/라인 근거를 적는다. 의도한 차이는 근거 문서와 함께 별도 목록으로 남긴다.
 
 ### design:required UI 토큰 적용 정적 축
 

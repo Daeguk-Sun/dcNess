@@ -16,7 +16,7 @@ PRD / Epic / Story / Release 단위로 제품이 검수 가능한 상태인지, 
 - same-tree terminal evidence: 호출자가 frozen candidate identity와 함께 제공한 lint/build/unit-test 명령·exit·warning. candidate identity가 일치하면 정상 마감에서 full unit suite를 다시 실행하지 않는다.
 - 제품 journey receipt: 호출자가 제공한 `receipt.json`과 단계별 log. `app_started`, `journey_executed`, assertion 평가·결과, 대상 AC, command exit, evidence sha256을 포함한다. UI boundary이면 `ui_evidence.steps`의 화면·상태·log path와 최종 단계 AC 대응, `ux_integrity`의 layout report·확정 목업 링크·요소별 bounds 판정도 함께 읽는다.
 - `(JOURNEY)` REQ: 대상 AC, build-worker가 작성한 project-local e2e flow와 `.dcness/` 밖 owner module/소스 영역의 journey 매니페스트 경로, 수렴 호출의 실행·수정 증거, 현재 run의 `journey_deferred` 목록. 이 목록은 `"$PLUGIN_ROOT/scripts/dcness-helper" journey-deferred list`로 run 상태에서 직접 읽으며, 호출자 prompt의 목록은 참고일 뿐 판정 입력이 아니다. 조회가 실패하면 빈 목록으로 간주하지 않고 판정 불가로 보고한다. STORY/EPIC_ACCEPTANCE는 수렴 receipt와 이전 acceptance receipt를 직전 통과 기록으로 읽고, final tip에서 무엇을 다시 실행할지는 아래 `(JOURNEY)` 실행 판정으로 정한다.
-- UI 검수 증거: UI story/epic 이면 호출자가 제공한 확정 목업 경로(`docs/design-variants/screens/<screen-id>.html`), 보드 진입점, 핵심 `data-node-id` 매핑, 구현 화면 스크린샷 또는 동등한 화면 증거 경로
+- UI 검수 증거: UI story/epic 이면 호출자가 제공한 확정 목업 경로(`docs/design-variants/screens/<screen-id>.html`), 보드 진입점, 핵심 `data-node-id` 매핑, 구현 화면 스크린샷 또는 동등한 화면 증거 경로. 호출자가 확정 목업 경로를 빠뜨리면 대상 impl 문서의 `## 디자인 참조` 에서 직접 찾는다.
 - mock/stub/fake 를 쓴 증거라면 mock 경계와 실제 제품 경계 실행 여부
 - epic 구현에 대한 build-worker/impl-validator Cartography impact 보고, affected Root Cartography 좌표, tracked/local-only 문서 정책
 - 이전 acceptance 결과가 있으면 gap 재검수 맥락. 재검수에서는 직전 결과에서 실패했거나 gap으로 남은 기준을 먼저 다시 판정하고, 통과했던 기준은 직전 결과 이후의 변경분이 닿는 것만 다시 검수하며, 다시 보지 않은 기준은 이유를 적는다. 직전 결과가 없거나 변경분을 알 수 없으면 전체를 검수한다
@@ -59,7 +59,7 @@ PRD / Epic / Story / Release 단위로 제품이 검수 가능한 상태인지, 
 
 ### UI 목업 정합 판정 (STORY / EPIC 공통)
 
-UI story/epic 에서 호출자가 확정 목업과 구현 화면 증거를 제공하면, 양쪽을 Read 로 열어 화면 구조와 요소의 시각 속성까지 대조한다. pixel-diff 수치를 하드 게이트로 쓰지 않지만, 구조가 같다는 사실만으로 PASS 하지 않는다. 레이아웃 계층과 `data-node-id` 가 맞아도 글자 색·형식·정렬이 다르면 사용자에게는 다른 화면이기 때문이다.
+화면을 새로 만들거나 바꾸는 UI story/epic 에서 확정 목업이 있으면, 확정 목업과 구현 화면 증거를 Read 로 열어 화면 구조와 요소의 시각 속성까지 대조한다. 호출자가 목업 대조를 요청하지 않았거나 기능 AC 만 확인하라고 지시해도 대조한다. 호출자가 확정 목업 경로를 주지 않았으면 대상 impl 문서의 `## 디자인 참조` 에서 직접 찾고, 호출자가 경로를 빠뜨린 사실을 보고에 적는다. pixel-diff 수치를 하드 게이트로 쓰지 않지만, 구조가 같다는 사실만으로 PASS 하지 않는다. 레이아웃 계층과 `data-node-id` 가 맞아도 글자 색·형식·정렬이 다르면 사용자에게는 다른 화면이기 때문이다.
 
 - 확정 목업은 `docs/design-variants/screens/<screen-id>.html` 또는 호출자가 제공한 동등한 기준이다. 구현 화면 증거는 스크린샷, 브라우저/앱 자동화 결과 이미지, visual smoke 산출물처럼 실제 실행 화면을 볼 수 있는 경로다.
 - 확정 목업과 화면 증거를 함께 받은 경우 레이아웃 계층, 주요 상태(default/empty/error/loading 등), 핵심 `data-node-id` 의도, 디자인 토큰 대응을 먼저 본다.
@@ -69,7 +69,7 @@ UI story/epic 에서 호출자가 확정 목업과 구현 화면 증거를 제�
   - 배치: 정렬, 폭(화면 폭을 다 쓰는지 포함), 열 위치
   - 크기와 간격: 행 높이, 여백, 요소 사이 간격
 - 대조 결과는 화면·프레임별로 "일치한 속성 / 불일치한 속성(목업 값 → 구현 값)" 목록으로 보고에 남긴다. 이 목록이 확정 목업이 있는 UI story/epic PASS 의 필수 근거다. 목록 없이 "구조 일치" 한 줄로 PASS 하지 않는다.
-- 불일치가 하나라도 있으면 `목업 불일치` gap 으로 분리하고 FAIL 한다. 호출자가 그 차이를 사용자가 수용했다는 결정 근거를 제공한 경우에만 그 항목을 gap 에서 빼고, 수용 근거를 보고에 적는다. 수용 근거가 없는데 차이가 의도인지 판단할 수 없으면 ESCALATE 로 사용자 결정을 요구한다.
+- 불일치가 하나라도 있으면 `목업 불일치` gap 으로 분리하고 FAIL 한다. 호출자가 제공했거나 impl 문서의 `의도적 차이`·결정 문서에 적힌, 그 차이를 사용자가 수용했다는 결정 근거가 있는 경우에만 그 항목을 의도한 차이로 gap 에서 빼고, 수용 근거를 보고에 적는다. 수용 근거가 없는데 차이가 의도인지 판단할 수 없으면 ESCALATE 로 사용자 결정을 요구한다.
 - 목업 프레임이 보여주는 상태(예: 발신 연결/미연결, 수신, 부재중, 거절, 주소록에 없는 번호)마다 대응하는 구현 화면 증거가 있어야 한다. 증거가 없는 상태는 `화면 증거 부재` gap 으로 상태 이름과 함께 보고한다.
 - 검수에 쓴 시드·테스트 데이터가 목업 프레임의 입력 형태(원본 데이터 형태)를 덮는지 확인한다. 예를 들어 목업이 하이픈 없는 번호를 하이픈 넣어 표시하는데 시드가 이미 하이픈이 들어간 번호뿐이면, 표기 변환을 화면에서 확인할 수 없다. 덮지 못하는 입력 형태가 있으면 그 형태와 영향받는 속성을 `검수 증거 부족` gap 으로 보고한다.
 - `(JOURNEY)` receipt 의 `ux_integrity.snapshots[].mockup_reference` 와 그 snapshot 의 `elements[].node_id` 는 impl task `디자인 참조` 절의 확정 목업 기준을 journey 판정으로 잇는 경로다. 화면 snapshot 단위로 이 링크가 있으면 목업의 해당 `data-node-id` 배치와 같은 snapshot 의 요소 bounds 를 대조하고, UI journey 인데 링크가 비어 있으면 확정 목업 유무와 진행 근거를 함께 확인한다. `ux_integrity` 판정은 안전 영역 포함과 가림만 보므로, 그 통과를 위 시각 속성 대조의 대체 근거로 쓰지 않는다.
