@@ -140,6 +140,7 @@ class DirectHeadlessImplTests(unittest.TestCase):
         provider: str | None = "claude-headless",
         codex_exit_code: int = 0,
         extra_args: tuple[str, ...] = (),
+        run_id: str = "",
     ) -> subprocess.CompletedProcess[str]:
         prompt = base / "prompt.md"
         prompt.write_text(
@@ -167,6 +168,10 @@ class DirectHeadlessImplTests(unittest.TestCase):
                 "PROVIDER_COUNT": str(base / "provider-count.txt"),
             }
         )
+        # 이어 쓸 run 은 메인이 chain 출력의 run id 로 명시한다 (#1397).
+        env.pop("DCNESS_RUN_ID", None)
+        if run_id:
+            env["DCNESS_RUN_ID"] = run_id
         command = [
             str(CHAIN),
             "build-worker",
@@ -250,6 +255,7 @@ class DirectHeadlessImplTests(unittest.TestCase):
                 primary=primary,
                 project=worktree,
                 base=base,
+                run_id=run_dirs[0].name,
             )
             self.assertEqual(repeated.returncode, 0, repeated.stderr)
             self.assertEqual(self.provider_count.read_text(encoding="utf-8"), "1")
@@ -277,6 +283,7 @@ class DirectHeadlessImplTests(unittest.TestCase):
                     "--resume-provider",
                     "claude-headless",
                 ),
+                run_id=run_dirs[0].name,
             )
             self.assertEqual(rework.returncode, 0, rework.stderr)
             self.assertEqual(self.provider_count.read_text(encoding="utf-8"), "2")
@@ -342,6 +349,7 @@ class DirectHeadlessImplTests(unittest.TestCase):
                     "--resume-provider",
                     "claude-headless",
                 ),
+                run_id=run_dirs[0].name,
             )
             self.assertEqual(rework.returncode, 0, rework.stderr)
             self.assertEqual(len(list(run_root.glob("run-*"))), 1)

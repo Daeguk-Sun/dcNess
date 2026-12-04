@@ -362,7 +362,10 @@ class CodexValidatorWrapperTests(unittest.TestCase):
             self.assertNotIn("model_reasoning_effort=xhigh", args)
 
     def test_resolves_sid_rid_without_caller_env(self) -> None:
-        """issue #625 — Codex subprocess PPID/env 단절 전 wrapper 가 sid/rid 를 export."""
+        """issue #625 — Codex subprocess PPID/env 단절 전 wrapper 가 sid/rid 를 export.
+
+        메인은 run id 만 명시하고 세션 id 는 Claude Code 가 넣는 환경값으로 정한다 (#1397).
+        """
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             project = tmp / "project"
@@ -443,9 +446,10 @@ class CodexValidatorWrapperTests(unittest.TestCase):
 
             env = os.environ.copy()
             env.pop("DCNESS_SESSION_ID", None)
-            env.pop("DCNESS_RUN_ID", None)
             env.update(
                 {
+                    "CLAUDE_CODE_SESSION_ID": "sid-auto",
+                    "DCNESS_RUN_ID": "run-a1b2c3d4",
                     "CODEX_ENV_CAPTURE": str(codex_env_capture),
                     "PATH": f"{bin_dir}{os.pathsep}{env.get('PATH', '')}",
                     "PROSE_CAPTURE": str(prose_capture),
@@ -661,7 +665,9 @@ class CodexValidatorStepLifecycleTests(unittest.TestCase):
 
             env = os.environ.copy()
             env.pop("DCNESS_SESSION_ID", None)
-            env.pop("DCNESS_RUN_ID", None)
+            # 메인이 대화 맥락의 run id 를 명시하고, 세션 id 는 Claude Code 환경값을 쓴다 (#1397).
+            env["CLAUDE_CODE_SESSION_ID"] = sid
+            env["DCNESS_RUN_ID"] = rid
             env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
             result = subprocess.run(
                 [

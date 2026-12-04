@@ -445,6 +445,25 @@ print(action["task"]["path"])
 PY
 }
 
+# 메인이 이 run 의 후속 helper·wrapper 호출과 chain 재호출에 run id 를 명시하도록 출력한다.
+announce_run() {
+  echo "[dcness-implementation-chain] run: DCNESS_SESSION_ID=$1 DCNESS_RUN_ID=$2 (pass these to follow-up helper/wrapper calls and chain re-calls for this run)" >&2
+}
+
+# 이어 쓸 run 을 고르지 않고 열린 run 사실만 보여 준다. 메인이 맥락으로 고른다.
+print_open_run_candidates() {
+  PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
+    python3 - "$1" <<'PY' >&2 || :
+import sys
+
+from harness.session_state import format_open_run_candidates
+
+lines = format_open_run_candidates(session_id=sys.argv[1] or None)
+print("[dcness-implementation-chain] open run candidates (not auto-selected):")
+print(lines or "  (none)")
+PY
+}
+
 ensure_chain_run() {
   local sid=""
   local rid=""
@@ -473,11 +492,18 @@ PY
     PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
       python3 -c 'from harness.session_state import auto_detect_session_id; print(auto_detect_session_id())'
   )"
-  [ -n "$sid" ] || return 0
-  rid="$(
-    PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
-      python3 -c 'from harness.session_state import auto_detect_run_id; print(auto_detect_run_id())'
-  )"
+  if [ -z "$sid" ]; then
+    # rework 는 마지막 task run 을 이어 써야 하므로 세션을 모르면 worker 를 띄우지 않는다.
+    if [ "$REWORK" -eq 1 ]; then
+      echo "[dcness-implementation-chain] --rework could not resolve the session; pass DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid> for the last-task run. No worker was started." >&2
+      print_open_run_candidates ""
+      return 2
+    fi
+    return 0
+  fi
+  # 이어 쓸 run 은 메인이 DCNESS_RUN_ID 로 명시한 값만 쓴다. chain 프로세스 기준 PID 매핑이나
+  # 열린 run 탐색으로 추측하지 않는다 (#1397). 명시값이 없으면 새 run 을 연다.
+  rid="${DCNESS_RUN_ID:-}"
   run_action="$(
     PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
       python3 - "$sid" "$rid" "$PROJECT_ROOT" "$CHAIN_STATE" "$CURRENT_CHAIN_TASK" <<'PY'
@@ -496,7 +522,8 @@ root = Path(root_text).resolve()
 current = (root / current_text).resolve()
 live = read_live(sid)
 slot = live.get("active_runs", {}).get(rid) if live else None
-if not isinstance(slot, dict):
+# 닫힌 run 은 명시값이어도 이어 쓰지 않는다.
+if not isinstance(slot, dict) or slot.get("completed_at"):
     print("new")
     raise SystemExit(0)
 
@@ -521,7 +548,8 @@ PY
 
   # chain rework 는 마지막 task run 의 마감 상태를 이어 써야 하므로 새 run 을 만들지 않는다.
   if [ "$REWORK" -eq 1 ] && [ "$run_action" != "reuse" ]; then
-    echo "[dcness-implementation-chain] --rework requires the active last-task run for $CURRENT_CHAIN_TASK in this session (the run that holds JOURNEY_CONVERGENCE and close validation); no new run was created. Resume from the session that owns that run." >&2
+    echo "[dcness-implementation-chain] --rework requires the active last-task run for $CURRENT_CHAIN_TASK (the run that holds JOURNEY_CONVERGENCE and close validation), passed as DCNESS_RUN_ID=<rid>; no new run was created." >&2
+    print_open_run_candidates "$sid"
     return 2
   fi
 
@@ -615,6 +643,7 @@ PY
   fi
   export DCNESS_SESSION_ID="$sid"
   export DCNESS_RUN_ID="$rid"
+  announce_run "$sid" "$rid"
 }
 
 ensure_direct_run() {
@@ -633,10 +662,9 @@ ensure_direct_run() {
     echo "[dcness-implementation-chain] --direct-run could not resolve session id" >&2
     return 2
   fi
-  rid="$(
-    PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
-      python3 -c 'from harness.session_state import auto_detect_run_id; print(auto_detect_run_id())'
-  )"
+  # 이어 쓸 run 은 메인이 DCNESS_RUN_ID 로 명시한 값만 쓴다. chain 프로세스 기준 PID 매핑이나
+  # 열린 run 탐색으로 추측하지 않는다 (#1397). 명시값이 없으면 새 run 을 연다.
+  rid="${DCNESS_RUN_ID:-}"
   run_action="$(
     PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
       python3 - "$sid" "$rid" "$PROJECT_ROOT" "$DIRECT_DESIGN_DOC" "$REWORK" <<'PY'
@@ -651,7 +679,8 @@ if not rid:
     print("missing" if rework else "new")
     raise SystemExit(0)
 slot = (read_live(sid) or {}).get("active_runs", {}).get(rid)
-if not isinstance(slot, dict) or slot.get("entry_point") != "impl":
+# 닫힌 run 은 명시값이어도 이어 쓰지 않는다.
+if not isinstance(slot, dict) or slot.get("completed_at") or slot.get("entry_point") != "impl":
     print("missing" if rework else "new")
     raise SystemExit(0)
 if rework:
@@ -678,7 +707,8 @@ PY
     fi
     rid="$("$HELPER" "${begin_args[@]}")" || return $?
   elif [ "$run_action" = "missing" ]; then
-    echo "[dcness-implementation-chain] --rework requires an active direct /impl run to resume" >&2
+    echo "[dcness-implementation-chain] --rework requires the active direct /impl run to resume, passed as DCNESS_RUN_ID=<rid>" >&2
+    print_open_run_candidates "$sid"
     return 2
   elif [ "$run_action" != "reuse" ]; then
     echo "[dcness-implementation-chain] invalid direct run preparation action: $run_action" >&2
@@ -686,6 +716,7 @@ PY
   fi
   export DCNESS_SESSION_ID="$sid"
   export DCNESS_RUN_ID="$rid"
+  announce_run "$sid" "$rid"
 }
 
 begin_chain_step() {

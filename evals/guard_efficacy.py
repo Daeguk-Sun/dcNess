@@ -294,11 +294,13 @@ def _stop_hook(agent: str, *, auto_end: bool) -> Probe:
             )
             stdout = io.StringIO()
             stderr = io.StringIO()
-            env = {"DCNESS_SESSION_ID": sid, "DCNESS_RUN_ID": rid}
-            with patch.dict(os.environ, env, clear=False), patch(
+            # Stop 훅 대상 run = 훅 입력 세션 + 메인 프로세스의 begin-run 매핑 (#1397).
+            stop_pid = 43210
+            write_pid_current_run(stop_pid, rid, base_dir=base)
+            with patch(
                 "harness.session_state_cli._cli_end_run", return_value=0
             ) as end_run, contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-                handle_stop({}, base_dir=base)
+                handle_stop({"session_id": sid}, cc_pid=stop_pid, base_dir=base)
             detail = stdout.getvalue().strip() or stderr.getvalue().strip()
             if end_run.called != auto_end:
                 return ("block", f"auto end-run called={end_run.called}, expected={auto_end}")
