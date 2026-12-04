@@ -153,7 +153,7 @@ full E2E 검증은 MVP /spec 이행 범위 밖이다.
 확정 경위에는 메인의 판정("확정됨")이 아니라 대화에서 있었던 일을 적는다. 그 정의가 질문으로 제시됐는지, 설명문에만 있었는지, 사용자 발화가 무엇이었는지가 읽혀야 한다.
 
 - `PASS` → Step 9
-- `FAIL` → gap 보고 + 메인 patch 후 Step 7. 재검수 호출에는 직전 검수 결과와 그 뒤 patch 한 섹션을 함께 준다. 다시 검수할 범위는 메인이 처방하지 않고 product-acceptance 가 변경분을 읽고 고르며, 변경이 넓게 닿으면 스스로 전체로 올린다. 같은 gap 이 patch 뒤에도 반복되면 문구를 다시 고치지 않고 PRD·Story 분할의 근본 원인을 사용자와 다시 본다([`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md)).
+- `FAIL` → gap 보고 + 메인 patch 후 Step 7. 재검수 호출에는 직전 검수 결과와 그 뒤 patch 한 섹션을 함께 준다. 메인은 다시 검수할 범위를 지정할 수 있고, product-acceptance 는 변경분을 읽어 범위를 고르며 지정된 범위가 변경분과 맞지 않거나 변경이 넓게 닿으면 스스로 넓힌다. 같은 gap 이 patch 뒤에도 반복되면 문구를 다시 고치지 않고 PRD·Story 분할의 근본 원인을 사용자와 다시 본다([`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md)).
 - `ESCALATE` → 기준 문서/권한/사용자 결정 부족 보고 후 사용자 위임
 
 ### Step 9 — delivery topology 확정
