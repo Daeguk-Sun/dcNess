@@ -1162,6 +1162,261 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             """,
         )
 
+    def _run_build_worker_fixture(
+        self,
+        tmp: Path,
+        *,
+        wrapper: Path,
+        binary_name: str,
+        binary_script: str,
+        tracked_files: dict[str, str] | None = None,
+    ) -> tuple[subprocess.CompletedProcess[str], Path, Path, str, str, Path]:
+        project = tmp / "project"
+        project.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+        if tracked_files:
+            for rel, text in tracked_files.items():
+                target = project / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=project, check=True)
+            subprocess.run(
+                [
+                    "git", "-c", "user.name=dcNess Test", "-c",
+                    "user.email=dcness-test@example.invalid", "commit", "-qm", "base",
+                ],
+                cwd=project,
+                check=True,
+            )
+
+        sid = "sid-untracked-judgment"
+        rid = "run-0ddba11a"
+        state_base = project / ".claude" / "harness-state"
+        transition(sid, "run_started", run_id=rid, base_dir=state_base, entry_point="impl", lane="lite")
+        transition(sid, "step_started", run_id=rid, base_dir=state_base, agent="build-worker", mode=None)
+
+        prompt_file = tmp / "prompt.md"
+        prompt_file.write_text("Implement this task.\n", encoding="utf-8")
+        helper_args = tmp / "helper-args.txt"
+        prose_capture = tmp / "prose.md"
+        helper = tmp / "dcness-helper"
+        _write_helper(helper, helper_args, prose_capture)
+
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+        _write_executable(bin_dir / binary_name, binary_script)
+
+        env = os.environ.copy()
+        env.update(
+            {
+                "DCNESS_RUN_ID": rid,
+                "DCNESS_SESSION_ID": sid,
+                "HELPER_ARGS": str(helper_args),
+                "PATH": f"{bin_dir}{os.pathsep}/usr/bin:/bin:/usr/sbin:/sbin",
+                "PROSE_CAPTURE": str(prose_capture),
+            }
+        )
+        result = subprocess.run(
+            [
+                str(wrapper),
+                "build-worker",
+                "--prompt-file",
+                str(prompt_file),
+                "--project-root",
+                str(project),
+                "--helper",
+                str(helper),
+            ],
+            capture_output=True,
+            env=env,
+            text=True,
+        )
+        return result, project, state_base, sid, rid, helper_args
+
+    @staticmethod
+    def _codex_script(body: str) -> str:
+        return (
+            "#!/bin/sh\n"
+            "if [ \"$1\" = \"--help\" ]; then\n"
+            "  echo \"Usage: codex\"\n"
+            "  exit 0\n"
+            "fi\n"
+            "out=\"\"\n"
+            "while [ \"$#\" -gt 0 ]; do\n"
+            "  if [ \"$1\" = \"--output-last-message\" ]; then\n"
+            "    out=\"$2\"\n"
+            "    shift 2\n"
+            "    continue\n"
+            "  fi\n"
+            "  shift\n"
+            "done\n"
+            "cat >/dev/null\n"
+            f"{body}"
+            "printf 'Codex worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > \"$out\"\n"
+        )
+
+    @staticmethod
+    def _claude_script(body: str) -> str:
+        return (
+            "#!/bin/sh\n"
+            "cat >/dev/null\n"
+            f"{body}"
+            "printf 'Claude worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'\n"
+        )
+
+    def _worker_boundary_blocks(self, sid: str, rid: str, state_base: Path) -> list[dict]:
+        return [
+            event for event in ledger.read_events(sid, rid, base_dir=state_base)
+            if event.get("event") == "blocked"
+            and event.get("category") == "worker_boundary"
+        ]
+
+    def _assert_untracked_build_output_left_to_main(
+        self, wrapper: Path, binary_name: str, script: str
+    ) -> None:
+        """추적 안 된 빌드 도구 산출물만 경계 밖에 남으면 wrapper 는 멈추지 않고 메인 판단에 넘긴다."""
+        with tempfile.TemporaryDirectory() as td:
+            result, project, state_base, sid, rid, helper_args = self._run_build_worker_fixture(
+                Path(td), wrapper=wrapper, binary_name=binary_name, binary_script=script,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("changed files outside build-worker boundary", result.stderr)
+            self.assertIn(".kotlin/errors/errors-1.log", result.stderr)
+            self.assertTrue(helper_args.exists(), "end-step 이 기록돼야 함")
+            self.assertEqual(self._worker_boundary_blocks(sid, rid, state_base), [])
+            self.assertTrue((project / ".kotlin" / "errors" / "errors-1.log").exists())
+
+    def test_codex_worker_leaves_untracked_build_output_to_main_judgment(self) -> None:
+        self._assert_untracked_build_output_left_to_main(
+            CODEX_WORKER,
+            "codex",
+            self._codex_script(
+                "mkdir -p src .kotlin/errors\n"
+                "printf 'inside boundary\\n' > src/generated.py\n"
+                "printf 'daemon crash\\n' > .kotlin/errors/errors-1.log\n"
+            ),
+        )
+
+    def test_claude_worker_leaves_untracked_build_output_to_main_judgment(self) -> None:
+        self._assert_untracked_build_output_left_to_main(
+            CLAUDE_WORKER,
+            "claude",
+            self._claude_script(
+                "mkdir -p src .kotlin/errors\n"
+                "printf 'inside boundary\\n' > src/generated.py\n"
+                "printf 'daemon crash\\n' > .kotlin/errors/errors-1.log\n"
+            ),
+        )
+
+    def test_codex_worker_still_blocks_tracked_out_of_scope_change(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            result, _project, state_base, sid, rid, helper_args = self._run_build_worker_fixture(
+                Path(td),
+                wrapper=CODEX_WORKER,
+                binary_name="codex",
+                binary_script=self._codex_script(
+                    "mkdir -p src\n"
+                    "printf 'inside boundary\\n' > src/generated.py\n"
+                    "printf 'changed outside scope\\n' >> README.md\n"
+                ),
+                tracked_files={"README.md": "base\n"},
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("changed files outside build-worker boundary", result.stderr)
+            self.assertFalse(helper_args.exists())
+            blocks = self._worker_boundary_blocks(sid, rid, state_base)
+            self.assertEqual(len(blocks), 1)
+            self.assertIn("README.md", blocks[0].get("reason", ""))
+
+    def test_codex_worker_still_blocks_staged_out_of_scope_file(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            result, _project, state_base, sid, rid, helper_args = self._run_build_worker_fixture(
+                Path(td),
+                wrapper=CODEX_WORKER,
+                binary_name="codex",
+                binary_script=self._codex_script(
+                    "mkdir -p notes\n"
+                    "printf 'authored outside scope\\n' > notes/plan.txt\n"
+                    "git add notes/plan.txt\n"
+                ),
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("changed files outside build-worker boundary", result.stderr)
+            self.assertFalse(helper_args.exists())
+            blocks = self._worker_boundary_blocks(sid, rid, state_base)
+            self.assertEqual(len(blocks), 1)
+            self.assertIn("notes/plan.txt", blocks[0].get("reason", ""))
+
+    def test_codex_worker_still_blocks_untracked_infra_reached_by_symlink_or_quoted_name(self) -> None:
+        for label, body, expected in (
+            (
+                "symlink",
+                "mkdir -p hooks\n"
+                "printf 'gate\\n' > hooks/gate.sh\n"
+                "ln -s hooks/gate.sh innocent.log\n",
+                "innocent.log",
+            ),
+            (
+                "directory-link-named-infra",
+                "mkdir -p plain\n"
+                "ln -s plain hooks\n",
+                "hooks",
+            ),
+            (
+                "non-ascii",
+                "mkdir -p hooks\n"
+                "printf 'gate\\n' > hooks/한글.sh\n",
+                "hooks/한글.sh",
+            ),
+        ):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as td:
+                result, _project, state_base, sid, rid, helper_args = self._run_build_worker_fixture(
+                    Path(td),
+                    wrapper=CODEX_WORKER,
+                    binary_name="codex",
+                    binary_script=self._codex_script(body),
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("changed files outside build-worker boundary", result.stderr)
+                self.assertFalse(helper_args.exists())
+                blocks = self._worker_boundary_blocks(sid, rid, state_base)
+                self.assertEqual(len(blocks), 1)
+                self.assertIn(expected, blocks[0].get("reason", ""))
+
+    def test_codex_worker_leaves_untracked_in_scope_generated_file_to_main(self) -> None:
+        """허용 경로에 남은 추적 안 된 생성 파일은 종료 TDD 검사가 막지 않고 메인 판단에 맡긴다."""
+        with tempfile.TemporaryDirectory() as td:
+            result, project, _state_base, _sid, _rid, helper_args = self._run_build_worker_fixture(
+                Path(td),
+                wrapper=CODEX_WORKER,
+                binary_name="codex",
+                binary_script=self._codex_script(
+                    "mkdir -p src/generated\n"
+                    "printf 'export const client = 1;\\n' > src/generated/client.ts\n"
+                ),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("TDD GUARD failed", result.stderr)
+            self.assertTrue(helper_args.exists())
+            self.assertTrue((project / "src" / "generated" / "client.ts").exists())
+
+    def test_codex_worker_skips_tdd_guard_for_untracked_build_output(self) -> None:
+        """메인 판단으로 넘긴 빌드 산출물은 TDD guard 가 다시 차단하지 않는다."""
+        with tempfile.TemporaryDirectory() as td:
+            result, project, state_base, sid, rid, helper_args = self._run_build_worker_fixture(
+                Path(td),
+                wrapper=CODEX_WORKER,
+                binary_name="codex",
+                binary_script=self._codex_script(
+                    "mkdir -p dist\n"
+                    "printf 'export const x = 1;\\n' > dist/bundle.js\n"
+                ),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("TDD GUARD failed", result.stderr)
+            self.assertIn("dist/bundle.js", result.stderr)
+            self.assertTrue(helper_args.exists())
+
     def test_validator_blocks_workspace_mutation_without_end_step(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -1951,8 +2206,10 @@ class ImplementationChainTests(unittest.TestCase):
                 printf '%s' "$count" > "$CALL_COUNT"
                 mkdir -p src
                 printf 'export const value = 1;\\n' > src/feature.ts
+                git add src/feature.ts
                 if [ "$count" -gt 1 ]; then
                   printf \"test('value', () => {});\\n\" > src/feature.test.ts
+                  git add src/feature.test.ts
                 fi
                 printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                 """,
@@ -2162,7 +2419,7 @@ class ChainWorkerConclusionTests(unittest.TestCase):
     """Issue #1217 — a worker that exits 0 with a non-PASS conclusion is not done."""
 
     def _run_chain_with_claude_prose(
-        self, tmp: Path, prose: str, *, provider: str = "claude-headless"
+        self, tmp: Path, prose: str, *, provider: str = "claude-headless", pre: str = ""
     ) -> subprocess.CompletedProcess:
         project = tmp / "project"
         project.mkdir()
@@ -2182,6 +2439,7 @@ class ChainWorkerConclusionTests(unittest.TestCase):
             f"""\
             #!/bin/sh
             cat >/dev/null
+            {pre}
             printf '{prose}'
             """,
         )
@@ -2240,6 +2498,33 @@ class ChainWorkerConclusionTests(unittest.TestCase):
 
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("IMPLEMENTATION_COMPLETED", result.stderr)
+
+    def test_pass_with_untracked_leftovers_reports_them_for_main_judgment(self) -> None:
+        """추적 안 된 파일이 남은 PASS 는 완료로 끝나되 메인이 판단할 목록을 보여준다."""
+        with tempfile.TemporaryDirectory() as td:
+            result = self._run_chain_with_claude_prose(
+                Path(td),
+                "worker finished the task\\n\\n결론: PASS\\nMUST FIX: 0\\n",
+                pre="mkdir -p .kotlin/errors && printf crash > .kotlin/errors/errors-1.log",
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("IMPLEMENTATION_COMPLETED", result.stderr)
+            self.assertIn("UNTRACKED_REMAINING", result.stderr)
+            self.assertIn(".kotlin/errors/errors-1.log", result.stderr)
+
+    def test_non_pass_with_untracked_leftovers_also_reports_them(self) -> None:
+        """VALIDATION_BLOCKED 처럼 메인이 이어서 처리할 수 있는 결론에도 목록을 보여준다."""
+        with tempfile.TemporaryDirectory() as td:
+            result = self._run_chain_with_claude_prose(
+                Path(td),
+                "worker blocked\\n\\n결론: VALIDATION_BLOCKED\\nMUST FIX: 0\\n",
+                pre="mkdir -p .kotlin/errors && printf crash > .kotlin/errors/errors-1.log",
+            )
+
+            self.assertEqual(result.returncode, 76, result.stderr)
+            self.assertIn("UNTRACKED_REMAINING", result.stderr)
+            self.assertIn(".kotlin/errors/errors-1.log", result.stderr)
 
     def test_rework_pass_narrating_a_fixed_failure_is_not_blocked(self) -> None:
         """A PASS that describes the previously fixed TESTS_FAIL is still a PASS."""

@@ -835,18 +835,6 @@ CURRENT_CHAIN_TASK="$(current_chain_task_path)" || exit $?
 ensure_chain_run || exit $?
 ensure_direct_run || exit $?
 dcness_resolve_headless_context "dcness-implementation-chain" "$PROJECT_ROOT" "$SCRIPT_DIR"
-ensure_chain_step
-STEP_RC=$?
-if [ "$STEP_RC" -eq 10 ]; then
-  exit 0
-fi
-if [ "$STEP_RC" -eq 11 ]; then
-  exit 76
-fi
-if [ "$STEP_RC" -ne 0 ]; then
-  exit "$STEP_RC"
-fi
-
 git_status_without_harness_state() {
   git -C "$PROJECT_ROOT" status --porcelain=v1 -uall 2>/dev/null \
     | sed '/^.. \.claude\/harness-state\//d' \
@@ -854,6 +842,37 @@ git_status_without_harness_state() {
     | sed '/^.. \.dcness-work\/provider-failure-cache\//d' \
     | sed '/^.. \.dcness-work\/story-run/d' || true
 }
+
+# Untracked files left after a terminal worker receipt are not blocked by the
+# worker boundary guard unless they take effect without a commit. Print them on
+# every path that can lead to marking the task, so the main session judges them.
+report_untracked_remaining() {
+  local status=""
+  local remaining=""
+  if ! status="$(git -C "$PROJECT_ROOT" status --porcelain=v1 -uall 2>/dev/null)"; then
+    echo "[dcness-implementation-chain] UNTRACKED_STATUS_UNKNOWN: git status failed after the $AGENT receipt; check the worktree status before marking the task completed." >&2
+    return 0
+  fi
+  remaining="$(printf '%s\n' "$status" | sed -n 's/^?? //p')"
+  [ -n "$remaining" ] || return 0
+  echo "[dcness-implementation-chain] UNTRACKED_REMAINING: untracked files remain after the $AGENT receipt (not staged or committed)." >&2
+  echo "[dcness-implementation-chain] Before marking the task completed, judge each file: build tool output can stay (report files and grounds, suggest .gitignore to the user); an in-scope file the worker wrote must be committed first; a file the worker wrote outside its scope is a boundary violation for the user to decide." >&2
+  printf '%s\n' "$remaining" >&2
+}
+
+ensure_chain_step
+STEP_RC=$?
+if [ "$STEP_RC" -eq 10 ]; then
+  report_untracked_remaining
+  exit 0
+fi
+if [ "$STEP_RC" -eq 11 ]; then
+  report_untracked_remaining
+  exit 76
+fi
+if [ "$STEP_RC" -ne 0 ]; then
+  exit "$STEP_RC"
+fi
 
 CACHE_BYPASS_REASON=""
 if [ -n "$CHAIN_STATE" ] && [ "$PROVIDER_PROVENANCE" = "explicit" ]; then
@@ -1267,6 +1286,7 @@ for STAGE in "${STAGES[@]}"; do
         case "$STAGE_CONCLUSION" in
           PASS)
             emit_completion_route "$STAGE"
+            report_untracked_remaining
             exit 0
             ;;
           "")
@@ -1276,6 +1296,7 @@ for STAGE in "${STAGES[@]}"; do
           *)
             echo "[dcness-implementation-chain] IMPLEMENTATION_NOT_COMPLETED conclusion=$STAGE_CONCLUSION provider=$STAGE" >&2
             echo "[dcness-implementation-chain] $AGENT recorded a terminal receipt with a non-PASS conclusion. Route on that conclusion instead of advancing the task, and do not treat this run as a completed implementation." >&2
+            report_untracked_remaining
             exit 76
             ;;
         esac

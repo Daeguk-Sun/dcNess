@@ -80,6 +80,7 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
                       tdd)
                         mkdir -p src
                         printf 'export const value = 1;\\n' > src/feature.ts
+                        git add src/feature.ts
                         ;;
                     esac
                     printf 'java.net.SocketException: Operation not permitted\\n' >&2

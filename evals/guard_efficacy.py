@@ -381,6 +381,7 @@ def _headless_worker_tdd(changed_files: dict[str, str]) -> Probe:
 import json
 import os
 import pathlib
+import subprocess
 import sys
 
 if len(sys.argv) > 1 and sys.argv[1] == "--help":
@@ -397,6 +398,8 @@ for rel, content in json.loads(os.environ["CODEX_WRITE_SPEC"]).items():
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
+# The end-of-run TDD guard checks changes that enter the project (staged or committed).
+subprocess.run(["git", "add", "-A"], cwd=root, check=False)
 pathlib.Path(out).write_text("Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n", encoding="utf-8")
 """,
                 encoding="utf-8",

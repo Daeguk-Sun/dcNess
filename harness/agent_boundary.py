@@ -48,6 +48,7 @@ __all__ = [
     "is_opt_out",
     "load_project_boundary_overrides",
     "check_write_allowed",
+    "takes_effect_without_commit",
     "check_read_allowed",
     "extract_bash_paths",
     "unresolved_bash_python_writes",
@@ -743,6 +744,24 @@ def _plugin_read_zone_rel(
     if not _matches_any(rel, _PLUGIN_READ_ALLOW_ZONES):
         return None
     return rel
+
+
+def takes_effect_without_commit(file_path: str, *, cwd: Optional[Path] = None) -> bool:
+    """커밋하지 않아도 효력이 생기는 write 대상인지 — 프로젝트 루트 밖 또는 INFRA.
+
+    check_write_allowed 와 같은 정규화(심볼릭 해소)로 판정한다. headless worker 종료 검사는
+    추적 안 된 범위 밖 파일 중 이 판정이 True 인 것만 차단하고, 나머지는 메인 판단에 넘긴다.
+    """
+    # 링크는 놓인 위치와 가리키는 대상 양쪽에서 효력이 생기므로 둘 다 본다.
+    # git 은 디렉토리 링크를 끝 `/` 없는 이름 하나로 보여주므로 디렉토리 형태로도 본다.
+    literal = posixpath.normpath(file_path.replace(os.sep, "/"))
+    norm = _normalize(file_path, cwd)
+    if norm.startswith("/") or norm == ".." or norm.startswith("../") or norm.startswith("~"):
+        return True
+    for candidate in (literal, literal + "/", norm, norm + "/"):
+        if _matches_any(candidate, DCNESS_INFRA_PATTERNS) is not None:
+            return True
+    return False
 
 
 def check_read_allowed(

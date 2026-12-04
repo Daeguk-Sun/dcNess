@@ -89,7 +89,12 @@
 - 허용 git 명령은 `git status`, `git diff`, `git diff --check`, `git add`, `git commit`, `git rev-parse HEAD` 정도의 로컬 작업이다.
 - 금지되는 외부 상태 변경은 계속 메인 영역이다: `git push`, `gh pr create`, `gh pr merge`, `gh issue` mutation, `gh api` mutation.
 - 커밋 메시지와 의미 단위 분할은 repo 의 git-spec 를 따른다. 모르면 임의 close keyword 를 넣지 말고 메인에게 확인 요청을 남긴다.
-- 커밋 후 `git status --short` 가 harness-state 외 clean 인지 확인한다. clean 이 아니면 PASS 하지 않는다.
+- 커밋 후 `git status --short` 로 harness-state 외 남은 변경을 확인한다.
+  - 추적 중인 파일의 수정·staged 변경이 남으면 PASS 하지 않는다.
+  - 추적 안 된 파일은 파일마다 누가 만들었는지와 이번 task 와의 관련성을 먼저 판단한다.
+  - worker 가 이번 task 에서 만든 파일(커밋에 필요한 생성 결과, ignore 규칙·검증 도구 설정 포함)은 실제 경로가 수정 허용 범위 안이면 커밋하고, 밖이면 필요한 경로와 이유를 적어 `IMPLEMENTATION_ESCALATE` 로 보고한다.
+  - 작업 시작 전부터 있던 파일이나 출처가 불명확한 파일은 커밋하지 않고 그대로 둔다. 검증 결과에 영향을 줬을 수 있으면 그 영향을 보고한다.
+  - 검증 명령 실행 중 빌드 도구가 만든 파일(컴파일러 daemon 로그, 캐시, 생성 산출물 등)이면 그 파일만을 이유로 ESCALATE 하지 않는다. ignore 규칙·검증 도구 설정처럼 다른 파일의 판정이나 검증 결과를 바꾸는 파일은 여기에 해당하지 않는다. 커밋된 내용만으로 기존 빌드·검증 명령이 그 파일을 다시 만들거나 그 파일 없이 성립해야 하며, 아니면 위의 이번 task 에서 만든 파일 기준으로 처리한다. 남기는 파일은 지우거나 ignore 규칙을 고치지 않는다. 남은 경로, 빌드 도구 산출물로 판단한 근거(만든 명령, 파일 내용·위치, 커밋 없이도 빌드가 성립하는 이유), 프로젝트 `.gitignore` 보강 권고를 `build-validate.md` 와 완료 보고에 적는다.
 - commit 마다 sha·제목·분할 근거를 완료 보고에 남기고, 마지막 commit sha 를 `dcness-story-runner mark --status completed --commit <sha>` 인계에 쓸 수 있게 명시한다.
 
 ## self-check
