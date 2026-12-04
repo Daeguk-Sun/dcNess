@@ -27,7 +27,7 @@
 # 멀티 worktree 호환:
 #   - default branch 가 다른 worktree 에 checkout 되어 있으면 그 worktree 를 fast-forward.
 #   - default branch worktree 가 없고 현재 worktree 가 clean 이면 현재 worktree 를 default 로 전환.
-#   - clean linked feature worktree 만 `git worktree remove` 로 정리.
+#   - clean linked feature worktree 만 `git worktree remove` 로 정리. 호출한 현재 worktree 는 지우지 않고 preserved 로 보고.
 #
 # stdout / stderr 분리:
 #   - stdout = 최종 1줄 (PR URL + sync/cleanup summary) — 메인 Claude / 사용자에게 필요한 정보.
@@ -215,8 +215,9 @@ switch_current_to_default_worktree() {
 }
 
 # product-acceptance 여정 증거(.dcness-work/product-journey/)는 git 이 추적하지 않아
-# worktree remove 가 함께 지운다. 삭제 전에 default worktree 로 복사하고, 같은 경로의
-# 파일이 이미 있으면 덮어쓰지 않고 feature worktree 삭제를 보류한다.
+# worktree remove 가 함께 지운다. 삭제 전에 default worktree 로 복사하고, 같은 경로에
+# 내용이 다른 파일이 이미 있으면 덮어쓰지 않고 feature worktree 삭제를 보류한다.
+# 내용이 같은 파일은 앞선 실행이 복사한 것이므로 충돌로 보지 않는다.
 preserve_journey_evidence() {
   local feature_path="$1"
   local anchor="$2"
@@ -228,7 +229,7 @@ preserve_journey_evidence() {
     return 0
   fi
   conflict=$(cd "$src" && find . \( -type f -o -type l \) | while IFS= read -r rel; do
-    if [ -e "$dest/$rel" ] || [ -L "$dest/$rel" ]; then
+    if { [ -e "$dest/$rel" ] || [ -L "$dest/$rel" ]; } && ! cmp -s "$src/$rel" "$dest/$rel"; then
       printf '%s\n' "${rel#./}"
       break
     fi
@@ -278,8 +279,10 @@ cleanup_merged_feature_worktree() {
     return 0
   fi
 
+  # 호출 세션의 현재 worktree 를 지우면 그 세션의 cwd 가 사라진다. 삭제는 ExitWorktree 가 맡는다.
   if [ -n "$CURRENT_WORKTREE" ] && same_path "$CURRENT_WORKTREE" "$feature_path"; then
-    cd "$anchor"
+    add_preserved "$feature_path: current worktree kept; remove it with ExitWorktree after confirming the merge"
+    return 0
   fi
   if git -C "$anchor" worktree remove "$feature_path" >&2; then
     add_cleaned "$feature_path: removed merged feature worktree"
