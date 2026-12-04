@@ -174,7 +174,7 @@ Epic·Story 완료 기준이 "실행 로그나 화면 캡처가 story 이슈 또
 - 기록 내용: AC별 판정, journey 실행 번호(run id), 실행 커밋, 종료코드, receipt·화면 캡처·로그의 로컬 경로. product-acceptance 보고와 `dcness-product-journey` receipt 에서 옮긴다.
 - 게시 명령: `gh issue comment <story-issue> --body-file <record.md>`. 텍스트 기록만 CLI 로 올린다. 화면 캡처 이미지 첨부는 사용자에게 업로드를 요청하고 human verification 잔여로 보고한다.
 - PR 본문의 검증 항목에는 같은 기록의 요약과 이슈 댓글 링크를 적는다.
-- 원본 증거 파일(`.dcness-work/product-journey/`)은 git 이 추적하지 않는다. `pr-finalize.sh` 는 merge 뒤 feature worktree 를 지우기 전에 이 폴더를 default branch worktree 의 같은 경로로 복사한다. 같은 경로에 이미 파일이 있으면 덮어쓰지 않고 feature worktree 를 남긴 채 이유를 출력한다.
+- 원본 증거 파일(`.dcness-work/product-journey/`)은 git 이 추적하지 않는다. `pr-finalize.sh` 는 merge 뒤 feature worktree 를 지우기 전에 이 폴더를 default branch worktree 의 같은 경로로 복사한다. 호출한 현재 worktree 는 지우지 않고 남기며, 삭제는 ExitWorktree 가 맡는다. 같은 경로에 내용이 다른 파일이 이미 있으면 덮어쓰지 않고 feature worktree 를 남긴 채 이유를 출력한다.
 
 ## target GitHub issue AC close audit
 

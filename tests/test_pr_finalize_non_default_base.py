@@ -283,7 +283,7 @@ class PrFinalizePostMergeWorktreeTests(unittest.TestCase):
                 subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip(),
                 origin_head,
             )
-            self.assertFalse(feature.exists(), result.stdout + result.stderr)
+            self.assertIn("feature-wt: current worktree kept", result.stdout)
             self.assertNotIn("CI FAIL", result.stderr)
 
     def test_cleanup_keeps_the_merged_branch(self) -> None:
@@ -297,7 +297,7 @@ class PrFinalizePostMergeWorktreeTests(unittest.TestCase):
             env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
             result = subprocess.run(
                 [str(SCRIPT_PATH), "123"],
-                cwd=feature,
+                cwd=root,
                 capture_output=True,
                 text=True,
                 env=env,
@@ -518,7 +518,7 @@ class PrFinalizePostMergeWorktreeTests(unittest.TestCase):
                 subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip(),
                 origin_head,
             )
-            self.assertFalse(feature.exists(), result.stdout + result.stderr)
+            self.assertIn("feature-wt: current worktree kept", result.stdout)
 
     def test_auto_merge_not_allowed_unmergeable_pr_reports_cause_without_merge(self) -> None:
         """auto-merge 비허용 + 머지 불가 PR 은 머지하지 않고 원인을 구분해 알린다 (#1347)."""
@@ -621,7 +621,8 @@ class PrFinalizePostMergeWorktreeTests(unittest.TestCase):
         ).strip()
         return root, origin_head
 
-    def test_syncs_default_worktree_and_removes_clean_feature_worktree(self) -> None:
+    def test_syncs_default_worktree_and_keeps_current_feature_worktree(self) -> None:
+        """호출 세션의 현재 worktree 는 지우지 않고 보존 보고만 한다 — 삭제는 ExitWorktree 몫."""
         with tempfile.TemporaryDirectory() as td:
             root, feature, _origin, origin_head = self._init_repo_with_remote_ahead(td)
             bin_dir = Path(td) / "bin"
@@ -643,9 +644,14 @@ class PrFinalizePostMergeWorktreeTests(unittest.TestCase):
                 subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip(),
                 origin_head,
             )
-            self.assertFalse(feature.exists(), result.stdout + result.stderr)
+            self.assertTrue(feature.exists(), result.stdout + result.stderr)
+            self.assertEqual(
+                subprocess.check_output(["git", "branch", "--show-current"], cwd=feature, text=True).strip(),
+                "feature/a",
+            )
             self.assertIn("default_path=", result.stdout)
-            self.assertIn("cleaned=", result.stdout)
+            self.assertIn("feature-wt: current worktree kept", result.stdout)
+            self.assertNotIn("removed merged feature worktree", result.stdout)
 
     def test_switches_clean_current_worktree_when_no_default_worktree_exists(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -724,7 +730,7 @@ class PrFinalizePostMergeWorktreeTests(unittest.TestCase):
             root, feature, _origin, _origin_head = self._init_repo_with_remote_ahead(td)
             receipt_rel = self._write_journey_evidence(root, feature)
 
-            result = self._finalize_from(td, feature)
+            result = self._finalize_from(td, root)
 
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertFalse(feature.exists(), result.stdout + result.stderr)
@@ -736,6 +742,30 @@ class PrFinalizePostMergeWorktreeTests(unittest.TestCase):
             self.assertIn(
                 f"product-journey evidence moved to {root.resolve()}/.dcness-work/product-journey",
                 result.stdout,
+            )
+
+    def test_journey_evidence_copied_from_kept_current_worktree_allows_later_cleanup(self) -> None:
+        """현재 worktree 에서 복사한 증거가 뒤이은 default worktree 정리를 막지 않는다."""
+        with tempfile.TemporaryDirectory() as td:
+            root, feature, _origin, _origin_head = self._init_repo_with_remote_ahead(td)
+            receipt_rel = self._write_journey_evidence(root, feature)
+
+            first = self._finalize_from(td, feature)
+
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertTrue(feature.exists(), first.stdout)
+            self.assertIn("feature-wt: current worktree kept", first.stdout)
+            self.assertEqual(
+                (root / receipt_rel).read_text(encoding="utf-8"), '{"outcome": "PASS"}\n'
+            )
+
+            second = self._run_finalize(root, Path(td) / "bin")
+
+            self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertFalse(feature.exists(), second.stdout + second.stderr)
+            self.assertIn("feature-wt: removed merged feature worktree", second.stdout)
+            self.assertEqual(
+                (root / receipt_rel).read_text(encoding="utf-8"), '{"outcome": "PASS"}\n'
             )
 
     def test_journey_evidence_collision_keeps_feature_worktree(self) -> None:
