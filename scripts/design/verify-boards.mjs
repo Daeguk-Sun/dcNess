@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Read-only validation of LLM-authored boards and entry pages. */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { hash, elements, iframeReference, copiedMarkup, isMain } from './validation-common.mjs';
 import { resolveUxFlows } from './ux-flow.mjs';

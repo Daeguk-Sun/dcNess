@@ -280,7 +280,7 @@ stateDiagram-v2
 `;
 }
 
-function runValidator(project, uxPath, name, extra = []) {
+function runValidator(project, uxPath, name) {
   return spawnSync(
     process.execPath,
     [
@@ -289,7 +289,6 @@ function runValidator(project, uxPath, name, extra = []) {
       project,
       '--ux-flow',
       path.relative(project, uxPath),
-      ...extra,
     ],
     { encoding: 'utf8' },
   );

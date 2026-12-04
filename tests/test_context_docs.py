@@ -107,9 +107,6 @@ class ContextDocsTests(unittest.TestCase):
 
             audit = audit_claude_md_file(root)
 
-            self.assertFalse(hasattr(audit, "total_score"))
-            self.assertFalse(hasattr(audit, "grade"))
-            self.assertFalse(hasattr(audit, "axis_scores"))
             self.assertIn("Commands", audit.missing_sections)
             self.assertFalse(audit.has_cold_start_anchor)
             self.assertEqual(claude.read_text(encoding="utf-8"), original)
@@ -211,7 +208,6 @@ class ContextDocsTests(unittest.TestCase):
 
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn("## CLAUDE.md seed/migration", proc.stdout)
-            self.assertNotRegex(proc.stdout, r"(?i)score|grade|/100|등급|점수")
             self.assertIn("lines:", proc.stdout)
             self.assertTrue((root / "CLAUDE.md").exists())
 

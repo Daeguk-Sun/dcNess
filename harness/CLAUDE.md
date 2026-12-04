@@ -57,7 +57,7 @@ flowchart LR
   state <--> cli["session_state_cli.py"]
   hooks_py --> state
   state <--> ledger["ledger.py"]
-  review["run_review.py"] --> state
+  review["run_review.py"] <--> state
   state --> conclusion["report_conclusion.py"]
   review --> conclusion
   ledger --> conclusion
@@ -65,9 +65,9 @@ flowchart LR
   journey["product_journey.py"] <--> epic["epic_outcome.py"]
 ```
 
-- 가장 많은 모듈이 import 하는 파일은 `session_state.py`(9개), `ledger.py`(8개), `run_review.py`(7개)다.
-  이 세 파일의 공개 함수를 바꾸면 영향 범위가 가장 넓다.
-- `session_state.py`는 `ledger.py`·`session_state_cli.py`와 서로 import 한다.
+- `session_state.py`는 10개 모듈, `ledger.py`는 8개 모듈, `run_review.py`는 5개 모듈에서 import 한다.
+  이 세 파일의 공개 함수를 바꾸면 각 호출 경로를 확인한다.
+- `session_state.py`는 `ledger.py`·`session_state_cli.py`·`run_review.py`와 서로 import 한다.
   import 위치를 옮기면 순환 import 오류가 날 수 있다.
 - `product_journey.py`와 `epic_outcome.py`는 서로만 import 하고 run 상태 코드와 분리되어 있다.
 - 전체 그래프와 바깥 모듈의 호출 경로는

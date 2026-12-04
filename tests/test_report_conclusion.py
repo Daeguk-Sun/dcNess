@@ -122,7 +122,7 @@ class ReportConclusionTests(unittest.TestCase):
             with self.subTest(name=name):
                 source = (root / name).read_text()
                 self.assertIn('from harness.report_conclusion import', source)
-                self.assertRegex(source, r'(?:parse_report|conclusion_enum|_extract_conclusion_enum|_extract_final_conclusion_enum)\(')
+                self.assertRegex(source, r'\b(?:parse_report|conclusion_enum)\(')
 
 
 class HeadlessReportContractTests(unittest.TestCase):

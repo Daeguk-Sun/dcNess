@@ -61,7 +61,7 @@ echo "[<entry>] run started: $RUN_ID"
 
 `--design-doc <path>` — 이 run 이 참조하는 **머지된 설계 문서**(impl task 문서) 경로. 설계가 별도 run 에서 머지된 뒤 구현 run 으로 진입하는 흐름(예: `/impl-loop` story/epic runner)에서 기록하면, implementation gate 가 같은-run module-architect PASS 의 등가 사전 조건으로 인정한다 ([`hooks.md` 순서 차단 훅](hooks.md#catastrophic-gatesh)). `entry_point=impl` 전용이며, 설계 산출물 규약 경로(`docs/epics/**`)의 실존 `.md` 만 허용 — 아니면 begin-run 이 fail-fast 거부한다. 기록값은 resolve 된 절대경로(hook 프로세스와 cwd 가 달라도 안전). chain 의 다음 task 진입은 `next-task --design-doc <path>` 로 동일 기록.
 
-`--acceptance-required` — story/epic 마감 task처럼 frozen candidate의 `impl-validator` PASS 뒤 `product-acceptance`가 필요한 run에만 기록한다. normal close에서는 validator step이 candidate HEAD/tree/workspace root를 기록하고 먼저 끝난 뒤, PASS일 때만 acceptance step이 같은 identity를 기록한다. Stop hook은 기록된 workspace root에서 현재 candidate를 확인하며, validator만 PASS한 상태에서 acceptance 진입 turn을 재발화하고 둘 다 terminal PASS이며 현재 candidate가 같을 때만 정상 종료한다. 중간 task / `--no-acceptance` run / verify-only run 은 이 플래그를 주지 않는다. chain 의 다음 task 진입은 `next-task --acceptance-required` 로 동일 기록한다. chain 이 같은 task 로 먼저 열린 run(예: `/impl` 로 시작한 direct run)을 이어 쓸 때도 그 task 가 검수 대상이면 run 에 표시를 올리고 ledger 에 `acceptance_required_marked` 로 남긴다. 이 이벤트는 helper 만 기록하며 수동 `ledger-event` 로는 쓸 수 없다.
+`--acceptance-required` — story/epic 마감 task처럼 frozen candidate의 `impl-validator` PASS 뒤 `product-acceptance`가 필요한 run에만 기록한다. normal close에서는 validator step이 candidate HEAD/tree/workspace root를 기록하고 먼저 끝난 뒤, PASS일 때만 acceptance step이 같은 identity를 기록한다. Stop hook은 기록된 workspace root에서 현재 candidate를 확인하며, validator만 PASS한 상태에서는 빠진 acceptance receipt를 stderr에 기록하고 run을 열어 둔다. 두 step 모두 terminal PASS이며 현재 candidate가 같으면 자동 종료한다. 중간 task / `--no-acceptance` run / verify-only run 은 이 플래그를 주지 않는다. chain 의 다음 task 진입은 `next-task --acceptance-required` 로 동일 기록한다. chain 이 같은 task 로 먼저 열린 run(예: `/impl` 로 시작한 direct run)을 이어 쓸 때도 그 task 가 검수 대상이면 run 에 표시를 올리고 ledger 에 `acceptance_required_marked` 로 남긴다. 이 이벤트는 helper 만 기록하며 수동 `ledger-event` 로는 쓸 수 없다.
 
 ### run id 명시 전달
 
@@ -251,7 +251,7 @@ REDO 판단 신호: 결과가 질문에 제대로 답하지 못함 / 같은 tool
 
 ### step 명명 + prose 파일 자동 명명
 
-**step 명명 규칙**: 명시적 helper lifecycle은 `agent mode` 두 인자 형식만 허용한다. mode 없는 foreground Claude Agent는 원칙적으로 hook-owned라 이 명령을 호출하지 않는다. 예외는 `acceptance_required=true` impl close의 mode 없는 `impl-validator`이며 candidate freeze를 위해 명시적 `begin-step`을 호출한다. 이 표시가 없는 run에서 마감 역할 step(`impl-validator` mode 없음, `product-acceptance` STORY/EPIC_ACCEPTANCE)을 열면 `begin-step`이 경고를 내고 candidate를 기록하지 않는다. 표시 없는 run은 Stop hook 마감 진단의 대상이 아니라 이 경고가 유일한 신호이므로, 경고를 보면 시퀀스를 다시 도는 대신 run을 `--acceptance-required`로 다시 열고 step을 연다. 표시가 있는 run에서 candidate가 비었거나 일부만 기록되면 Stop hook이 불일치가 아니라 「기록되지 않음」으로 구분해 막는다.
+**step 명명 규칙**: 명시적 helper lifecycle은 `agent mode` 두 인자 형식만 허용한다. mode 없는 foreground Claude Agent는 원칙적으로 hook-owned라 이 명령을 호출하지 않는다. 예외는 `acceptance_required=true` impl close의 mode 없는 `impl-validator`이며 candidate freeze를 위해 명시적 `begin-step`을 호출한다. 이 표시가 없는 run에서 마감 역할 step(`impl-validator` mode 없음, `product-acceptance` STORY/EPIC_ACCEPTANCE)을 열면 `begin-step`이 경고를 내고 candidate를 기록하지 않는다. 표시 없는 run은 Stop hook 마감 진단의 대상이 아니라 이 경고가 유일한 신호이므로, 경고를 보면 시퀀스를 다시 도는 대신 run을 `--acceptance-required`로 다시 열고 step을 연다. 표시가 있는 run에서 candidate가 비었거나 일부만 기록되면 Stop hook이 「기록되지 않음」을 stderr에 기록하고 run을 열어 둔다.
 
 ```bash
 "$HELPER" begin-step <agent> [<mode>]
@@ -441,7 +441,7 @@ worktree 진입 시 [worktree 분기](#worktree-분기-action-루프-한정) 의
 
 📝 메모리 후보 (#149):
 - <주의사항 발생 사유의 회고 — feedback / project type 후보. 다음 세션 회귀 방지용>
-- <waste finding 의 반복 패턴 (예: ECHO_VIOLATION 2회+, MISSING_SELF_VERIFY 등)>
+- <waste finding 의 반복 패턴 (예: END_STEP_SKIP 2회 이상)>
 - <impl-validator NICE TO HAVE 중 자주 등장하는 항목>
 - 후보 없음 시 "없음" 1줄
 

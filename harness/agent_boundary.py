@@ -105,7 +105,7 @@ DCNESS_INFRA_PATTERNS: tuple[str, ...] = (
 # 🔴 반드시 (agent == build-worker) AND (파일명 = build-{test,impl,validate,polish}.md)
 #    둘 다 좁힌다.
 #    넓게(임의 agent, 임의 .md) 열면 다른 agent 가 run_dir 에 module-architect.md /
-#    impl-validator.md / architecture-validator.md 를 `PASS` 로 *위조* → `_has_pass` 가 신뢰 →
+#    impl-validator.md / architecture-validator.md 를 `PASS` 로 *위조* →
 #    implementation gate 우회 (codex review P1). build-* 파일명은 어떤
 #    gate 도 신뢰하지 않으므로 forge 불가.
 RUN_DIR_PROSE_ALLOW: tuple[str, ...] = (

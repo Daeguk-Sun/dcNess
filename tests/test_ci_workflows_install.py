@@ -18,7 +18,6 @@ import unittest
 from pathlib import Path
 
 from harness import ci_workflows
-from tests.test_design_variants_generator import _screen, _ux_flow
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = ROOT / "templates" / "github-workflows"
@@ -260,13 +259,14 @@ class InstallTests(unittest.TestCase):
         shutil.copytree(ROOT / "templates" / "design-variants", design)
         _write(self.root / "CLAUDE.md", "# Project\n")
         _write(self.root / "docs" / "index.md", "# Documentation\n")
-        _write(self.root / "docs" / "epics" / "epic-ui" / "ux-flow.md", _ux_flow())
+        _write(self.root / "docs/epics/epic-ui/ux-flow.md",
+               "## 화면 흐름\n```mermaid\nstateDiagram-v2\nhome --> review\nreview --> detail\n```\n")
         for screen_id in ("home", "review", "detail"):
             _write(
                 design / "screens" / f"{screen_id}.html",
-                _screen(screen_id, [("default", "state=default")]),
+                f'<section data-variant="default" data-node-id="{screen_id}.default"></section>',
             )
-        generators = (
+        design_scripts = (
             "build-journey-boards.mjs",
             "build-screen-states.mjs",
             "build-design-index.mjs",
@@ -293,7 +293,7 @@ class InstallTests(unittest.TestCase):
             prefix = "../" if name.startswith("boards/") else ""
             _write(design / name, '<!-- design-sources ' + json.dumps(board_sources) + ' -->'
                    + f'<iframe src="{prefix}screens/home.html#only=default"></iframe>')
-        for name in generators:
+        for name in design_scripts:
             # LLM 작성 산출물을 plugin 원본 검증기로 검사한다.
             subprocess.run(
                 [NODE, str(ROOT / "scripts" / "design" / name), "--project-root", "."],
@@ -302,7 +302,7 @@ class InstallTests(unittest.TestCase):
                 capture_output=True,
             )
         copied = self.root / ci_workflows.INSTALL_ROOT / "scripts" / "design"
-        for name in generators:
+        for name in design_scripts:
             proc = subprocess.run(
                 [NODE, str(copied / name), "--project-root", "."]
                 + ([] if name.startswith("verify-") else ["--check"]),
@@ -310,7 +310,7 @@ class InstallTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-            with self.subTest(generator=name):
+            with self.subTest(script=name):
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 self.assertNotIn("ENOENT", proc.stderr)
                 self.assertNotIn("ENGINE WARNING", proc.stderr)
