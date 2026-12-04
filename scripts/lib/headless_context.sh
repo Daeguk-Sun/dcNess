@@ -104,6 +104,48 @@ dcness_append_final_prose_to_raw_log() {
   } >> "$raw_log"
 }
 
+# Validator workspace status, read once per check. "??" lines (untracked files)
+# are reported to the main session; every other line is compared and blocks.
+dcness_validator_git_status() {
+  git -C "$1" status --porcelain=v1 -uall 2>/dev/null \
+    | sed '/^.. \.claude\/harness-state\//d' \
+    | sed '/^.. \.dcness-work\/headless-logs\//d' || true
+}
+
+dcness_validator_blocking_lines() {
+  printf '%s\n' "$1" | sed '/^?? /d'
+}
+
+# Print untracked files that appeared or disappeared during a validator run.
+# Build tools run by validation commands can create files without the
+# validator writing them, so the main session judges each file.
+dcness_report_validator_untracked_change() {
+  local label="$1"
+  local before=""
+  local after=""
+  local raw_log="$4"
+  local added=""
+  local removed=""
+
+  before="$(printf '%s\n' "$2" | sed -n 's/^?? //p' | LC_ALL=C sort)"
+  after="$(printf '%s\n' "$3" | sed -n 's/^?? //p' | LC_ALL=C sort)"
+
+  added="$(LC_ALL=C comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed '/^$/d')"
+  removed="$(LC_ALL=C comm -23 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed '/^$/d')"
+  [ -n "$added$removed" ] || return 0
+  {
+    if [ -n "$added" ]; then
+      echo "[$label] UNTRACKED_REMAINING: untracked files appeared during the validator run (tracked files unchanged)."
+      printf '%s\n' "$added"
+    fi
+    if [ -n "$removed" ]; then
+      echo "[$label] UNTRACKED_REMOVED: untracked files present before the validator run are gone."
+      printf '%s\n' "$removed"
+    fi
+    echo "[$label] Before using this validator result, judge each file: build tool output from validation commands can stay (report files and grounds, suggest .gitignore to the user); a file the validator wrote or removed, or a file that changes what was validated, breaks the read-only contract and goes to the user."
+  } | tee -a "$raw_log" >&2
+}
+
 dcness_missing_build_phase_prose() {
   local phase=""
 

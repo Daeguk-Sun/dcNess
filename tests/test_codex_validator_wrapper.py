@@ -625,16 +625,26 @@ class CodexValidatorStepLifecycleTests(unittest.TestCase):
           esac
         done
         cat >/dev/null
+        __MUTATION__
         printf 'Codex prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
         """
     )
 
-    def _run(self, *, begin_first: bool) -> tuple[subprocess.CompletedProcess, list[dict]]:
+    def _run(
+        self, *, begin_first: bool, mutation: str = ""
+    ) -> tuple[subprocess.CompletedProcess, list[dict]]:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             project = tmp / "project"
             project.mkdir()
             subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+            (project / "tracked.txt").write_text("before\n", encoding="utf-8")
+            subprocess.run(["git", "add", "tracked.txt"], cwd=project, check=True)
+            subprocess.run(
+                ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"],
+                cwd=project,
+                check=True,
+            )
             state_base = project / ".claude" / "harness-state"
             sid, rid = "sid-lifecycle", "run-1349abcd"
             transition(
@@ -660,7 +670,7 @@ class CodexValidatorStepLifecycleTests(unittest.TestCase):
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
             codex = bin_dir / "codex"
-            codex.write_text(self.FAKE_CODEX, encoding="utf-8")
+            codex.write_text(self.FAKE_CODEX.replace("__MUTATION__", mutation), encoding="utf-8")
             codex.chmod(0o755)
 
             env = os.environ.copy()
@@ -716,6 +726,48 @@ class CodexValidatorStepLifecycleTests(unittest.TestCase):
         self.assertNotIn("DRIFT WARN", result.stderr)
         self.assertEqual(len(self._validator_events(events, "step_started")), 1)
         self.assertEqual(len(self._validator_events(events, "step_completed")), 1)
+
+    def test_untracked_build_output_is_reported_not_blocked(self) -> None:
+        # 검증 중 빌드 도구가 만든 추적 안 된 파일은 차단하지 않고 메인 판단 목록으로 넘긴다.
+        result, events = self._run(
+            begin_first=False,
+            mutation="mkdir -p .kotlin/errors && printf 'daemon\\n' > .kotlin/errors/err.log",
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("BLOCKED", result.stderr)
+        self.assertIn("UNTRACKED_REMAINING", result.stderr)
+        self.assertIn(".kotlin/errors/err.log", result.stderr)
+        self.assertEqual(len(self._validator_events(events, "step_completed")), 1)
+
+    def test_untracked_files_are_reported_when_codex_fails(self) -> None:
+        # 실패한 시도가 남긴 파일도 재시도 기준선에 묻히기 전에 목록으로 넘긴다.
+        result, events = self._run(
+            begin_first=False,
+            mutation="printf 'daemon\\n' > build.log; exit 3",
+        )
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("UNTRACKED_REMAINING", result.stderr)
+        self.assertIn("build.log", result.stderr)
+        self.assertEqual(len(self._validator_events(events, "step_completed")), 0)
+
+    def test_tracked_file_change_still_blocks(self) -> None:
+        result, events = self._run(begin_first=False, mutation="printf 'after\\n' > tracked.txt")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("changed git status", result.stderr)
+        self.assertEqual(len(self._validator_events(events, "step_completed")), 0)
+
+    def test_staged_new_file_still_blocks(self) -> None:
+        result, events = self._run(
+            begin_first=False,
+            mutation="printf 'x\\n' > staged.txt && git add staged.txt",
+        )
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("changed git status", result.stderr)
+        self.assertEqual(len(self._validator_events(events, "step_completed")), 0)
 
 
 class CodexWorkerWrapperTests(unittest.TestCase):

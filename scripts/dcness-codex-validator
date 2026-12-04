@@ -220,13 +220,8 @@ if ! ensure_validator_step; then
   exit 1
 fi
 
-git_status_without_harness_state() {
-  git -C "$PROJECT_ROOT" status --porcelain=v1 -uall 2>/dev/null \
-    | sed '/^.. \.claude\/harness-state\//d' \
-    | sed '/^.. \.dcness-work\/headless-logs\//d' || true
-}
-
-BEFORE_STATUS="$(git_status_without_harness_state)"
+BEFORE_GIT_STATUS="$(dcness_validator_git_status "$PROJECT_ROOT")"
+BEFORE_STATUS="$(dcness_validator_blocking_lines "$BEFORE_GIT_STATUS")"
 BASELINE_CLEAN=0
 if git -C "$PROJECT_ROOT" diff --quiet --no-ext-diff 2>/dev/null \
   && git -C "$PROJECT_ROOT" diff --cached --quiet --no-ext-diff 2>/dev/null; then
@@ -429,6 +424,7 @@ ATTEMPT=1
 MAX_ATTEMPTS=2
 CODEX_RC=0
 TIMED_OUT=0
+CODEX_FAILED=0
 TIMEOUT_CAUSE=""
 while [ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]; do
   : > "$TMP_PROSE"
@@ -454,8 +450,18 @@ while [ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]; do
     break
   fi
   echo "[dcness-codex-validator] codex exec failed (exit $CODEX_RC); raw log: $RAW_LOG" >&2
-  exit 1
+  CODEX_FAILED=1
+  break
 done
+
+# Report untracked changes on every exit path so a retry does not hide files
+# the failed attempt left behind.
+AFTER_GIT_STATUS="$(dcness_validator_git_status "$PROJECT_ROOT")"
+AFTER_STATUS="$(dcness_validator_blocking_lines "$AFTER_GIT_STATUS")"
+dcness_report_validator_untracked_change "dcness-codex-validator" "$BEFORE_GIT_STATUS" "$AFTER_GIT_STATUS" "$RAW_LOG"
+if [ "$CODEX_FAILED" = "1" ]; then
+  exit 1
+fi
 
 if [ "$TIMED_OUT" = "1" ]; then
   write_timeout_prose "$TIMEOUT_CAUSE"
@@ -474,7 +480,6 @@ if [ ! -s "$TMP_PROSE" ]; then
 fi
 dcness_append_final_prose_to_raw_log "CODEX OUTPUT-LAST-MESSAGE" "$TMP_PROSE" "$RAW_LOG"
 
-AFTER_STATUS="$(git_status_without_harness_state)"
 if [ "$BEFORE_STATUS" != "$AFTER_STATUS" ]; then
   echo "[dcness-codex-validator] BLOCKED: Codex run changed git status. Automatic revert is forbidden." >&2
   echo "[dcness-codex-validator] raw log: $RAW_LOG" >&2

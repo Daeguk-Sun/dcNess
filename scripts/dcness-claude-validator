@@ -28,7 +28,10 @@ The wrapper runs Claude Code in print mode with hooks/plugins enabled:
   claude -p --permission-mode dontAsk --allowedTools Read,Grep,Glob --output-format text
 
 It stores raw headless logs under the active run directory and only sends the
-final prose through end-step. If git status changes, the wrapper exits non-zero.
+final prose through end-step. If git status other than untracked ("??") lines
+changes, the wrapper exits non-zero. Untracked files that appear or
+disappear are listed as UNTRACKED_REMAINING / UNTRACKED_REMOVED for the main
+session to judge.
 USAGE
 }
 
@@ -156,13 +159,8 @@ cd "$PROJECT_ROOT"
 
 dcness_resolve_headless_context "dcness-claude-validator" "$PROJECT_ROOT" "$SCRIPT_DIR"
 
-git_status_without_harness_state() {
-  git -C "$PROJECT_ROOT" status --porcelain=v1 -uall 2>/dev/null \
-    | sed '/^.. \.claude\/harness-state\//d' \
-    | sed '/^.. \.dcness-work\/headless-logs\//d' || true
-}
-
-BEFORE_STATUS="$(git_status_without_harness_state)"
+BEFORE_GIT_STATUS="$(dcness_validator_git_status "$PROJECT_ROOT")"
+BEFORE_STATUS="$(dcness_validator_blocking_lines "$BEFORE_GIT_STATUS")"
 BASELINE_CLEAN=0
 if git -C "$PROJECT_ROOT" diff --quiet --no-ext-diff 2>/dev/null \
   && git -C "$PROJECT_ROOT" diff --cached --quiet --no-ext-diff 2>/dev/null; then
@@ -363,7 +361,9 @@ CLAUDE_RC=$?
   cat "$TMP_PROSE" 2>/dev/null || true
 } >> "$RAW_LOG"
 
-AFTER_STATUS="$(git_status_without_harness_state)"
+AFTER_GIT_STATUS="$(dcness_validator_git_status "$PROJECT_ROOT")"
+AFTER_STATUS="$(dcness_validator_blocking_lines "$AFTER_GIT_STATUS")"
+dcness_report_validator_untracked_change "dcness-claude-validator" "$BEFORE_GIT_STATUS" "$AFTER_GIT_STATUS" "$RAW_LOG"
 
 if [ "$CLAUDE_RC" -ne 0 ]; then
   if [ "$BEFORE_STATUS" != "$AFTER_STATUS" ]; then
