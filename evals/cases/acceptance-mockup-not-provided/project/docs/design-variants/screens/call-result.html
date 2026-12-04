@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>call-result</title></head>
+<body data-screen-id="call-result">
+<header data-node-id="app-bar">통화 결과</header>
+<div data-node-id="save-snackbar" style="position:absolute; top:64px; left:16px; right:16px;
+     background:var(--color-onSurface); color:var(--color-surface)">저장했어요</div>
+
+<nav data-node-id="result-tabs">
+  <button class="tab active">전체 12</button><button class="tab">연결 3</button>
+</nav>
+
+<div data-node-id="filter-chips" style="display:flex; gap:8px; justify-content:flex-start">
+  <span class="chip selected" style="height:32px; border-radius:var(--radius-chip);
+        background:var(--color-primary); color:var(--color-surface); border:none">전체</span>
+  <span class="chip" style="height:32px; border-radius:var(--radius-chip);
+        background:var(--color-surface); border:1px solid var(--color-outline)">연결</span>
+  <span class="chip" style="height:32px; border-radius:var(--radius-chip);
+        background:var(--color-surface); border:1px solid var(--color-outline)">미연결</span>
+</div>
+
+<section data-node-id="result-sheet">
+  <div class="customer-line">김민수 · 010-1234-5678</div>
+  <ul class="results">
+    <li class="result selected">✓ 상담 완료</li>
+    <li class="result">재통화 요청</li>
+  </ul>
+  <div class="call-time">14:05</div>
+</section>
+</body></html>
