@@ -38,7 +38,7 @@ class CurrentStateContractTests(unittest.TestCase):
             agent="dcness:build-worker",
             mode=None,
         )
-        prose = "구현 결과\n\nPASS"
+        prose = '구현 결과\n\n결론: PASS\nMUST FIX: 0\n'
         prose_path = session_state.run_dir(SID, RID, base_dir=self.base) / "build-worker.md"
         prose_path.write_text(prose, encoding="utf-8")
         session_state.transition(
@@ -165,7 +165,7 @@ if any(removed.values()):
             strict_identity=True,
         )
         prose_path = session_state.run_dir(SID, RID, base_dir=self.base) / "result.md"
-        prose_path.write_text("PASS", encoding="utf-8")
+        prose_path.write_text('PASS\n결론: PASS\nMUST FIX: 0\n', encoding="utf-8")
 
         with self.assertRaisesRegex(ValueError, "identity mismatch"):
             session_state.transition(
@@ -175,7 +175,7 @@ if any(removed.values()):
                 base_dir=self.base,
                 agent="impl-validator",
                 mode=None,
-                prose="PASS",
+                prose='PASS\n결론: PASS\nMUST FIX: 0\n',
                 prose_path=prose_path,
                 tool_use_id="tool-other",
                 agent_id="agent-expected",
@@ -220,7 +220,7 @@ if any(removed.values()):
             lane="lite",
         )
         prose_path = session_state.run_dir(SID, RID, base_dir=self.base) / "validator.md"
-        prose_path.write_text("PASS", encoding="utf-8")
+        prose_path.write_text('PASS\n결론: PASS\nMUST FIX: 0\n', encoding="utf-8")
         session_state.transition(
             SID,
             "step_completed",
@@ -229,7 +229,7 @@ if any(removed.values()):
             agent="impl-validator",
             mode=None,
             enum="PROSE_LOGGED",
-            prose="PASS",
+            prose='PASS\n결론: PASS\nMUST FIX: 0\n',
             prose_path=prose_path,
         )
         prose_path.write_text("tampered", encoding="utf-8")

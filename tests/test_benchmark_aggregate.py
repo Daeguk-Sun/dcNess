@@ -48,12 +48,12 @@ class TestAggregateBasic(unittest.TestCase):
             r1 = _make_run_dir_ledger(
                 tmp, "s1", "run-aaa11111",
                 _run_events("impl", [_step("impl-validator", "pr.md")]),
-                {"pr.md": "리뷰 결과\n중대 결함\nFAIL\n"},
+                {"pr.md": '리뷰 결과\n중대 결함\n결론: FAIL\nMUST FIX: 0\n'},
             )
             r2 = _make_run_dir_ledger(
                 tmp, "s1", "run-bbb22222",
                 _run_events("design", [_step("impl-validator", "pr.md")]),
-                {"pr.md": "리뷰 결과\n문제 없음\nPASS\n"},
+                {"pr.md": '리뷰 결과\n문제 없음\n결론: PASS\nMUST FIX: 0\n'},
             )
             rep = aggregate_runs([r1, r2])
             self.assertEqual(rep.run_count, 2)
@@ -68,7 +68,7 @@ class TestAggregateBasic(unittest.TestCase):
                 runs.append(_make_run_dir_ledger(
                     tmp, "s1", f"run-c{i:07d}",
                     _run_events("impl", [_step("impl-validator", "pr.md")]),
-                    {"pr.md": f"리뷰\n결론\n{verdict}\n"},
+                    {"pr.md": f"리뷰\n결론\n결론: {verdict}\nMUST FIX: 0\n"},
                 ))
             rep = aggregate_runs(runs)
             self.assertEqual(rep.agent_conclusions["impl-validator"]["FAIL"], 3)
@@ -107,7 +107,7 @@ class TestEscalateAndBlocked(unittest.TestCase):
                 _run_events("design", [
                     _step("architecture-validator", "av.md", mode="REVIEW"),
                 ]),
-                {"av.md": "설계 검토\n외부 검증 불가\nESCALATE\n"},
+                {"av.md": '설계 검토\n외부 검증 불가\n결론: ESCALATE\nMUST FIX: 0\n'},
             )
             rep = aggregate_runs([r])
             self.assertEqual(rep.escalate_count, 1)
@@ -121,7 +121,7 @@ class TestEscalateAndBlocked(unittest.TestCase):
                 _run_events("impl", [
                     _step("engineer", "e.md", mode="POLISH"),
                 ]),
-                {"e.md": "구현 보강 중단\n외부 의존 미해결\nIMPLEMENTATION_ESCALATE\n"},
+                {"e.md": '구현 보강 중단\n외부 의존 미해결\n결론: IMPLEMENTATION_ESCALATE\nMUST FIX: 0\n'},
             )
             rep = aggregate_runs([r])
             self.assertEqual(rep.escalate_count, 1)
@@ -246,7 +246,7 @@ class TestWasteTop(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             # 연속 동일 agent + enum=FAIL(ADVANCE 제외) + 동일 prose → RETRY_SAME_FAIL
-            same = "동일 실패 반복\nFAIL\n"
+            same = '동일 실패 반복\n결론: FAIL\nMUST FIX: 0\n'
             runs = []
             for i in range(2):
                 runs.append(_make_run_dir_ledger(
@@ -294,7 +294,7 @@ class TestWasteTop(unittest.TestCase):
                         ),
                     ],
                 ),
-                {"v.md": "동일 실패 반복\nFAIL\n"},
+                {"v.md": '동일 실패 반복\n결론: FAIL\nMUST FIX: 0\n'},
             )
             missing = _make_run_dir_ledger(
                 tmp,
@@ -313,7 +313,7 @@ class TestWasteTop(unittest.TestCase):
 
 class TestImprovementCandidates(unittest.TestCase):
     def _run_with_retry_waste(self, tmp: Path, rid: str) -> Path:
-        same = "동일 실패 반복\nFAIL\n"
+        same = '동일 실패 반복\n결론: FAIL\nMUST FIX: 0\n'
         return _make_run_dir_ledger(
             tmp, "s1", rid,
             _run_events("impl", [
@@ -393,7 +393,7 @@ class TestEntryPointFilter(unittest.TestCase):
             _make_run_dir_ledger(
                 tmp, "s1", "run-j0000002",
                 _run_events("design", [_step("module-architect", "m.md")]),
-                {"m.md": "설계\nPASS\n"},
+                {"m.md": '설계\n결론: PASS\nMUST FIX: 0\n'},
             )
             sessions_root = tmp / ".claude" / "harness-state" / ".sessions"
             rep_all = aggregate_sessions(sessions_root)
@@ -410,7 +410,7 @@ class TestRenderAndCli(unittest.TestCase):
             r = _make_run_dir_ledger(
                 tmp, "s1", "run-k0000001",
                 _run_events("impl", [_step("impl-validator", "pr.md")]),
-                {"pr.md": "리뷰\nFAIL\n"},
+                {"pr.md": '리뷰\n결론: FAIL\nMUST FIX: 0\n'},
             )
             md = render_markdown(aggregate_runs([r]))
             self.assertIn("impl-validator", md)
@@ -433,7 +433,7 @@ class TestRenderAndCli(unittest.TestCase):
                                  "url": "https://github.com/o/r/pull/7",
                                  "ts": "2026-06-01T00:08:00Z"},
                             ]),
-                {"pr.md": "리뷰\nPASS\n"},
+                {"pr.md": '리뷰\n결론: PASS\nMUST FIX: 0\n'},
             )
             md = render_markdown(aggregate_runs([r]))
             self.assertIn("PR 머지 성공률: **100.0%**", md)
@@ -445,7 +445,7 @@ class TestRenderAndCli(unittest.TestCase):
             _make_run_dir_ledger(
                 tmp, "s1", "run-l0000001",
                 _run_events("impl", [_step("impl-validator", "pr.md")]),
-                {"pr.md": "리뷰\nFAIL\n"},
+                {"pr.md": '리뷰\n결론: FAIL\nMUST FIX: 0\n'},
             )
             sessions_root = tmp / ".claude" / "harness-state" / ".sessions"
             rc = main([str(sessions_root)])
@@ -458,7 +458,7 @@ class TestRenderAndCli(unittest.TestCase):
             _make_run_dir_ledger(
                 tmp, "s1", "run-r0000001",
                 _run_events("impl", [_step("impl-validator", "pr.md")]),
-                {"pr.md": "리뷰\nPASS\n"},
+                {"pr.md": '리뷰\n결론: PASS\nMUST FIX: 0\n'},
             )
             sessions_root = tmp / ".claude" / "harness-state" / ".sessions"
             rc = main([str(sessions_root), "--repo", str(tmp)])
@@ -473,7 +473,7 @@ class TestRenderAndCli(unittest.TestCase):
             _make_run_dir_ledger(
                 tmp, "s1", "run-m0000001",
                 _run_events("impl", [_step("impl-validator", "pr.md")]),
-                {"pr.md": "리뷰\nPASS\n"},
+                {"pr.md": '리뷰\n결론: PASS\nMUST FIX: 0\n'},
             )
             sessions_root = tmp / ".claude" / "harness-state" / ".sessions"
             rc = main([str(sessions_root), "--json"])

@@ -32,7 +32,7 @@ class CodebaseSanityWorkflowTests(unittest.TestCase):
         with TemporaryDirectory() as td:
             run_dir = Path(td)
             (run_dir / "impl-validator-CODEBASE_SANITY.md").write_text(
-                "Epic semantic scope clean.\n\nPASS\n", encoding="utf-8"
+                'Epic semantic scope clean.\n\n결론: PASS\nMUST FIX: 0\n', encoding="utf-8"
             )
             slot = {
                 "run_id": "run-1062abcd",
@@ -63,7 +63,7 @@ class CodebaseSanityWorkflowTests(unittest.TestCase):
         with TemporaryDirectory() as td:
             run_dir = Path(td)
             (run_dir / "impl-validator-CODEBASE_SANITY.md").write_text(
-                "Affected scope clean.\n\nPASS\n", encoding="utf-8"
+                'Affected scope clean.\n\n결론: PASS\nMUST FIX: 0\n', encoding="utf-8"
             )
             slot = {
                 "run_id": "run-1062dcba",

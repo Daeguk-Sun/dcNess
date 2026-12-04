@@ -18,3 +18,5 @@ model: opus
 1. [`docs/plugin/agents/module-architect/module-architect-agent.md`](../docs/plugin/agents/module-architect/module-architect-agent.md)를 읽는다.
 2. 그 문서의 목적, 판단 축, 권한 경계, 완료 기준을 기준으로 작업한다.
 3. 구현 계획과 계약 전파 결과는 `docs/plugin/agents/module-architect/templates/`의 템플릿을 따른다.
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.

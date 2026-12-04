@@ -68,7 +68,7 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
         mode: str | None,
         conclusion: str = "PASS",
     ) -> None:
-        prose = f"{agent} complete\n\n{conclusion}\n"
+        prose = f"{agent} complete\n\n결론: {conclusion}\nMUST FIX: 0\n"
         path = (
             session_state.run_dir(SID, RID, base_dir=self.base)
             / f"{agent}-{mode or 'default'}.md"
@@ -576,7 +576,7 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
 
     def _complete_orphan(self, agent: str, mode: str | None) -> None:
         """시작 기록 없이 완료 기록만 남긴다 — 다른 run 에서 시작한 경우 (#1225)."""
-        prose = f"{agent} complete\n\nPASS\n"
+        prose = f"{agent} complete\n\n결론: PASS\nMUST FIX: 0\n"
         path = (
             session_state.run_dir(SID, RID, base_dir=self.base)
             / f"{agent}-{mode or 'default'}.md"
@@ -672,7 +672,7 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
                 agent=agent,
                 mode=mode,
             )
-            prose = f"{agent} complete\n\nPASS\n"
+            prose = f"{agent} complete\n\n결론: PASS\nMUST FIX: 0\n"
             path = (
                 session_state.run_dir(SID, open_rid, base_dir=self.base)
                 / f"{agent}-{mode or 'default'}.md"
@@ -735,13 +735,13 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
         run_dir = self.base / "legacy-run"
         run_dir.mkdir()
         (run_dir / "module-architect-CARTOGRAPHY_REFRESH.md").write_text(
-            "legacy close mode\n\nPASS\n",
+            'legacy close mode\n\n결론: PASS\nMUST FIX: 0\n',
             encoding="utf-8",
         )
 
         self.assertFalse(session_state._run_has_module_architect_pass(run_dir))
         (run_dir / "module-architect.md").write_text(
-            "actual design\n\nPASS\n",
+            'actual design\n\n결론: PASS\nMUST FIX: 0\n',
             encoding="utf-8",
         )
         self.assertTrue(session_state._run_has_module_architect_pass(run_dir))

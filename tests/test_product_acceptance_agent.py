@@ -82,7 +82,7 @@ class ProductAcceptanceAgentContractTests(unittest.TestCase):
             self.assertIn(mode, text)
         for enum in ("PASS", "FAIL", "ESCALATE"):
             self.assertRegex(text, rf"\b{enum}\b")
-        self.assertIn("마지막 단락", text)
+        self.assertIn("결론: <ENUM>", text)
 
     def test_prompt_uses_shared_agent_doc_sections(self) -> None:
         text = self.prompt.read_text(encoding="utf-8")

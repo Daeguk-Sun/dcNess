@@ -110,7 +110,7 @@ module-architect epic-batch 또는 revision mode 산출물을 읽기 전용으�
 
 ## 결론과 보고
 
-마지막 단락에 `PASS`, `FAIL`, `ESCALATE` 중 하나를 명확히 쓴다. 보고는 자유 prose지만 Must finding에는 위치, 영향, 분류, 다음 행동이 있어야 한다. `SYSTEM_BOUNDARY`가 없더라도 `TASK_LOCAL` Must finding이 미해소면 결론은 `FAIL`이다.
+결론 줄에 `PASS`, `FAIL`, `ESCALATE` 중 하나를 명확히 쓴다. 보고는 자유 prose지만 Must finding에는 위치, 영향, 분류, 다음 행동이 있어야 한다. `SYSTEM_BOUNDARY`가 없더라도 `TASK_LOCAL` Must finding이 미해소면 결론은 `FAIL`이다.
 
 FAIL / ESCALATE 판단 노트와 재검증 delta-first 보고는 [`../_shared/validation-reporting-guidance.md`](../_shared/validation-reporting-guidance.md)를 따른다. 이 가이드는 출력 schema 가 아니라 메인이 다음 행동을 판단할 수 있게 실패 사실, 판단 근거, 재검증 변화량을 드러내는 의미 요구다.
 
@@ -120,3 +120,7 @@ retry 또는 재검증 호출이어도 validator 는 재시도를 계속할지 �
 
 - [`templates/review-report.md`](templates/review-report.md)
 - [`references/finding-examples.md`](references/finding-examples.md)
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.
+
+이 검증 agent는 미해결 필수 수정 항목이 없어도 `MUST FIX: 0`을 명시한다.

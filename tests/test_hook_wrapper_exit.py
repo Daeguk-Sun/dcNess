@@ -110,7 +110,7 @@ class CatastrophicGateWrapperExitTests(unittest.TestCase):
         from harness.session_state import run_dir
         run_path = run_dir(self.sid, self.rid, base_dir=self.base)
         (run_path / "module-architect.md").write_text(
-            "## 결론\nPASS\n", encoding="utf-8",
+            '## 결론\n결론: PASS\nMUST FIX: 0\n', encoding="utf-8",
         )
         result = _run_wrapper(
             "catastrophic-gate.sh",

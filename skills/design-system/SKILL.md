@@ -66,7 +66,7 @@ revision mode 에서는 full design pack 이 완료됐더라도 전체 재생성
 
 ## 결론 enum
 
-마지막 단락에는 아래 중 하나를 명시한다.
+결론 줄에는 아래 중 하나를 명시한다.
 
 - `DESIGN_SYSTEM_PR_MERGED` — stage 2 full design pack 이 PR 로 머지됐고 다음 작업은 `/impl` 이다.
 - `ESCALATE` — 스택 합의, system checkpoint, validator finding, PR/merge 실패 등 메인이 임의로 진행하면 안 되는 조건이다.
@@ -77,3 +77,5 @@ revision mode 에서는 full design pack 이 완료됐더라도 전체 재생성
 - 분기 규칙: [`../design/design-routing.md`](../design/design-routing.md)
 - 산출물 지도: [`../../docs/plugin/deliverables-map.md`](../../docs/plugin/deliverables-map.md)
 - public surface 계약: [`../../docs/plugin/positioning.md`](../../docs/plugin/positioning.md)
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.

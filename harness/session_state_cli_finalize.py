@@ -64,6 +64,7 @@ def _cli_end_step(args: Any) -> int:
     skill 자동 수혜 — skill prompt 안에 별도 요약 instruction 쓸 필요 0.
     """
     from harness.signal_io import write_prose
+    from harness.report_conclusion import parse_report
 
     sid = auto_detect_session_id()
     rid = auto_detect_run_id()
@@ -150,8 +151,12 @@ def _cli_end_step(args: Any) -> int:
             print("[session_state] empty prose (hook staged)", file=sys.stderr)
             return 1
 
-    # 자유서술 방식 (이슈 #280/#284) — 메인 Claude 가 prose 자체를 직접 읽고 분기 결정.
-    # stdout 은 sentinel "PROSE_LOGGED" 로 통일. 옛 enum 기계 추출은 폐기.
+    result = parse_report(prose, agent=agent)
+    if result.error:
+        print(result.error, file=sys.stderr)
+        return 1
+
+    # 결론 줄 검증 뒤 본문은 메인이 읽고 분기한다. stdout 기록 sentinel은 유지한다.
     agent_label = agent if not mode else f"{agent}:{mode}"
 
     print("PROSE_LOGGED")
@@ -232,9 +237,8 @@ def _has_unresolved_must_fix(steps: list, latest_steps: list) -> bool:
     적으면 한쪽만 고쳐져 리포트와 finalize 가 서로 다른 답을 낸다.
     """
     try:
+        from harness.report_conclusion import parse_report
         from harness.run_review import (
-            _extract_conclusion_enum,
-            gate_verdict_from_prose,
             unresolved_must_fix_flags,
         )
     except Exception:  # nosec B110 - fail-open: 판정 불가 시 기존 동작 유지
@@ -254,7 +258,7 @@ def _has_unresolved_must_fix(steps: list, latest_steps: list) -> bool:
                 prose = ""
         if not prose:
             prose = str(step.get("prose_excerpt") or "")
-        return gate_verdict_from_prose(_extract_conclusion_enum(prose) or "", prose)
+        return parse_report(prose, agent=step.get("agent")).conclusion
 
     rounds = [
         (
@@ -317,9 +321,19 @@ def _cli_finalize_run(args: Any) -> int:
     # sticky 로 남아 PASS final step 임에도 caveat 진입했음. 같은 (agent, mode) 의
     # *마지막* 발생만 평가해서 후속 step 에서 해소된 신호를 정합 처리.
     latest_steps = _latest_step_per_role(steps)
-    has_ambiguous = any(s.get("enum") == "AMBIGUOUS" for s in latest_steps)
-    # issue #1203 — 재리뷰 체인으로 해소된 MUST FIX 인용은 미해결로 세지 않는다.
-    # 같은 (agent, mode) 의 마지막 step 만 보면 PASS 라운드의 인용이 그대로 남는다.
+    from harness.report_conclusion import parse_report
+
+    errors = []
+    for step in latest_steps:
+        try:
+            prose = Path(str(step.get("prose_file"))).read_text(encoding="utf-8")
+        except OSError:
+            prose = ""
+        result = parse_report(prose, agent=step.get("agent"))
+        if result.error:
+            errors.append(result.error)
+    has_ambiguous = bool(errors) or any(s.get("enum") == "AMBIGUOUS" for s in latest_steps)
+    # 같은 역할의 후속 clean PASS가 이전 라운드의 finding을 해소한다.
     has_must_fix = _has_unresolved_must_fix(steps, latest_steps)
 
     # DCN-CHG-20260430-25: --expected-steps 검증 — skill 이 정상 시퀀스 step 수
@@ -338,6 +352,7 @@ def _cli_finalize_run(args: Any) -> int:
         "session_id": sid,
         "steps": steps,
         "has_ambiguous": has_ambiguous,
+        "conclusion_errors": errors,
         "has_must_fix": has_must_fix,
         "step_count": len(steps),
     }

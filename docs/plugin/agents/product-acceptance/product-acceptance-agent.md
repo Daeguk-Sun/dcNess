@@ -222,7 +222,7 @@ epic 구현 완료 후 호출된다. 여러 story 가 합쳐졌을 때 Epic 완�
 - EPIC 검수 보고에는 epic이 인수한 capability 상태, affected Root 좌표, 상태 증거, route-only refresh 또는 system backpressure 여부를 포함한다.
 - journey를 직접 실행했으면 receipt 경로, 판정, 사람 확인 잔여 목록만 포함하고 화면 dump 원본은 메인 보고에 싣지 않는다.
 
-마지막 단락에는 `PASS`, `FAIL`, `ESCALATE` 중 하나를 쓴다.
+결론 줄에는 `PASS`, `FAIL`, `ESCALATE` 중 하나를 쓴다.
 
 - `PASS`: 현재 mode 의 Must 검수 기준이 증거로 닫혔다. NICE TO HAVE 는 별도 후속으로만 남긴다.
 - `FAIL`: gap 이 있으며, 각 gap 은 기준 문서/증거/누락 사실/후속 분기를 포함한다.
@@ -232,3 +232,7 @@ epic 구현 완료 후 호출된다. 여러 story 가 합쳐졌을 때 Epic 완�
 
 - 별도 template 은 아직 없다. 자유서술 방식 원칙에 따라 의미와 근거를 우선한다.
 - agent 문서 작성 기준: [`../_shared/agent-doc-format.md`](../_shared/agent-doc-format.md)
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.
+
+이 검증 agent는 미해결 필수 수정 항목이 없어도 `MUST FIX: 0`을 명시한다.

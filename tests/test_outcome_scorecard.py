@@ -45,7 +45,7 @@ def _write_run(
         / run_id
     )
     run_dir.mkdir(parents=True, exist_ok=True)
-    prose = f"독립 검토 결과\n{verdict}\n"
+    prose = f"독립 검토 결과\n결론: {verdict}\nMUST FIX: 0\n"
     prose_path = run_dir / "impl-validator.md"
     prose_path.write_text(prose, encoding="utf-8")
     events = [
@@ -106,7 +106,7 @@ def _write_run(
             ]
         )
     if future_verdict is not None:
-        future_prose = f"cutoff 이후 독립 검토\n{future_verdict}\n"
+        future_prose = f"cutoff 이후 독립 검토\n결론: {future_verdict}\nMUST FIX: 0\n"
         future_prose_path = run_dir / "impl-validator-future.md"
         future_prose_path.write_text(future_prose, encoding="utf-8")
         events.append(

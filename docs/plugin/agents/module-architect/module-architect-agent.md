@@ -116,8 +116,10 @@ module-architect가 기존 표면을 새 표면으로 대체하거나 refactor/m
 
 ## 결론과 보고
 
-마지막 단락에 `PASS`, `SYSTEM_CHECKPOINT_REQUIRED`, `SPEC_GAP_FOUND`, `ESCALATE`, `NEW_DEP_ESCALATE` 중 하나를 명확히 쓴다. module-architect 자율 범위의 architecture/decision/owner/scope/acceptance gap이 열린 채 남으면 `SPEC_GAP_FOUND`이며 PASS가 아니다. 보고에는 작성 파일, task 수, 의존 순서, Story 완료 시 실제 검증되는 동작, 첫 동작 증거 지점, 계약 변경 여부(module/decision), owner/entrypoint 요약 여부, 모듈 설계 원칙 적용 증거를 포함한다. revision mode 보고에는 개정 의도, 영향 산출물, 보존한 impl task, 순서 변경 여부, 파생 drift 체크 결과를 함께 남긴다. `SYSTEM_CHECKPOINT_REQUIRED` 일 때는 바꿔야 하는 기존 모듈 경계·도메인 invariant·storage policy·public API boundary·기존 전역 decision 과 그 근거를 함께 쓴다.
+결론 줄에 `PASS`, `SYSTEM_CHECKPOINT_REQUIRED`, `SPEC_GAP_FOUND`, `ESCALATE`, `NEW_DEP_ESCALATE` 중 하나를 명확히 쓴다. module-architect 자율 범위의 architecture/decision/owner/scope/acceptance gap이 열린 채 남으면 `SPEC_GAP_FOUND`이며 PASS가 아니다. 보고에는 작성 파일, task 수, 의존 순서, Story 완료 시 실제 검증되는 동작, 첫 동작 증거 지점, 계약 변경 여부(module/decision), owner/entrypoint 요약 여부, 모듈 설계 원칙 적용 증거를 포함한다. revision mode 보고에는 개정 의도, 영향 산출물, 보존한 impl task, 순서 변경 여부, 파생 drift 체크 결과를 함께 남긴다. `SYSTEM_CHECKPOINT_REQUIRED` 일 때는 바꿔야 하는 기존 모듈 경계·도메인 invariant·storage policy·public API boundary·기존 전역 decision 과 그 근거를 함께 쓴다.
 
 ## 템플릿과 참고 문서
 
 - [`templates/impl-task.md`](templates/impl-task.md)
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.

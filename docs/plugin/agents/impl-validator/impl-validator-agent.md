@@ -159,7 +159,7 @@ UI/API/CLI entrypoint 를 만지는 diff 는 새 flow append 인지, owner modul
 
 ## 결론과 보고
 
-마지막 단락에 `PASS`, `FAIL`, `ESCALATE` 중 하나를 쓴다. FAIL에서는 finding별 증거와 `[spec-gap]` / `[quality-gap]` 를 남긴다. 두 class가 섞이면 spec-gap 우선 재진입이 가능하도록 가장 먼저 보인다.
+결론 줄에 `PASS`, `FAIL`, `ESCALATE` 중 하나를 쓴다. FAIL에서는 finding별 증거와 `[spec-gap]` / `[quality-gap]` 를 남긴다. 두 class가 섞이면 spec-gap 우선 재진입이 가능하도록 가장 먼저 보인다.
 
 FAIL / ESCALATE 판단 노트와 재검증 delta-first 보고는 [`../_shared/validation-reporting-guidance.md`](../_shared/validation-reporting-guidance.md)를 따른다. 이 가이드는 출력 schema 가 아니라 메인이 다음 행동을 판단할 수 있게 실패 사실, 판단 근거, 재검증 변화량을 드러내는 의미 요구다.
 
@@ -167,3 +167,7 @@ FAIL / ESCALATE 판단 노트와 재검증 delta-first 보고는 [`../_shared/va
 
 - [`templates/validation-report.md`](templates/validation-report.md)
 - [`references/finding-classes.md`](references/finding-classes.md)
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.
+
+이 검증 agent는 미해결 필수 수정 항목이 없어도 `MUST FIX: 0`을 명시한다.

@@ -75,3 +75,5 @@ flowchart TB
 - tech-review 통과 + 사용자 OK → `/spec` Step 5 로 복귀해 PRD 최종화
 - tech-review 실패 (FAIL / ESCALATE) → 메인 + 사용자 patch 토론 → Step 1 재진입 또는 사용자 위임
 - tech-review 완료 후 *기술 자체 폐기* 결정 → `/spec` 재진입 (PRD 자체 수정)
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.

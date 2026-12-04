@@ -161,9 +161,9 @@ class ValidatorTimeoutContractTests(unittest.TestCase):
     @staticmethod
     def _progressing_command(provider: str) -> str:
         final_output = (
-            "printf 'Validator prose\\n\\nPASS\\n' > \"$out\"\n"
+            "printf 'Validator prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > \"$out\"\n"
             if provider == "codex"
-            else "printf 'Validator prose\\n\\nPASS\\n'\n"
+            else "printf 'Validator prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'\n"
         )
         return (
             "i=0\n"

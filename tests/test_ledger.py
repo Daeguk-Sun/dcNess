@@ -176,9 +176,9 @@ class AppendEventTests(unittest.TestCase):
             # 디스크에 위조 step_completed 가 안 남음
             self.assertEqual(ledger.read_step_completed(_SID, _RID, base_dir=base), [])
             # 정당 경로(append_step_completed)는 receipt 동반으로 생성
-            prose_path = _write_prose_file(base, "r.md", "p")
+            prose_path = _write_prose_file(base, "r.md", 'p\n결론: PASS\nMUST FIX: 0\n')
             rec = _append_step_completed(
-                _SID, _RID, "real", None, "PROSE_LOGGED", "p", prose_path, base_dir=base)
+                _SID, _RID, "real", None, "PROSE_LOGGED", 'p\n결론: PASS\nMUST FIX: 0\n', prose_path, base_dir=base)
             self.assertEqual(rec["event"], "step_completed")
             self.assertIn("sha256", rec)
             self.assertEqual(len(ledger.read_step_completed(_SID, _RID, base_dir=base)), 1)
@@ -218,7 +218,7 @@ class ReadEventsTests(unittest.TestCase):
             _seed_run(base)
             lp = ledger.ledger_path(_SID, _RID, base_dir=base)
             valid = _receipt_fields(base, "valid.md", "valid")
-            mismatch_path = _write_prose_file(base, "mismatch.md", "actual")
+            mismatch_path = _write_prose_file(base, "mismatch.md", 'actual\n결론: PASS\nMUST FIX: 0\n')
             missing_path = run_dir(_SID, _RID, base_dir=base) / "missing.md"
             lp.write_text(
                 json.dumps({"event": "step_completed", "ts": "2026-05-01T10:00:00+00:00",
@@ -273,10 +273,10 @@ class ReadStepCompletedTests(unittest.TestCase):
                 base_dir=base,
                 agent="engineer",
             )
-            prose_path = _write_prose_file(base, "engineer.md", "## 결론\n구현 완료")
+            prose_path = _write_prose_file(base, "engineer.md", '## 결론\n구현 완료\n결론: PASS\nMUST FIX: 0\n')
             _append_step_completed(
                 _SID, _RID, "engineer", None, "PROSE_LOGGED",
-                "## 결론\n구현 완료", prose_path, base_dir=base,
+                '## 결론\n구현 완료\n결론: PASS\nMUST FIX: 0\n', prose_path, base_dir=base,
             )
             steps = ledger.read_step_completed(_SID, _RID, base_dir=base)
             self.assertEqual(len(steps), 1)
@@ -289,15 +289,15 @@ class CountStepCompletedTests(unittest.TestCase):
         with TemporaryDirectory() as d:
             base = Path(d)
             _seed_run(base)
-            p0 = _write_prose_file(base, "e.md", "x")
-            p1 = _write_prose_file(base, "e1.md", "y")
-            p2 = _write_prose_file(base, "ep.md", "z")
+            p0 = _write_prose_file(base, "e.md", 'x\n결론: PASS\nMUST FIX: 0\n')
+            p1 = _write_prose_file(base, "e1.md", 'y\n결론: PASS\nMUST FIX: 0\n')
+            p2 = _write_prose_file(base, "ep.md", 'z\n결론: PASS\nMUST FIX: 0\n')
             _append_step_completed(
-                _SID, _RID, "engineer", "IMPL", "PROSE_LOGGED", "x", p0, base_dir=base)
+                _SID, _RID, "engineer", "IMPL", "PROSE_LOGGED", 'x\n결론: PASS\nMUST FIX: 0\n', p0, base_dir=base)
             _append_step_completed(
-                _SID, _RID, "engineer", "IMPL", "PROSE_LOGGED", "y", p1, base_dir=base)
+                _SID, _RID, "engineer", "IMPL", "PROSE_LOGGED", 'y\n결론: PASS\nMUST FIX: 0\n', p1, base_dir=base)
             _append_step_completed(
-                _SID, _RID, "engineer", "POLISH", "PROSE_LOGGED", "z", p2, base_dir=base)
+                _SID, _RID, "engineer", "POLISH", "PROSE_LOGGED", 'z\n결론: PASS\nMUST FIX: 0\n', p2, base_dir=base)
             self.assertEqual(
                 ledger.count_step_completed(_SID, _RID, "engineer", "IMPL", base_dir=base), 2)
             self.assertEqual(
@@ -319,15 +319,14 @@ class Sha256Tests(unittest.TestCase):
 class ExtractEvidenceTests(unittest.TestCase):
     def test_extracts_backticked_paths(self) -> None:
         prose = (
-            "구현 완료. `harness/ledger.py` 신규 + `tests/test_ledger.py` 추가.\n"
-            "관련 없는 텍스트."
+            '구현 완료. `harness/ledger.py` 신규 + `tests/test_ledger.py` 추가.\n관련 없는 텍스트.\n결론: PASS\nMUST FIX: 0\n'
         )
         paths = ledger.extract_evidence_paths(prose)
         self.assertIn("harness/ledger.py", paths)
         self.assertIn("tests/test_ledger.py", paths)
 
     def test_extracts_pr_reference(self) -> None:
-        prose = "PR https://github.com/alruminum/dcNess/pull/588 생성"
+        prose = 'PR https://github.com/alruminum/dcNess/pull/588 생성\n결론: PASS\nMUST FIX: 0\n'
         paths = ledger.extract_evidence_paths(prose)
         self.assertTrue(
             any("pull/588" in p for p in paths),
@@ -335,7 +334,7 @@ class ExtractEvidenceTests(unittest.TestCase):
         )
 
     def test_no_false_positive_on_prose(self) -> None:
-        prose = "그냥 설명문. 파일 경로 없음. 정상 동작 확인."
+        prose = '그냥 설명문. 파일 경로 없음. 정상 동작 확인.\n결론: PASS\nMUST FIX: 0\n'
         paths = ledger.extract_evidence_paths(prose)
         self.assertEqual(paths, [])
 
@@ -363,7 +362,7 @@ class InferNextActionTests(unittest.TestCase):
 
 class BuildReceiptTests(unittest.TestCase):
     def test_receipt_fields(self) -> None:
-        prose = "## 결론\nimpl-validator PASS. MUST FIX 없음.\n수용 기준 충족."
+        prose = '## 결론\nimpl-validator PASS. MUST FIX 없음.\n수용 기준 충족.\n결론: PASS\nMUST FIX: 0\n'
         prose_path = "/tmp/impl-validator.md"
         r = ledger.build_receipt(
             "impl-validator", None, "PROSE_LOGGED", prose, prose_path
@@ -376,16 +375,16 @@ class BuildReceiptTests(unittest.TestCase):
         self.assertIn("must_fix", r)
         self.assertFalse(r["must_fix"])  # "MUST FIX 없음"
 
-    def test_no_format_enforcement(self) -> None:
-        """agent prose 형식 강제 안 함 — 임의 텍스트도 receipt 생성."""
+    def test_body_format_is_free(self) -> None:
+        """본문 형식은 자유이며 결론 줄만 검증한다."""
         r = ledger.build_receipt(
-            "engineer", "IMPL", "PROSE_LOGGED", "아무 자유 텍스트", "/tmp/x.md"
+            "engineer", "IMPL", "PROSE_LOGGED", '아무 자유 텍스트\n결론: PASS\nMUST FIX: 0\n', "/tmp/x.md"
         )
-        self.assertEqual(r["sha256"], ledger.sha256_text("아무 자유 텍스트"))
+        self.assertEqual(r["sha256"], ledger.sha256_text("아무 자유 텍스트\n결론: PASS\nMUST FIX: 0\n"))
         self.assertIsInstance(r["evidence_paths"], list)
 
     def test_provider_field_is_optional(self) -> None:
-        prose = "## 결론\n구현 완료."
+        prose = '## 결론\n구현 완료.\n결론: PASS\nMUST FIX: 0\n'
         r = ledger.build_receipt(
             "engineer",
             "IMPL",
@@ -407,7 +406,7 @@ class AppendStepCompletedTests(unittest.TestCase):
         with TemporaryDirectory() as d:
             base = Path(d)
             _seed_run(base)
-            prose = "## 결론\n구현 완료. `harness/ledger.py` 작성."
+            prose = '## 결론\n구현 완료. `harness/ledger.py` 작성.\n결론: PASS\nMUST FIX: 0\n'
             prose_path = _write_prose_file(base, "engineer-IMPL.md", prose)
             rec = _append_step_completed(
                 _SID, _RID, "engineer", "IMPL", "PROSE_LOGGED",
@@ -430,7 +429,7 @@ class AppendStepCompletedTests(unittest.TestCase):
             prose = (
                 "## Findings\n"
                 "- `docs/prd.md:10` acceptance gap.\n\n"
-                "FAIL\n"
+                '결론: FAIL\nMUST FIX: 0\n'
             )
             prose_path = _write_prose_file(base, "product-acceptance-STORY_ACCEPTANCE.md", prose)
             rec = _append_step_completed(
@@ -453,9 +452,9 @@ class ReadAtPathTests(unittest.TestCase):
         with TemporaryDirectory() as d:
             base = Path(d)
             _seed_run(base)
-            prose_path = _write_prose_file(base, "e.md", "x")
+            prose_path = _write_prose_file(base, "e.md", 'x\n결론: PASS\nMUST FIX: 0\n')
             _append_step_completed(
-                _SID, _RID, "engineer", None, "PROSE_LOGGED", "x", prose_path, base_dir=base)
+                _SID, _RID, "engineer", None, "PROSE_LOGGED", 'x\n결론: PASS\nMUST FIX: 0\n', prose_path, base_dir=base)
             rd = run_dir(_SID, _RID, base_dir=base)
             events = ledger.read_events_at(rd)
             self.assertEqual([e["event"] for e in events], ["run_started", "step_completed"])
@@ -470,10 +469,10 @@ class RenderStatusTests(unittest.TestCase):
         with TemporaryDirectory() as d:
             base = Path(d)
             _seed_run(base)
-            prose_path = _write_prose_file(base, "impl-validator.md", "## 결론\nPASS")
+            prose_path = _write_prose_file(base, "impl-validator.md", '## 결론\n결론: PASS\nMUST FIX: 0\n')
             _append_step_completed(
                 _SID, _RID, "impl-validator", None, "PROSE_LOGGED",
-                "## 결론\nPASS", prose_path, base_dir=base,
+                '## 결론\n결론: PASS\nMUST FIX: 0\n', prose_path, base_dir=base,
             )
             out = ledger.render_status(_SID, _RID, base_dir=base)
             self.assertIn(_RID, out)

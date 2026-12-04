@@ -41,7 +41,7 @@ def _run(
     agent: str = "build-worker",
     enum: str = "PASS",
     must_fix: bool = False,
-    prose: str = "## 결론\nPASS",
+    prose: str = '## 결론\n결론: PASS\nMUST FIX: 0\n',
 ) -> Path:
     started_event: dict[str, object] = {
         "event": "run_started",
@@ -236,7 +236,7 @@ class StoryFindingDedupTests(unittest.TestCase):
             epic = "epic-01-messaging"
             first = _write_task(root, epic, "01-list.md", "story-02-send")
             second = _write_task(root, epic, "02-compose.md", "story-02-send")
-            prose = "## 결론\nMUST FIX: 같은 경계 위반\nFAIL"
+            prose = '## 결론\nMUST FIX: 같은 경계 위반\n결론: FAIL\nMUST FIX: 1\n'
             _run(
                 root,
                 "sid",

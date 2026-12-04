@@ -36,7 +36,7 @@ UI 기준을 `docs/design-variants/`에 남긴다. 사람은 후보를 PICK하�
 - `PASS` — 필요한 PICK·승격·재생성·검사가 끝났다.
 - `ESCALATE` — 기준 충돌, seed 실패, 화면 ID 충돌, 사용자 중단처럼 임의 진행할 수 없다.
 
-마지막 단락에 결론 enum 하나를 명시한다.
+결론 줄에 결론 enum 하나를 명시한다.
 
 ## 권한
 
@@ -50,3 +50,5 @@ UI 기준을 `docs/design-variants/`에 남긴다. 사람은 후보를 PICK하�
 ## 호출자
 
 `/ux`, `/impl`, `/impl-loop`는 승격 절차를 복제하지 않고 이 스킬을 호출한다. `design: required` impl task에는 반환된 확정본과 node-id 매핑을 기록한다.
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.

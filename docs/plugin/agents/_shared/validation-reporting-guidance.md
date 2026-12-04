@@ -40,8 +40,10 @@ blocking 또는 confident escalation 으로 올리는 finding 은 위 사실 중
 - JSON, marker, 고정 schema, 필수 heading 강제는 도입하지 않는다.
 - `PASS` 단발에는 적용하지 않는다.
 - 전체 배경, 작업 과정, 통과 항목 나열을 피하고 메인이 다음 행동을 고르는 데 필요한 사실만 남긴다.
-- 결론 enum 은 각 agent 지침이 정한 대로 마지막 단락에 명확히 쓴다.
+- 결론 enum 은 각 agent 지침이 정한 대로 결론 줄에 명확히 쓴다.
 
 ## 참조
 
 - [`agent-doc-format.md`](agent-doc-format.md)
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.

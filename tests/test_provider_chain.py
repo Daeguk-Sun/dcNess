@@ -109,7 +109,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
                   printf 'DCNESS_SESSION_ID=%s\\n' "${DCNESS_SESSION_ID-}"
                   printf 'DCNESS_RUN_ID=%s\\n' "${DCNESS_RUN_ID-}"
                 } > "$ENV_CAPTURE"
-                printf 'Claude worker noisy Python prose\\n\\nPASS\\n'
+                printf 'Claude worker noisy Python prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'
                 """,
             )
 
@@ -194,7 +194,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
                   printf 'DCNESS_SESSION_ID=%s\\n' "${DCNESS_SESSION_ID-}"
                   printf 'DCNESS_RUN_ID=%s\\n' "${DCNESS_RUN_ID-}"
                 } > "$ENV_CAPTURE"
-                printf 'Claude worker degraded prose\\n\\nPASS\\n'
+                printf 'Claude worker degraded prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'
                 """,
             )
 
@@ -295,7 +295,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
                   printf 'DCNESS_SESSION_ID=%s\\n' "${DCNESS_SESSION_ID-}"
                   printf 'DCNESS_RUN_ID=%s\\n' "${DCNESS_RUN_ID-}"
                 } > "$ENV_CAPTURE"
-                printf 'Codex worker degraded prose\\n\\nPASS\\n' > "$out"
+                printf 'Codex worker degraded prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                 """,
             )
 
@@ -371,7 +371,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
                 #!/bin/sh
                 printf called > "$PROVIDER_CALLED"
                 cat >/dev/null
-                printf 'Claude validator degraded prose\\n\\nPASS\\n'
+                printf 'Claude validator degraded prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'
                 """,
             )
 
@@ -443,7 +443,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
                 done
                 printf called > "$PROVIDER_CALLED"
                 cat >/dev/null
-                printf 'Codex validator degraded prose\\n\\nPASS\\n' > "$out"
+                printf 'Codex validator degraded prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                 """,
             )
 
@@ -587,7 +587,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
                 cat > "$PROMPT_CAPTURE"
                 mkdir -p src
                 printf 'print("ok")\\n' > src/generated.py
-                printf 'Claude worker prose\\n\\nPASS\\n'
+                printf 'Claude worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'
                 """,
             )
             helper = tmp / "dcness-helper"
@@ -651,7 +651,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             )
             self.assertEqual(
                 prose_capture.read_text(encoding="utf-8"),
-                "Claude worker prose\n\nPASS\n",
+                'Claude worker prose\n\n결론: PASS\nMUST FIX: 0\n',
             )
             logs = list(
                 (
@@ -705,7 +705,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
                 printf 'outside boundary\\n' > hooks/catastrophic-gate.sh
                 git add hooks/catastrophic-gate.sh
                 git commit -q -m "[feature] committed boundary escape"
-                printf 'Committed worker prose\\n\\nPASS\\n'
+                printf 'Committed worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'
                 """,
             )
 
@@ -768,7 +768,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
                   printf 'DCNESS_SESSION_ID=%s\\n' "${DCNESS_SESSION_ID-}"
                   printf 'DCNESS_RUN_ID=%s\\n' "${DCNESS_RUN_ID-}"
                 } > "$ENV_CAPTURE"
-                printf 'Claude worker prose\\n\\nPASS\\n'
+                printf 'Claude worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'
                 """,
             )
             helper = tmp / "dcness-helper"
@@ -842,7 +842,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
                   printf 'DCNESS_SESSION_ID=%s\\n' "${DCNESS_SESSION_ID-}"
                   printf 'DCNESS_RUN_ID=%s\\n' "${DCNESS_RUN_ID-}"
                 } > "$ENV_CAPTURE"
-                printf 'Claude validator prose\\n\\nPASS\\n'
+                printf 'Claude validator prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'
                 """,
             )
             helper = tmp / "dcness-helper"
@@ -910,7 +910,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
                 """\
                 #!/bin/sh
                 cat >/dev/null
-                printf '검증 명령을 권한 때문에 실행하지 못했습니다.\\n\\nVALIDATION_BLOCKED\\n'
+                printf '검증 명령을 권한 때문에 실행하지 못했습니다.\\n\\n결론: VALIDATION_BLOCKED\\nMUST FIX: 0\\n'
                 """,
             )
 
@@ -975,7 +975,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             mkdir -p hooks src
             printf 'outside boundary\\n' > hooks/catastrophic-gate.sh
             printf 'inside boundary\\n' > src/generated.py
-            printf 'Codex worker prose\\n\\nPASS\\n' > "$out"
+            printf 'Codex worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
             """,
         )
 
@@ -1158,7 +1158,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             mkdir -p hooks src
             printf 'outside boundary\\n' > hooks/catastrophic-gate.sh
             printf 'inside boundary\\n' > src/generated.py
-            printf 'Claude worker prose\\n\\nPASS\\n'
+            printf 'Claude worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'
             """,
         )
 
@@ -1183,7 +1183,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
                 cat >/dev/null
                 mkdir -p src
                 printf 'bad\\n' > src/mutated.py
-                printf 'Claude validator prose\\n\\nPASS\\n'
+                printf 'Claude validator prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'
                 """,
             )
             helper = tmp / "dcness-helper"
@@ -1244,7 +1244,7 @@ class ImplementationChainTests(unittest.TestCase):
                 #!/bin/sh
                 printf called > "$PROVIDER_CALLED"
                 cat >/dev/null
-                printf 'Claude chain degraded prose\\n\\nPASS\\n'
+                printf 'Claude chain degraded prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'
                 """,
             )
 
@@ -1345,7 +1345,7 @@ class ImplementationChainTests(unittest.TestCase):
                 cat >/dev/null
                 mkdir -p src
                 printf 'ok\\n' > src/generated.py
-                printf 'Claude fallback prose\\n\\nPASS\\n'
+                printf 'Claude fallback prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'
                 """,
             )
             helper = tmp / "dcness-helper"
@@ -1386,7 +1386,7 @@ class ImplementationChainTests(unittest.TestCase):
             self.assertIn("provider codex-headless failed before workspace mutation", result.stderr)
             self.assertEqual(
                 prose_capture.read_text(encoding="utf-8"),
-                "Claude fallback prose\n\nPASS\n",
+                'Claude fallback prose\n\n결론: PASS\nMUST FIX: 0\n',
             )
             log_dir = (
                 project
@@ -1521,7 +1521,7 @@ class ImplementationChainTests(unittest.TestCase):
                 fi
                 printf '%s' "$prompt" > "$RETRY_PROMPT"
                 printf 'finished\\n' >> src/partial.py
-                printf 'Recovered worker prose\\n\\nPASS\\n' > "$out"
+                printf 'Recovered worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                 """,
             )
             helper = tmp / "dcness-helper"
@@ -1611,7 +1611,7 @@ class ImplementationChainTests(unittest.TestCase):
                   exit 0
                 fi
                 printf 'finished\\n' >> src/empty-recovery.py
-                printf 'Recovered worker prose\\n\\nPASS\\n' > "$out"
+                printf 'Recovered worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                 """,
             )
             helper = tmp / "dcness-helper"
@@ -1715,7 +1715,7 @@ class ImplementationChainTests(unittest.TestCase):
                 mkdir -p hooks src
                 printf 'attempt %s\\n' "$count" > hooks/catastrophic-gate.sh
                 printf 'partial %s\\n' "$count" > src/generated.py
-                printf 'Worker prose\\n\\nPASS\\n' > "$out"
+                printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                 """,
             )
             helper = tmp / "dcness-helper"
@@ -1840,7 +1840,7 @@ class ImplementationChainTests(unittest.TestCase):
                 mkdir -p hooks
                 printf 'attempt %s\\n' "$count" > hooks/catastrophic-gate.sh
                 printf 'java.net.SocketException: Operation not permitted\\n' >&2
-                printf 'Validation could not run.\\n\\nVALIDATION_BLOCKED\\n' > "$out"
+                printf 'Validation could not run.\\n\\n결론: VALIDATION_BLOCKED\\nMUST FIX: 0\\n' > "$out"
                 """,
             )
             helper = tmp / "dcness-helper"
@@ -1954,7 +1954,7 @@ class ImplementationChainTests(unittest.TestCase):
                 if [ "$count" -gt 1 ]; then
                   printf \"test('value', () => {});\\n\" > src/feature.test.ts
                 fi
-                printf 'Worker prose\\n\\nPASS\\n' > "$out"
+                printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                 """,
             )
             helper = tmp / "dcness-helper"
@@ -2060,7 +2060,7 @@ class ImplementationChainTests(unittest.TestCase):
                 if [ "$count" -eq 3 ]; then
                   printf "test('value', () => {});\\n" > src/committed.test.ts
                 fi
-                printf 'Worker prose\\n\\nPASS\\n' > "$out"
+                printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                 """,
             )
             helper = tmp / "dcness-helper"
@@ -2224,7 +2224,7 @@ class ChainWorkerConclusionTests(unittest.TestCase):
         ):
             with self.subTest(conclusion=conclusion), tempfile.TemporaryDirectory() as td:
                 result = self._run_chain_with_claude_prose(
-                    Path(td), f"worker stopped early\\n\\n{conclusion}\\n"
+                    Path(td), f"worker stopped early\\n\\n결론: {conclusion}\\nMUST FIX: 0\\n"
                 )
 
                 self.assertEqual(result.returncode, 76, result.stderr)
@@ -2235,7 +2235,7 @@ class ChainWorkerConclusionTests(unittest.TestCase):
     def test_pass_conclusion_still_reports_completion(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             result = self._run_chain_with_claude_prose(
-                Path(td), "worker finished the task\\n\\nPASS\\n"
+                Path(td), "worker finished the task\\n\\n결론: PASS\\nMUST FIX: 0\\n"
             )
 
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -2247,22 +2247,25 @@ class ChainWorkerConclusionTests(unittest.TestCase):
             result = self._run_chain_with_claude_prose(
                 Path(td),
                 "round 1 의 TESTS_FAIL 은 모두 근본 원인으로 닫혔습니다.\\n"
-                "lint/build/unit test 전부 green 입니다.\\n\\nPASS\\n",
+                "lint/build/unit test 전부 green 입니다.\\n\\n결론: PASS\\nMUST FIX: 0\\n",
             )
 
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("IMPLEMENTATION_COMPLETED", result.stderr)
             self.assertNotIn("IMPLEMENTATION_NOT_COMPLETED", result.stderr)
 
-    def test_unreadable_conclusion_completes_with_a_warning(self) -> None:
+    def test_unreadable_conclusion_cannot_complete(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             result = self._run_chain_with_claude_prose(
                 Path(td), "worker wrote prose without any conclusion label\\n"
             )
 
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("IMPLEMENTATION_COMPLETED", result.stderr)
-            self.assertIn("conclusion could not be read", result.stderr)
+            self.assertEqual(result.returncode, 76, result.stderr)
+            self.assertNotIn("IMPLEMENTATION_COMPLETED", result.stderr)
+            self.assertIn("결론 줄 없음", result.stderr)
+            self.assertNotIn("FALLBACK_TO_CLAUDE_MAIN", result.stderr)
+            self.assertNotIn("unclassified", result.stderr)
+            self.assertFalse((Path(td) / "helper-args.txt").exists())
 
     def test_non_pass_conclusion_does_not_fall_back_to_the_next_provider(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -2299,7 +2302,7 @@ class ChainWorkerConclusionTests(unittest.TestCase):
                   shift
                 done
                 cat >/dev/null
-                printf 'env probe failed before any source edit\\n\\nIMPLEMENTATION_ESCALATE\\n' > "$out"
+                printf 'env probe failed before any source edit\\n\\n결론: IMPLEMENTATION_ESCALATE\\nMUST FIX: 0\\n' > "$out"
                 """,
             )
             _write_executable(
@@ -2308,7 +2311,7 @@ class ChainWorkerConclusionTests(unittest.TestCase):
                 #!/bin/sh
                 printf called > "$CLAUDE_CALLED"
                 cat >/dev/null
-                printf 'should not run\\n\\nPASS\\n'
+                printf 'should not run\\n\\n결론: PASS\\nMUST FIX: 0\\n'
                 """,
             )
 

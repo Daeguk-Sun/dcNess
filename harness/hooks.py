@@ -1787,7 +1787,6 @@ def _close_validation_sequence_status(
     """
     try:
         from harness.ledger import read_step_completed
-        from harness.run_review import _extract_conclusion_enum
 
         steps = read_step_completed(sid, rid, base_dir=base_dir)
     except Exception:
@@ -1865,7 +1864,9 @@ def _close_validation_sequence_status(
             )
         except OSError:
             return None
-        return _extract_conclusion_enum(prose)
+        from harness.report_conclusion import parse_report
+        result = parse_report(prose, agent=step.get("agent"))
+        return result.conclusion or result.error
 
     validator_conclusion = conclusion_for(validator)
     if validator_conclusion != "PASS":
@@ -2044,6 +2045,19 @@ def _holds_auto_end_run(
         )
         print(json.dumps({"decision": "block", "reason": reason}))
         return True
+    from harness import ledger
+    from harness.report_conclusion import parse_report
+
+    receipts = ledger.read_step_completed(sid, rid, base_dir=base_dir)
+    if receipts:
+        prose_path = Path(str(receipts[-1].get("prose_file")))
+    else:
+        mode_suffix = f"-{last_mode}" if last_mode else ""
+        prose_path = Path(str(slot.get("run_dir") or "")) / f"{last_agent}{mode_suffix}.md"
+    result = parse_report(_read_or_empty(prose_path), agent=last_agent)
+    if result.error:
+        print(json.dumps({"decision": "block", "reason": result.error}))
+        return True
     # 종료 agent 의 통과는 run 끝이다. 단 CODEBASE_SANITY 와 마감 검수 대상 run 의
     # impl-validator 는 다음 검증 step 이 남아 있어 종료로 보지 않는다.
     if (
@@ -2052,25 +2066,7 @@ def _holds_auto_end_run(
         and slot.get("acceptance_required") is not True
     ):
         return False
-    rdir = slot.get("run_dir")
-    if not isinstance(rdir, str) or not rdir:
-        return False
-
-    mode_suffix = f"-{last_mode}" if last_mode else ""
-    prose_path = Path(rdir) / f"{last_agent}{mode_suffix}.md"
-    if not prose_path.is_file():
-        return False
-
-    # 결론 enum 추출 (run_review 의 패턴 재사용 — handle_stop 안 lazy import).
-    try:
-        from harness.run_review import _extract_conclusion_enum
-    except Exception:
-        return False
-    try:
-        prose = prose_path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return False
-    return _extract_conclusion_enum(prose) in _CONTINUE_ENUMS
+    return result.conclusion in _CONTINUE_ENUMS
 
 
 # ── CLI 진입점 (bash 훅 → python -m harness.hooks <subcommand>) ─────

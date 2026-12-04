@@ -83,7 +83,7 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
                         ;;
                     esac
                     printf 'java.net.SocketException: Operation not permitted\\n' >&2
-                    printf 'Validation could not run.\\n\\nVALIDATION_BLOCKED\\n' > "$out"
+                    printf 'Validation could not run.\\n\\n결론: VALIDATION_BLOCKED\\nMUST FIX: 0\\n' > "$out"
                     """
                 ),
                 encoding="utf-8",
@@ -210,7 +210,7 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
                     printf 'GRADLE_USER_HOME=%s\\n' "$GRADLE_TEST_HOME"
                     printf 'java.net.SocketException: Operation not permitted\\n'
                     printf 'Codex sandbox denied write to %s/caches/modules.lock\\n' "$GRADLE_TEST_HOME"
-                    printf 'Gradle validation blocked.\\n\\nVALIDATION_BLOCKED\\n' > "$out"
+                    printf 'Gradle validation blocked.\\n\\n결론: VALIDATION_BLOCKED\\nMUST FIX: 0\\n' > "$out"
                     """
                 ),
                 encoding="utf-8",
@@ -287,7 +287,7 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
             raw_log = tmp / "codex.log"
             receipt_path = tmp / "codex-sandbox-permission.json"
             prose.write_text(
-                "Gradle 검증 프로세스를 시작하지 못했습니다.\n\nVALIDATION_BLOCKED\n",
+                'Gradle 검증 프로세스를 시작하지 못했습니다.\n\n결론: VALIDATION_BLOCKED\nMUST FIX: 0\n',
                 encoding="utf-8",
             )
             raw_log.write_text(
@@ -371,7 +371,7 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
                 with self.subTest(name=name):
                     prose = tmp / f"{name}.md"
                     raw_log = tmp / f"{name}.log"
-                    prose.write_text("Blocked\n\nVALIDATION_BLOCKED\n", encoding="utf-8")
+                    prose.write_text('Blocked\n\n결론: VALIDATION_BLOCKED\nMUST FIX: 0\n', encoding="utf-8")
                     raw_log.write_text(line + "\n", encoding="utf-8")
 
                     receipt = permission.record_permission_required(
@@ -436,7 +436,7 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
             )
             prose = tmp / "build-worker.md"
             raw_log = tmp / "codex.log"
-            prose.write_text("Blocked\n\nVALIDATION_BLOCKED\n", encoding="utf-8")
+            prose.write_text('Blocked\n\n결론: VALIDATION_BLOCKED\nMUST FIX: 0\n', encoding="utf-8")
             raw_log.write_text(
                 "OpenAI Codex v0.155.1\n--------\n"
                 f"session id: {sid}\n--------\ncodex\nGradle 을 실행합니다.\n",
@@ -483,7 +483,7 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
             )
             prose = tmp / "build-worker.md"
             raw_log = tmp / "codex.log"
-            prose.write_text("Blocked\n\nVALIDATION_BLOCKED\n", encoding="utf-8")
+            prose.write_text('Blocked\n\n결론: VALIDATION_BLOCKED\nMUST FIX: 0\n', encoding="utf-8")
             raw_log.write_text(f"session id: {sid}\n", encoding="utf-8")
 
             with mock.patch.dict(os.environ, {"CODEX_HOME": str(codex_home)}):
@@ -500,7 +500,7 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             prose = tmp / "build-worker.md"
-            prose.write_text("All gates passed\n\nPASS\n", encoding="utf-8")
+            prose.write_text('All gates passed\n\n결론: PASS\nMUST FIX: 0\n', encoding="utf-8")
 
             receipt = permission.record_permission_required(
                 prose_path=prose,
@@ -531,7 +531,7 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
                     raw_log = tmp / f"{name}.log"
                     receipt_path = tmp / f"{name}.json"
                     prose.write_text(
-                        "검증을 완료하지 못했습니다.\n\nVALIDATION_BLOCKED\n",
+                        '검증을 완료하지 못했습니다.\n\n결론: VALIDATION_BLOCKED\nMUST FIX: 0\n',
                         encoding="utf-8",
                     )
                     raw_log.write_text(raw_text + "\n", encoding="utf-8")
@@ -554,7 +554,7 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
             gradle_home = tmp / "gradle-home"
             prose = tmp / "build-worker.md"
             raw_log = tmp / "codex.log"
-            prose.write_text("Blocked\n\nVALIDATION_BLOCKED\n", encoding="utf-8")
+            prose.write_text('Blocked\n\n결론: VALIDATION_BLOCKED\nMUST FIX: 0\n', encoding="utf-8")
             raw_log.write_text(
                 "GRADLE_USER_HOME=" + str(gradle_home) + "\n"
                 "java.net.SocketException: Operation not permitted\n"
@@ -581,7 +581,7 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
             tmp = Path(td)
             prose = tmp / "build-worker.md"
             raw_log = tmp / "codex.log"
-            prose.write_text("Tests failed\n\nTESTS_FAIL\n", encoding="utf-8")
+            prose.write_text('Tests failed\n\n결론: TESTS_FAIL\nMUST FIX: 0\n', encoding="utf-8")
             raw_log.write_text(
                 "java.net.SocketException: Operation not permitted\n",
                 encoding="utf-8",
@@ -603,7 +603,7 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
             raw_log = tmp / "codex.log"
             prose.write_text(
                 "java.net.SocketException: Operation not permitted\n\n"
-                "VALIDATION_BLOCKED\n",
+                '결론: VALIDATION_BLOCKED\nMUST FIX: 0\n',
                 encoding="utf-8",
             )
             raw_log.write_text(
@@ -629,7 +629,7 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
             prose = tmp / "build-worker.md"
             raw_log = tmp / "codex.log"
             receipt_path = tmp / "receipt.json"
-            prose.write_text("Blocked\n\nVALIDATION_BLOCKED\n", encoding="utf-8")
+            prose.write_text('Blocked\n\n결론: VALIDATION_BLOCKED\nMUST FIX: 0\n', encoding="utf-8")
             raw_log.write_text(
                 "java.net.SocketException: Operation not permitted\n",
                 encoding="utf-8",
@@ -668,7 +668,7 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
             prose = tmp / "build-worker.md"
             raw_log = tmp / "codex.log"
             receipt_path = tmp / "receipt.json"
-            prose.write_text("Still blocked\n\nVALIDATION_BLOCKED\n", encoding="utf-8")
+            prose.write_text('Still blocked\n\n결론: VALIDATION_BLOCKED\nMUST FIX: 0\n', encoding="utf-8")
             raw_log.write_text("No recognised permission signature\n", encoding="utf-8")
             receipt_path.write_text(
                 json.dumps(

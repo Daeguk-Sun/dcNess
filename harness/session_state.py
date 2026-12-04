@@ -26,6 +26,8 @@ OMC + RWH 차용 매핑:
 """
 from __future__ import annotations
 
+from harness.report_conclusion import conclusion_enum
+
 import fcntl
 import json
 import os
@@ -1011,7 +1013,7 @@ def _record_headless_validation_block(
         "claude-headless",
     }:
         return
-    from harness.run_review import _extract_conclusion_enum
+    from harness.report_conclusion import conclusion_enum as _extract_conclusion_enum
 
     if _extract_conclusion_enum(data.get("prose", "")) != "VALIDATION_BLOCKED":
         return
@@ -1333,7 +1335,7 @@ def run_prose_has_pass(rd: Path, agent: str) -> bool:
     occurrence files such as `<agent>-CODE_VALIDATION-1.md`.
     """
     for prose in _run_prose_paths_for_agent(rd, agent):
-        if "PASS" in _read_or_empty(prose):
+        if conclusion_enum(_read_or_empty(prose)) == "PASS":
             return True
     return False
 
@@ -1352,7 +1354,7 @@ def _run_has_module_architect_pass(rd: Path) -> bool:
             rf"{re.escape(refresh_stem)}-[1-9][0-9]*", stem
         ):
             continue
-        if "PASS" in _read_or_empty(prose):
+        if conclusion_enum(_read_or_empty(prose)) == "PASS":
             return True
     return False
 
@@ -1577,8 +1579,6 @@ def evaluate_order_gate_for_step(
         and slot.get("acceptance_required") is True
     ):
         from harness import ledger
-        from harness.run_review import _extract_conclusion_enum
-
         validator = next(
             (
                 step
@@ -1603,7 +1603,9 @@ def evaluate_order_gate_for_step(
             )
         except OSError:
             prose = ""
-        conclusion = _extract_conclusion_enum(prose)
+        from harness.report_conclusion import parse_report
+        result = parse_report(prose, agent="impl-validator")
+        conclusion = result.conclusion or result.error
         if conclusion != "PASS":
             return (
                 "[순서 차단 훅: close fail-fast] holistic impl-validator가 terminal "
@@ -2227,20 +2229,6 @@ _CONCLUSION_HEADER_RE = re.compile(
     r"conclusion|summary|result|key\s*changes?|outcome|verdict)(\s|$|:|—|-)",
     re.IGNORECASE,
 )
-_MUST_FIX_RE = re.compile(r"\bMUST[\s_-]?FIX\b", re.IGNORECASE)
-_MUST_FIX_NEGATION_RE = re.compile(
-    r"\bMUST[\s_-]?FIX\b[^\n]{0,30}?(?:\b0(?!\s*\d)|없[음다]|해당\s*없[음다])"
-    r"|\bno\s+MUST[\s_-]?FIX\b",
-    re.IGNORECASE,
-)
-_MUST_FIX_HEADER_ONLY_RE = re.compile(
-    r"^\s*#{1,6}\s*MUST[\s_-]?FIX\s*$", re.IGNORECASE
-)
-_NEXT_LINE_NEGATION_RE = re.compile(
-    r"^(?:없[음다]\.?|0건|0개|해당\s*없[음다]\.?|없습니다\.?)\s*$",
-    re.IGNORECASE,
-)
-
 
 def _extract_prose_summary(prose: str, *, max_lines: int = 12) -> str:
     lines = prose.splitlines()
@@ -2264,18 +2252,6 @@ def _extract_prose_summary(prose: str, *, max_lines: int = 12) -> str:
             break
     return "\n".join(out)
 
-
-def _has_positive_must_fix(prose: str) -> bool:
-    lines = prose.splitlines()
-    for index, line in enumerate(lines):
-        if not _MUST_FIX_RE.search(line) or _MUST_FIX_NEGATION_RE.search(line):
-            continue
-        if _MUST_FIX_HEADER_ONLY_RE.match(line):
-            following = next((item.strip() for item in lines[index + 1 :] if item.strip()), "")
-            if not following or _NEXT_LINE_NEGATION_RE.match(following):
-                continue
-        return True
-    return False
 
 
 def _main(argv: Optional[list] = None) -> int:

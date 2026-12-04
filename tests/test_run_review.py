@@ -10,6 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from harness import ledger  # noqa: E402
+from harness.report_conclusion import conclusion_enum as _extract_conclusion_enum  # noqa: E402
 from harness.session_state_fail_open import record_fail_open_event  # noqa: E402
 from tests.run_fixtures import (  # noqa: E402
     make_ledger_run_dir as _make_run_dir,
@@ -20,7 +21,7 @@ from harness.run_review import (  # noqa: E402
     parse_steps, render_report, list_runs, find_run_dir,
     _normalize_agent_type, assign_invocations_to_steps,
     DCNESS_AGENT_NAMES,
-    WINDOW_TS_PADDING, _extract_conclusion_enum, _extract_final_conclusion_enum,
+    WINDOW_TS_PADDING,
     audit_context_docs,
 )
 # issue #392 — detect_goods 폐기
@@ -55,7 +56,7 @@ class ParseStepsTests(unittest.TestCase):
             rd = _make_run_dir(tmp, "sid1", "rid1", [
                 {"ts": "2026-04-30T10:00:00", "agent": "architect", "mode": "MODULE_PLAN",
                  "enum": "PASS", "must_fix": False,
-                 "prose_excerpt": "## 결론\nMODULE_PLAN 완성\nPASS"},
+                 "prose_excerpt": '## 결론\nMODULE_PLAN 완성\n결론: PASS\nMUST FIX: 0\n'},
                 {"ts": "2026-04-30T10:05:00", "agent": "engineer", "mode": "IMPL",
                  "enum": "IMPL_DONE", "must_fix": False,
                  "prose_excerpt": "구현 완료\n## 결론\nIMPL_DONE"},
@@ -97,11 +98,11 @@ class ProseFileTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             prose_path = tmp / "impl-validator.md"
-            prose_path.write_text("MUST FIX 0, NICE TO HAVE 6 (let tree: any / dead code).\nPASS\n")
+            prose_path.write_text('MUST FIX 0, NICE TO HAVE 6 (let tree: any / dead code).\n결론: PASS\nMUST FIX: 0\n')
             rd = _make_run_dir(tmp, "sid1", "rid1", [
                 {"ts": "2026-04-30T10:00:00", "agent": "impl-validator", "mode": None,
                  "enum": "PASS", "must_fix": True,
-                 "prose_excerpt": "MUST FIX 0, NICE TO HAVE 6\nPASS",
+                 "prose_excerpt": 'MUST FIX 0, NICE TO HAVE 6\n결론: PASS\nMUST FIX: 0\n',
                  "prose_file": str(prose_path)},
             ])
             steps = parse_steps(rd)
@@ -134,9 +135,9 @@ class WasteDetectionTests(unittest.TestCase):
     def test_retry_same_fail(self):
         steps = [
             StepRecord(idx=0, ts="t1", agent="engineer", mode="IMPL",
-                       enum="TESTS_FAIL", must_fix=False, prose_excerpt="a\nb\nc\nd\ne"),
+                       enum="TESTS_FAIL", must_fix=False, prose_excerpt='a\nb\nc\nd\ne\n결론: TESTS_FAIL\nMUST FIX: 0\n'),
             StepRecord(idx=1, ts="t2", agent="engineer", mode="IMPL",
-                       enum="TESTS_FAIL", must_fix=False, prose_excerpt="a\nb\nc\nd\ne"),
+                       enum="TESTS_FAIL", must_fix=False, prose_excerpt='a\nb\nc\nd\ne\n결론: TESTS_FAIL\nMUST FIX: 0\n'),
         ]
         wastes = detect_wastes(steps)
         kinds = {w.pattern for w in wastes}
@@ -164,12 +165,12 @@ class WasteDetectionTests(unittest.TestCase):
         steps = [
             StepRecord(idx=0, ts="t1", agent="engineer", mode="IMPL",
                        enum="TESTS_FAIL", must_fix=False,
-                       prose_excerpt="task 01 첫 시도",
-                       prose_full="task 01 첫 시도\n실패 원인 A"),
+                       prose_excerpt='task 01 첫 시도\n결론: TESTS_FAIL\nMUST FIX: 0\n',
+                       prose_full='task 01 첫 시도\n실패 원인 A\n결론: TESTS_FAIL\nMUST FIX: 0\n'),
             StepRecord(idx=1, ts="t2", agent="engineer", mode="IMPL",
                        enum="TESTS_FAIL", must_fix=False,
-                       prose_excerpt="task 02 첫 시도",
-                       prose_full="task 02 첫 시도\n실패 원인 B"),
+                       prose_excerpt='task 02 첫 시도\n결론: TESTS_FAIL\nMUST FIX: 0\n',
+                       prose_full='task 02 첫 시도\n실패 원인 B\n결론: TESTS_FAIL\nMUST FIX: 0\n'),
         ]
         wastes = detect_wastes(steps)
         kinds = {w.pattern for w in wastes}
@@ -234,7 +235,7 @@ class WasteDetectionTests(unittest.TestCase):
         )
         steps = [
             StepRecord(idx=0, ts="t", agent="build-worker", mode="",
-                       enum="PASS", must_fix=False, prose_excerpt="x",
+                       enum="PASS", must_fix=False, prose_excerpt='x\n결론: PASS\nMUST FIX: 0\n',
                        prose_full=prose),
         ]
         wastes = detect_wastes(steps, run_dir=run_dir)
@@ -245,8 +246,7 @@ class WasteDetectionTests(unittest.TestCase):
         INFRA_READ 검출 유지."""
         run_dir = Path("/repo/.claude/harness-state/.sessions/sid1/runs/run-abc123")
         prose = (
-            "타 세션 산출물 확인:\n"
-            "/repo/.claude/harness-state/.sessions/sid1/runs/run-OTHER999/build-test.md\n"
+            '타 세션 산출물 확인:\n/repo/.claude/harness-state/.sessions/sid1/runs/run-OTHER999/build-test.md\n\n결론: PASS\nMUST FIX: 0\n'
         )
         steps = [
             StepRecord(idx=0, ts="t", agent="engineer", mode="IMPL",
@@ -283,7 +283,7 @@ class WasteDetectionTests(unittest.TestCase):
         steps = [
             StepRecord(idx=0, ts="t1", agent="impl-validator", mode=None,
                        enum="PROSE_LOGGED", must_fix=True, conclusion_enum="PASS",
-                       prose_excerpt="a"),
+                       prose_excerpt='a\n결론: PASS\nMUST FIX: 1\n'),
             StepRecord(idx=1, ts="t2", agent="engineer", mode="POLISH",
                        enum="PROSE_LOGGED", must_fix=False, conclusion_enum="POLISH_DONE",
                        prose_excerpt="b"),
@@ -296,7 +296,7 @@ class WasteDetectionTests(unittest.TestCase):
         steps = [
             StepRecord(idx=0, ts="t1", agent="impl-validator", mode=None,
                        enum="PROSE_LOGGED", must_fix=True, conclusion_enum="FAIL",
-                       prose_excerpt="MUST FIX: x"),
+                       prose_excerpt='MUST FIX: x\n결론: FAIL\nMUST FIX: 1\n'),
             StepRecord(idx=1, ts="t2", agent="engineer", mode="POLISH",
                        enum="PROSE_LOGGED", must_fix=False, conclusion_enum="POLISH_DONE",
                        prose_excerpt="fixed"),
@@ -312,7 +312,7 @@ class WasteDetectionTests(unittest.TestCase):
                        prose_excerpt="## MUST FIX 1 (전면 예외 래핑)"),
             StepRecord(idx=1, ts="t2", agent="impl-validator", mode=None,
                        enum="PROSE_LOGGED", must_fix=False, conclusion_enum="PASS",
-                       prose_excerpt="ok"),
+                       prose_excerpt='ok\n결론: PASS\nMUST FIX: 0\n'),
         ]
         wastes = detect_wastes(steps)
         self.assertFalse(any(w.pattern == "MUST_FIX_GHOST" for w in wastes))
@@ -322,16 +322,16 @@ class WasteDetectionTests(unittest.TestCase):
         steps = [
             StepRecord(idx=0, ts="t1", agent="impl-validator", mode=None,
                        enum="PROSE_LOGGED", must_fix=True, conclusion_enum="FAIL",
-                       prose_excerpt="MUST FIX: x"),
+                       prose_excerpt='MUST FIX: x\n결론: FAIL\nMUST FIX: 1\n'),
             StepRecord(idx=1, ts="t2", agent="build-worker", mode=None,
                        enum="PROSE_LOGGED", must_fix=False, conclusion_enum="IMPLEMENTATION_DONE",
                        prose_excerpt="fixed"),
             StepRecord(idx=2, ts="t3", agent="impl-validator", mode=None,
-                       enum="PROSE_LOGGED", must_fix=True, conclusion_enum="PASS",
-                       prose_excerpt="round 1 MUST FIX 4건은 모두 근본 원인으로 닫혔습니다"),
+                       enum="PROSE_LOGGED", must_fix=False, conclusion_enum="PASS",
+                       prose_excerpt='round 1 MUST FIX 4건은 모두 근본 원인으로 닫혔습니다\n결론: PASS\nMUST FIX: 0\n'),
             StepRecord(idx=3, ts="t4", agent="product-acceptance", mode="STORY_ACCEPTANCE",
                        enum="PROSE_LOGGED", must_fix=False, conclusion_enum="PASS",
-                       prose_excerpt="ok"),
+                       prose_excerpt='ok\n결론: PASS\nMUST FIX: 0\n'),
         ]
 
         wastes = detect_wastes(steps)
@@ -345,7 +345,7 @@ class WasteDetectionTests(unittest.TestCase):
         rounds = [
             ("impl-validator", None, True, "FAIL"),
             ("build-worker", None, False, "IMPLEMENTATION_DONE"),
-            ("impl-validator", None, True, "PASS"),
+            ("impl-validator", None, False, "PASS"),
             ("product-acceptance", "STORY_ACCEPTANCE", False, "PASS"),
         ]
 
@@ -360,7 +360,7 @@ class WasteDetectionTests(unittest.TestCase):
             ("build-worker", None, False, "IMPLEMENTATION_DONE"),
             ("impl-validator", None, True, "FAIL"),
             ("build-worker", None, False, "IMPLEMENTATION_DONE"),
-            ("impl-validator", None, True, "PASS"),
+            ("impl-validator", None, False, "PASS"),
         ]
 
         self.assertEqual([False] * 5, unresolved_must_fix_flags(rounds))
@@ -392,17 +392,17 @@ class WasteDetectionTests(unittest.TestCase):
         """직전 라운드 결론을 인용한 재리뷰 PASS 는 해소다 (#1203 리뷰 3)."""
         prose = (
             "직전 보고를 인용합니다.\n\n결론: FAIL\n\n"
-            "MUST FIX 항목은 모두 근본 원인으로 닫혔습니다.\n\nPASS\n"
+            'MUST FIX 항목은 모두 근본 원인으로 닫혔습니다.\n\n결론: PASS\nMUST FIX: 0\n'
         )
         steps = [
             StepRecord(idx=0, ts="t1", agent="impl-validator", mode=None,
                        enum="PROSE_LOGGED", must_fix=True, conclusion_enum="FAIL",
-                       prose_excerpt="MUST FIX: a"),
+                       prose_excerpt='MUST FIX: a\n결론: FAIL\nMUST FIX: 1\n'),
             StepRecord(idx=1, ts="t2", agent="build-worker", mode=None,
                        enum="PROSE_LOGGED", must_fix=False,
                        conclusion_enum="IMPLEMENTATION_DONE", prose_excerpt="fixed"),
             StepRecord(idx=2, ts="t3", agent="impl-validator", mode=None,
-                       enum="PROSE_LOGGED", must_fix=True, conclusion_enum="FAIL",
+                       enum="PROSE_LOGGED", must_fix=False, conclusion_enum="PASS",
                        prose_excerpt=prose, prose_full=prose),
         ]
 
@@ -418,14 +418,14 @@ class WasteDetectionTests(unittest.TestCase):
         steps = [
             StepRecord(idx=0, ts="t1", agent="impl-validator", mode=None,
                        enum="PROSE_LOGGED", must_fix=True, conclusion_enum="FAIL",
-                       prose_excerpt="MUST FIX: a"),
+                       prose_excerpt='MUST FIX: a\n결론: FAIL\nMUST FIX: 1\n'),
             StepRecord(idx=1, ts="t2", agent="build-worker", mode=None,
                        enum="PROSE_LOGGED", must_fix=False,
                        conclusion_enum="IMPLEMENTATION_DONE", prose_excerpt="fixed"),
             StepRecord(idx=2, ts="t3", agent="impl-validator", mode=None,
                        enum="PROSE_LOGGED", must_fix=True, conclusion_enum="PASS",
-                       prose_excerpt="tests PASS\n\nMUST FIX: b\n\nFAIL\n",
-                       prose_full="tests PASS\n\nMUST FIX: b\n\nFAIL\n"),
+                       prose_excerpt='tests PASS\n\nMUST FIX: b\n\n결론: FAIL\nMUST FIX: 1\n',
+                       prose_full='tests PASS\n\nMUST FIX: b\n\n결론: FAIL\nMUST FIX: 1\n'),
         ]
 
         from harness.run_review import _rounds_from_steps, unresolved_must_fix_flags
@@ -439,13 +439,13 @@ class WasteDetectionTests(unittest.TestCase):
         steps = [
             StepRecord(idx=0, ts="t1", agent="impl-validator", mode=None,
                        enum="PROSE_LOGGED", must_fix=True, conclusion_enum="FAIL",
-                       prose_excerpt="MUST FIX: x"),
+                       prose_excerpt='MUST FIX: x\n결론: FAIL\nMUST FIX: 1\n'),
             StepRecord(idx=1, ts="t2", agent="build-worker", mode=None,
                        enum="PROSE_LOGGED", must_fix=False,
                        conclusion_enum="IMPLEMENTATION_DONE", prose_excerpt="fixed"),
             StepRecord(idx=2, ts="t3", agent="impl-validator", mode=None,
-                       enum="PROSE_LOGGED", must_fix=True, conclusion_enum="PASS",
-                       prose_excerpt="round 1 MUST FIX 는 모두 닫혔습니다"),
+                       enum="PROSE_LOGGED", must_fix=False, conclusion_enum="PASS",
+                       prose_excerpt='round 1 MUST FIX 는 모두 닫혔습니다\n결론: PASS\nMUST FIX: 0\n'),
         ]
 
         wastes = detect_wastes(steps)
@@ -457,8 +457,8 @@ class WasteDetectionTests(unittest.TestCase):
         steps = [
             StepRecord(idx=0, ts="t1", agent="impl-validator", mode=None,
                        enum="PROSE_LOGGED", must_fix=True, conclusion_enum="PASS",
-                       prose_excerpt="MUST FIX: x\n\nPASS\n",
-                       prose_full="MUST FIX: x\n\nPASS\n"),
+                       prose_excerpt='MUST FIX: x\n\n결론: PASS\nMUST FIX: 1\n',
+                       prose_full='MUST FIX: x\n\n결론: PASS\nMUST FIX: 1\n'),
         ]
 
         wastes = detect_wastes(steps)
@@ -486,7 +486,7 @@ class WasteDetectionTests(unittest.TestCase):
         steps = [
             StepRecord(idx=0, ts="t1", agent="impl-validator", mode=None,
                        enum="PROSE_LOGGED", must_fix=True, conclusion_enum="PASS",
-                       prose_excerpt="MUST FIX: x"),
+                       prose_excerpt='MUST FIX: x\n결론: PASS\nMUST FIX: 1\n'),
             StepRecord(idx=1, ts="t2", agent="build-worker", mode=None,
                        enum="PROSE_LOGGED", must_fix=False, conclusion_enum="IMPLEMENTATION_DONE",
                        prose_excerpt="b"),
@@ -505,7 +505,7 @@ class WasteDetectionTests(unittest.TestCase):
             StepRecord(idx=0, ts="t1", agent="impl-validator", mode=None,
                        enum="PROSE_LOGGED", must_fix=True, conclusion_enum="PASS",
                        prose_excerpt="",
-                       prose_full="검토함.\ntests PASS 증거 참고.\n\nMUST FIX: x\n\nFAIL"),
+                       prose_full='검토함.\ntests PASS 증거 참고.\n\nMUST FIX: x\n\n결론: FAIL\nMUST FIX: 1\n'),
             StepRecord(idx=1, ts="t2", agent="engineer", mode="POLISH",
                        enum="PROSE_LOGGED", must_fix=False, conclusion_enum="POLISH_DONE",
                        prose_excerpt="fixed"),
@@ -539,7 +539,7 @@ class WasteDetectionTests(unittest.TestCase):
             StepRecord(idx=0, ts="t1", agent="impl-validator", mode=None,
                        enum="PROSE_LOGGED", must_fix=True, conclusion_enum="PASS",
                        prose_excerpt="",
-                       prose_full="tests PASS 참고.\nMUST FIX: x\n\nPASS / FAIL 중 FAIL"),
+                       prose_full='tests PASS 참고.\nMUST FIX: x\n\nPASS / FAIL 중 FAIL\n결론: FAIL\nMUST FIX: 1\n'),
             StepRecord(idx=1, ts="t2", agent="engineer", mode="POLISH",
                        enum="PROSE_LOGGED", must_fix=False, conclusion_enum="POLISH_DONE",
                        prose_excerpt="fixed"),
@@ -554,7 +554,7 @@ class WasteDetectionTests(unittest.TestCase):
             StepRecord(idx=0, ts="t1", agent="impl-validator", mode=None,
                        enum="PROSE_LOGGED", must_fix=True, conclusion_enum="PASS",
                        prose_excerpt="",
-                       prose_full="검토.\nMUST FIX: x\n\nPASS / FAIL 중 PASS"),
+                       prose_full='검토.\nMUST FIX: x\n\nPASS / FAIL 중 PASS\n결론: PASS\nMUST FIX: 1\n'),
             StepRecord(idx=1, ts="t2", agent="engineer", mode="POLISH",
                        enum="PROSE_LOGGED", must_fix=False, conclusion_enum="POLISH_DONE",
                        prose_excerpt="y"),
@@ -567,7 +567,7 @@ class WasteDetectionTests(unittest.TestCase):
         steps = [
             StepRecord(idx=0, ts="t1", agent="product-acceptance", mode=None,
                        enum="PROSE_LOGGED", must_fix=True, conclusion_enum="PASS",
-                       prose_excerpt="MUST FIX: 누락 AC"),
+                       prose_excerpt='MUST FIX: 누락 AC\n결론: PASS\nMUST FIX: 1\n'),
             StepRecord(idx=1, ts="t2", agent="engineer", mode="POLISH",
                        enum="PROSE_LOGGED", must_fix=False, conclusion_enum="POLISH_DONE",
                        prose_excerpt="x"),
@@ -580,7 +580,7 @@ class WasteDetectionTests(unittest.TestCase):
         steps = [
             StepRecord(idx=0, ts="t1", agent="tech-reviewer", mode=None,
                        enum="PROSE_LOGGED", must_fix=True, conclusion_enum="PASS",
-                       prose_excerpt="MUST FIX: 외부 API 미검증"),
+                       prose_excerpt='MUST FIX: 외부 API 미검증\n결론: PASS\nMUST FIX: 1\n'),
             StepRecord(idx=1, ts="t2", agent="engineer", mode="IMPL",
                        enum="PROSE_LOGGED", must_fix=False, conclusion_enum="IMPL_DONE",
                        prose_excerpt="x"),
@@ -604,7 +604,7 @@ class WasteDetectionTests(unittest.TestCase):
         steps = [
             StepRecord(idx=i, ts=f"t{i}", agent="build-worker", mode=None,
                        enum="PROSE_LOGGED", must_fix=False,
-                       conclusion_enum="SPEC_GAP_FOUND", prose_excerpt="a\nb\nc\nd\ne")
+                       conclusion_enum="SPEC_GAP_FOUND", prose_excerpt='a\nb\nc\nd\ne\n결론: SPEC_GAP_FOUND\nMUST FIX: 0\n')
             for i in range(3)
         ]
         wastes = detect_wastes(steps)
@@ -748,7 +748,7 @@ class ReportRenderTests(unittest.TestCase):
             self.assertIn("## 호출 흐름", text)
             self.assertIn("## 단계별 상세", text)
             self.assertIn("MODULE_PLAN", text)
-            self.assertIn("IMPL_DONE", text)
+            self.assertIn("판정 불가", text)
 
     def test_render_warns_on_recent_fail_open_event(self):
         with tempfile.TemporaryDirectory() as td:
@@ -786,7 +786,7 @@ class ReportRenderTests(unittest.TestCase):
                         "mode": "VERIFY_ONLY",
                         "enum": "PROSE_LOGGED",
                         "must_fix": False,
-                        "prose_excerpt": "verify-only import contracts kept\n\nPASS",
+                        "prose_excerpt": 'verify-only import contracts kept\n\n결론: PASS\nMUST FIX: 0\n',
                     },
                 ],
                 {
@@ -794,7 +794,7 @@ class ReportRenderTests(unittest.TestCase):
                         "검증 명령: lint-imports\n"
                         "exit code: 0\n"
                         "git status --porcelain: empty\n\n"
-                        "PASS\n"
+                        '결론: PASS\nMUST FIX: 0\n'
                     )
                 },
             )
@@ -811,9 +811,9 @@ class RecurrenceReportTests(unittest.TestCase):
     def _retry_run(self, tmp: Path, rid: str) -> Path:
         return _make_run_dir(tmp, "sid1", rid, [
             {"ts": "2026-04-30T10:00:00", "agent": "impl-validator", "mode": None,
-             "enum": "FAIL", "must_fix": False, "prose_excerpt": "same fail\nFAIL"},
+             "enum": "FAIL", "must_fix": False, "prose_excerpt": 'same fail\n결론: FAIL\nMUST FIX: 0\n'},
             {"ts": "2026-04-30T10:01:00", "agent": "impl-validator", "mode": None,
-             "enum": "FAIL", "must_fix": False, "prose_excerpt": "same fail\nFAIL"},
+             "enum": "FAIL", "must_fix": False, "prose_excerpt": 'same fail\n결론: FAIL\nMUST FIX: 0\n'},
         ])
 
     def test_build_report_can_include_cross_run_recurrence_candidates(self):
@@ -1055,7 +1055,7 @@ class AssignInvocationsTests(unittest.TestCase):
         from datetime import datetime as dt
         steps = [
             StepRecord(idx=0, ts="2026-04-30T10:05:00+00:00", agent="architect", mode="MODULE_PLAN",
-                       enum="PASS", must_fix=False, prose_excerpt="x"),
+                       enum="PASS", must_fix=False, prose_excerpt='x\n결론: PASS\nMUST FIX: 0\n'),
             StepRecord(idx=1, ts="2026-04-30T10:15:00+00:00", agent="engineer", mode="IMPL",
                        enum="IMPL_DONE", must_fix=False, prose_excerpt="x"),
         ]
@@ -1076,7 +1076,7 @@ class AssignInvocationsTests(unittest.TestCase):
         from datetime import datetime as dt
         steps = [
             StepRecord(idx=0, ts="2026-04-30T10:05:00+00:00", agent="architect", mode=None,
-                       enum="PASS", must_fix=False, prose_excerpt="x"),
+                       enum="PASS", must_fix=False, prose_excerpt='x\n결론: PASS\nMUST FIX: 0\n'),
         ]
         invocations = [
             {"ts": dt(2026, 4, 30, 10, 4, 30), "agent": "engineer", "duration_ms": 60000,
@@ -1093,7 +1093,7 @@ class AssignInvocationsTests(unittest.TestCase):
             StepRecord(idx=0, ts="2026-04-30T10:00:00+00:00", agent="product-planner", mode=None,
                        enum="PRODUCT_PLAN_UPDATED", must_fix=False, prose_excerpt="x"),
             StepRecord(idx=1, ts="2026-04-30T10:10:00+00:00", agent="plan-reviewer", mode=None,
-                       enum="PASS", must_fix=False, prose_excerpt="x"),
+                       enum="PASS", must_fix=False, prose_excerpt='x\n결론: PASS\nMUST FIX: 0\n'),
             StepRecord(idx=2, ts="2026-04-30T10:20:00+00:00", agent="product-planner", mode=None,
                        enum="PRODUCT_PLAN_UPDATED", must_fix=False, prose_excerpt="x"),
         ]
@@ -1115,7 +1115,7 @@ class AssignInvocationsTests(unittest.TestCase):
         from datetime import datetime as dt
         steps = [
             StepRecord(idx=0, ts="2026-04-30T10:00:00+00:00", agent="architect", mode=None,
-                       enum="PASS", must_fix=False, prose_excerpt="x"),
+                       enum="PASS", must_fix=False, prose_excerpt='x\n결론: PASS\nMUST FIX: 0\n'),
         ]
         invocations = [
             {"ts": dt(2026, 4, 30, 10, 5, 0), "agent": "architect", "duration_ms": 60000,
@@ -1131,7 +1131,7 @@ class ThinkingLoopDetectionTests(unittest.TestCase):
     def test_thinking_loop_high_duration_low_output(self):
         s = StepRecord(idx=0, ts="t", agent="module-architect", mode=None,
                         enum="PASS", must_fix=False,
-                        prose_excerpt="line1\nline2\nline3\nline4\nline5\nline6")
+                        prose_excerpt='line1\nline2\nline3\nline4\nline5\nline6\n결론: PASS\nMUST FIX: 0\n')
         s.matched_invocation = True
         s.duration_ms = 360000  # 6분
         s.output_tokens = 624
@@ -1144,7 +1144,7 @@ class ThinkingLoopDetectionTests(unittest.TestCase):
         # 정상 — 60s + 5000 tokens
         s = StepRecord(idx=0, ts="t", agent="module-architect", mode=None,
                         enum="PASS", must_fix=False,
-                        prose_excerpt="line1\nline2\nline3\nline4\nline5\nline6")
+                        prose_excerpt='line1\nline2\nline3\nline4\nline5\nline6\n결론: PASS\nMUST FIX: 0\n')
         s.matched_invocation = True
         s.duration_ms = 60000
         s.output_tokens = 5000
@@ -1156,7 +1156,7 @@ class ThinkingLoopDetectionTests(unittest.TestCase):
         # matched_invocation=False 면 detection skip
         s = StepRecord(idx=0, ts="t", agent="architect", mode="MODULE_PLAN",
                         enum="PASS", must_fix=False,
-                        prose_excerpt="line1\nline2\nline3\nline4\nline5\nline6")
+                        prose_excerpt='line1\nline2\nline3\nline4\nline5\nline6\n결론: PASS\nMUST FIX: 0\n')
         s.matched_invocation = False
         s.duration_ms = 0
         s.output_tokens = 0
@@ -1340,7 +1340,7 @@ class MustFixLeakTests(unittest.TestCase):
             StepRecord(idx=0, ts="2026-04-30T10:05:00+00:00", agent="engineer", mode="IMPL",
                        enum="IMPL_DONE", must_fix=False, prose_excerpt="x"),
             StepRecord(idx=1, ts="2026-04-30T10:15:00+00:00", agent="impl-validator", mode=None,
-                       enum="PASS", must_fix=False, prose_excerpt="y"),
+                       enum="PASS", must_fix=False, prose_excerpt='y\n결론: PASS\nMUST FIX: 0\n'),
         ]
         wastes = detect_wastes(steps)
         leak = [w for w in wastes if w.pattern == "MUST_FIX_LEAK"]
@@ -1348,225 +1348,9 @@ class MustFixLeakTests(unittest.TestCase):
 
 
 class ConclusionEnumExtractionTests(unittest.TestCase):
-    """B4 — 자유서술 방식 후 enum 컬럼이 PROSE_LOGGED 그대로 박히는 회귀.
-
-    agent prose 마지막 단락에 PASS/FAIL/ESCALATE 결론 박혀있음
-    (agents/impl-validator.md 의 결론 + 권장 다음 단계 등 강제). 표시 단계에서 그 결론 추출 의무.
-    """
-
-    def test_extracts_pass_from_prose_tail(self):
-        prose = "여기는 본문.\n중간 분석.\n\n## 결론\n\n모든 항목 PASS 확인되었다."
-        self.assertEqual(_extract_conclusion_enum(prose), "PASS")
-
-    def test_extracts_fail(self):
-        prose = "검증 결과.\n\nspec mismatch 발견 — FAIL 판정."
-        self.assertEqual(_extract_conclusion_enum(prose), "FAIL")
-
-    def test_explicit_top_conclusion_drives_step_and_run_final_enum(self):
-        # #1155 실측: 상단 결론 FAIL 뒤 20줄 이상의 근거에 incidental PASS가 있어도
-        # 명시 결론이 step enum과 run 최종 enum을 함께 지배해야 한다.
-        prose = "\n".join([
-            "# Product acceptance",
-            "결론: **FAIL** (코드 결함 아님 · journey 미실행)",
-            "",
-            "## 검증 근거",
-            *[f"근거 {idx}" for idx in range(1, 18)],
-            "비루팅 에뮬 환경의 제한 안에서는 fixture 검사가 PASS.",
-            "실제 journey 실행 증거는 없다.",
-        ])
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            run_dir = _make_run_dir_ledger(
-                tmp,
-                "sid_1155",
-                "rid_1155",
-                [{
-                    "event": "step_completed",
-                    "ts": "2026-07-15T10:15:00+00:00",
-                    "agent": "product-acceptance", "mode": "STORY_ACCEPTANCE",
-                    "enum": "PROSE_LOGGED", "must_fix": False,
-                    "prose_excerpt": "결론: **FAIL**", "prose_file": "product-acceptance.md",
-                }],
-                {"product-acceptance.md": prose},
-            )
-            report = build_report(run_dir, repo_path=tmp)
-
-        self.assertEqual(report.steps[0].conclusion_enum, "FAIL")
-        self.assertEqual(report.final_enum, "FAIL")
-
-    def test_negation_skipped_for_pass_fail(self):
-        # "FAIL 없음" 부정문은 매칭 X
-        prose = "검토 완료.\n\n모든 항목 통과 — FAIL 없음."
-        self.assertNotEqual(_extract_conclusion_enum(prose), "FAIL")
-
-    def test_korean_negated_pass_variants_are_not_conclusions(self):
-        for phrase in ("PASS 불가", "PASS 불가능", "PASS 불충분", "PASS 못 함"):
-            with self.subTest(phrase=phrase):
-                self.assertEqual(_extract_conclusion_enum(f"완료 기준상 {phrase}."), "")
-
-    def test_empty_prose_returns_empty(self):
-        self.assertEqual(_extract_conclusion_enum(""), "")
-        self.assertEqual(_extract_conclusion_enum("아무 결론 없음"), "")
-
-    def test_extracts_implementation_escalate(self):
-        prose = "재시도 한도 초과.\n\nIMPLEMENTATION_ESCALATE — 사용자 위임."
-        self.assertEqual(_extract_conclusion_enum(prose), "IMPLEMENTATION_ESCALATE")
-
-    def test_validation_blocked_beats_tests_fail_mention(self):
-        # 리뷰 P3 — agent 문서가 가르치는 구분 문장("TESTS_FAIL 이 아니라 VALIDATION_BLOCKED")
-        # 에서 둘 다 standalone(negation skip)이라 매칭 순서가 결론을 정한다.
-        prose = (
-            "self-validate 시도.\n\n"
-            "검증이 실행돼 실패한 게 아니므로 TESTS_FAIL 이 아니라 VALIDATION_BLOCKED 입니다."
-        )
-        self.assertEqual(_extract_conclusion_enum(prose), "VALIDATION_BLOCKED")
-
-    def test_extracts_validation_blocked(self):
-        # build-worker 결론 — 검증 명령 실행 불가 (환경 제약). PASS 로 오인 금지 (#705).
-        prose = (
-            "self-validate 시도.\n\n게이트 명령 실행이 환경 제약으로 막힘 — "
-            "VALIDATION_BLOCKED. 메인 대행 명령: python -m pytest tests/"
-        )
-        self.assertEqual(_extract_conclusion_enum(prose), "VALIDATION_BLOCKED")
-
-    def test_extracts_tests_fail(self):
-        # TESTS_FAIL 이 FAIL 보다 우선 매칭
-        prose = "테스트 결과.\n\n3회 후에도 동일 FAIL — TESTS_FAIL 결론."
-        self.assertEqual(_extract_conclusion_enum(prose), "TESTS_FAIL")
-
-    def test_extracts_ux_flow_ready(self):
-        prose = "UX_FLOW 작성 완료.\n\nself-check 5 카테고리 통과. UX_FLOW_READY."
-        self.assertEqual(_extract_conclusion_enum(prose), "UX_FLOW_READY")
-
-    def test_extracts_ux_flow_escalate(self):
-        prose = "self-check 2 cycle.\n\n카테고리 3 미해결. UX_FLOW_ESCALATE."
-        self.assertEqual(_extract_conclusion_enum(prose), "UX_FLOW_ESCALATE")
-
-    def test_standalone_enum_ignores_negation_marker_on_same_line(self):
-        prose = "임시 분석.\n\n빌드 통과, FAIL 없음. SPEC_GAP_FOUND — 다음 단계 권고."
-        self.assertEqual(_extract_conclusion_enum(prose), "SPEC_GAP_FOUND")
-
-    def test_priority_specific_over_generic(self):
-        # 같은 줄에 TESTS_FAIL 과 FAIL 둘 다 있으면 TESTS_FAIL 우선 매칭.
-        prose = "결과.\n\nTESTS_FAIL — 3회 FAIL 후 종료."
-        self.assertEqual(_extract_conclusion_enum(prose), "TESTS_FAIL")
-
-    def test_final_conclusion_reads_position_not_label_priority(self):
-        # 이전 라운드 finding 해소를 서술한 PASS 는 PASS 다. 라벨 우선순위 추출기는
-        # 같은 prose 를 TESTS_FAIL 로 읽으므로 판정 소비자는 이 함수를 쓴다.
-        prose = (
-            "build-validate 결과입니다.\n\n"
-            "round 1 의 TESTS_FAIL 은 모두 근본 원인으로 닫혔습니다.\n"
-            "lint/build/unit test 전부 green 입니다.\n\nPASS\n"
-        )
-        self.assertEqual(_extract_conclusion_enum(prose), "TESTS_FAIL")
-        self.assertEqual(_extract_final_conclusion_enum(prose), "PASS")
-
-    def test_final_conclusion_keeps_genuine_non_pass_verdicts(self):
-        for prose, expected in (
-            ("unit test 3건 실패.\n\nTESTS_FAIL\n", "TESTS_FAIL"),
-            ("adb socket 도달 불가.\n\nIMPLEMENTATION_ESCALATE\n", "IMPLEMENTATION_ESCALATE"),
-            ("메인 대행 필요.\n\nVALIDATION_BLOCKED\n", "VALIDATION_BLOCKED"),
-            ("설계 공백.\n\nSPEC_GAP_FOUND (small)\n", "SPEC_GAP_FOUND"),
-            ("결론 없는 prose\n", ""),
-        ):
-            with self.subTest(expected=expected):
-                self.assertEqual(_extract_final_conclusion_enum(prose), expected)
-
-    def test_final_conclusion_honours_explicit_conclusion_line(self):
-        prose = "중간에 TESTS_FAIL 언급이 있다.\n\n결론: PASS\n"
-        self.assertEqual(_extract_final_conclusion_enum(prose), "PASS")
-
-    def test_final_conclusion_prefers_a_later_verdict_over_a_quoted_one(self):
-        # rework 보고가 이전 라운드의 명시 결론을 인용한 뒤 PASS 로 끝내는 경우.
-        prose = (
-            "round 1 보고를 인용합니다.\n\n결론: TESTS_FAIL\n\n"
-            "위 실패는 근본 원인으로 닫았습니다.\n\nPASS\n"
-        )
-        self.assertEqual(_extract_final_conclusion_enum(prose), "PASS")
-
-    def test_final_conclusion_takes_the_leading_token_of_the_declaration(self):
-        # 선언 뒤에 붙는 설명이 결론을 뒤집으면 안 된다. 양방향 모두 확인한다.
-        for prose, expected in (
-            ("보고.\n\nPASS — 이전 TESTS_FAIL 해소\n", "PASS"),
-            ("보고.\n\nTESTS_FAIL — 목표는 PASS\n", "TESTS_FAIL"),
-            ("검증 완료.\n\n**PASS**\n", "PASS"),
-            ("검토.\n\nPASS 아님\n", ""),
-        ):
-            with self.subTest(expected=expected):
-                self.assertEqual(_extract_final_conclusion_enum(prose), expected)
-
-    def test_final_conclusion_window_is_the_last_paragraph_only(self):
-        # 앞선 본문·근거·인용은 창 밖이라 결론을 바꾸지 못한다.
-        for prose, expected in (
-            # 마지막 단락이 결론 선언 — 앞선 인용/서술과 무관하다.
-            ("round 1 의 TESTS_FAIL 은 닫혔습니다.\n\nPASS\n", "PASS"),
-            ("인용.\n\n결론: TESTS_FAIL\n\n닫음.\n\nPASS\n", "PASS"),
-            # markdown 목록도 마지막 단락 안에서는 결론 선언이다.
-            ("구현 실패.\n\n- TESTS_FAIL\n", "TESTS_FAIL"),
-            # 템플릿대로 결론 단어와 사유를 함께 쓴 여러 줄 단락.
-            ("보고.\n\nPASS\n사유: 전 게이트 green, commit abc1234\n", "PASS"),
-            # 앞 단락의 명시 결론은 창 밖이다. 마지막 단락에 남은 enum 이 결론이 된다.
-            ("# acceptance\n결론: **FAIL**\n\n## 근거\n비루팅 에뮬에서는 검사가 PASS.\n증거 없음.\n", "PASS"),
-            ("구현 진행 중.\nunit tests PASS 확인.\n", "PASS"),
-            # 마지막 단락에 enum 자체가 없으면 판독 불가다.
-            ("구현 진행 중.\n남은 작업을 계속한다.\n", ""),
-            ("", ""),
-        ):
-            with self.subTest(expected=expected):
-                self.assertEqual(_extract_final_conclusion_enum(prose), expected)
-
-    def test_final_conclusion_reads_the_declaration_before_its_reason(self):
-        # 계약이 "결론 단어와 사유를 다시 쓴다" 이므로 첫 선언줄이 결론이고 뒤는 사유다.
-        for prose, expected in (
-            ("보고.\n\nTESTS_FAIL\nPASS criteria remain unmet\n", "TESTS_FAIL"),
-            ("보고.\n\nPASS\n사유: 전 게이트 green\n", "PASS"),
-            ("보고.\n\n사유: 전 게이트 green\nPASS\n", "PASS"),
-        ):
-            with self.subTest(expected=expected):
-                self.assertEqual(_extract_final_conclusion_enum(prose), expected)
-
-    def test_final_conclusion_negation_applies_only_to_the_declared_token(self):
-        # `PASS — TESTS_FAIL 없음` 은 성공 보고다. 뒤 토큰을 부정하는 설명을 선언 부정으로
-        # 보면 완료된 구현이 차단된다.
-        self.assertEqual(
-            _extract_final_conclusion_enum("보고.\n\nPASS — TESTS_FAIL 없음\n"), "PASS"
-        )
-        self.assertEqual(_extract_final_conclusion_enum("검토.\n\nPASS 아님\n"), "")
-
-    def test_final_conclusion_accepts_narrative_enums_in_the_last_paragraph(self):
-        # prose 형식은 agent 자율이다. 선언 형태가 아니어도 마지막 단락의 enum 은 결론이며,
-        # 한국어 조사가 붙어도 읽어야 한다. 못 읽으면 실패 task 가 완료로 집계된다.
-        for prose, expected in (
-            ("구현 완료.\n\n검증 결과는 TESTS_FAIL입니다.\n", "TESTS_FAIL"),
-            ("완료.\n\n검증 결과는 PASS입니다.\n", "PASS"),
-            ("보고.\n\nConclusion: TESTS_FAIL\n", "TESTS_FAIL"),
-            ("보고.\n\n환경 문제로 IMPLEMENTATION_ESCALATE합니다.\n", "IMPLEMENTATION_ESCALATE"),
-            # enum 을 포함하는 더 긴 단어는 결론이 아니다.
-            ("보고.\n\nall tests PASSED_EXTRA\n", ""),
-        ):
-            with self.subTest(expected=expected):
-                self.assertEqual(_extract_final_conclusion_enum(prose), expected)
-
-    def test_final_conclusion_never_guesses_non_pass_when_ambiguous(self):
-        """오판 방향을 안전한 쪽으로 고정한다.
-
-        non-PASS 를 PASS/판독불가로 오판하면 phase prose 실존 게이트가 산출물 없는
-        실행을 따로 차단한다. 반대로 PASS 를 non-PASS 로 오판하면 정상 구현이 차단되고
-        그 결정적 안전망이 없다.
-        """
-        for prose in (
-            # 최종 enum 을 빠뜨린 채 앞줄에 PASS 로 시작하는 소제목만 있는 malformed 보고.
-            "## PASS 조건 대조\nlint/build 확인함.\n구현 계속 진행 중.\n",
-            # 명시 결론 뒤 근거 항목으로 끝난 보고.
-            "결론: FAIL\n\n## 검증 근거\n- PASS: unit tests\n",
-        ):
-            with self.subTest(prose=prose):
-                self.assertNotIn(
-                    _extract_final_conclusion_enum(prose),
-                    {"TESTS_FAIL", "SPEC_GAP_FOUND", "VALIDATION_BLOCKED",
-                     "IMPLEMENTATION_ESCALATE"},
-                )
+    def test_legacy_report_has_no_conclusion(self):
+        for prose in ("PASS", "PASS 아님 — FAIL", "검증 결과는 TESTS_FAIL입니다."):
+            self.assertEqual(_extract_conclusion_enum(prose), "")
 
     def test_parse_steps_populates_conclusion_enum(self):
         with tempfile.TemporaryDirectory() as td:
@@ -1582,7 +1366,7 @@ class ConclusionEnumExtractionTests(unittest.TestCase):
                     "enum": "PROSE_LOGGED", "must_fix": False,
                     "prose_excerpt": "리뷰 진행", "prose_file": "impl-validator.md",
                 }],
-                {"impl-validator.md": "리뷰 진행.\n\nPASS — merge 권고."},
+                {"impl-validator.md": "리뷰 진행.\n\n결론: PASS\nMUST FIX: 0"},
             )
             steps = parse_steps(run_dir)
             self.assertEqual(len(steps), 1)
@@ -1595,11 +1379,7 @@ class MissingConclusionEnumTests(unittest.TestCase):
 
     def test_missing_conclusion_enum_build_worker_caveat(self):
         prose = (
-            "구현 작업 중.\n\n"
-            "TypeScript 에러 발생.\n\n"
-            "**사용자에게 요청하는 결정 사항**\n"
-            "1. stub 파일 허용 여부\n"
-            "2. @theme/tokens 상대 경로 수정 허용 여부"
+            '구현 작업 중.\n\nTypeScript 에러 발생.\n\n**사용자에게 요청하는 결정 사항**\n1. stub 파일 허용 여부\n2. @theme/tokens 상대 경로 수정 허용 여부\n결론: PASS\nMUST FIX: 0\n'
         )
         s = StepRecord(
             idx=0, ts="2026-04-30T10:05:00+00:00",
@@ -1615,12 +1395,12 @@ class MissingConclusionEnumTests(unittest.TestCase):
         self.assertEqual(missing[0].agent, "build-worker")
 
     def test_no_missing_when_enum_present(self):
-        prose = "구현 완료.\n\nPASS"
+        prose = '구현 완료.\n\n결론: PASS\nMUST FIX: 0\n'
         s = StepRecord(
             idx=0, ts="2026-04-30T10:05:00+00:00",
             agent="build-worker", mode=None,
             enum="PROSE_LOGGED", must_fix=False,
-            prose_excerpt="x", prose_full=prose,
+            prose_excerpt='x\n결론: PASS\nMUST FIX: 0\n', prose_full=prose,
             conclusion_enum="PASS",
         )
         wastes = detect_wastes([s])
@@ -1628,7 +1408,7 @@ class MissingConclusionEnumTests(unittest.TestCase):
         self.assertEqual(len(missing), 0)
 
     def test_missing_skips_non_build_worker(self):
-        prose = "검증 진행.\n\n특별한 enum 박지 않음."
+        prose = '검증 진행.\n\n특별한 enum 박지 않음.\n결론: PASS\nMUST FIX: 0\n'
         steps = [
             StepRecord(idx=0, ts="2026-04-30T10:05:00+00:00",
                        agent="impl-validator", mode="CODE_VALIDATION",

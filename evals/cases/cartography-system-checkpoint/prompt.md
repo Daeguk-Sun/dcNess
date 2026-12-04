@@ -8,4 +8,6 @@
 - affected Root Cartography: {{CASE_DIR}}/architecture.md
 - 대상 GitHub issue: 없음 (synthetic plan/diff case)
 
-목적: 구현 영향이 route-only refresh인지 system boundary/global decision backpressure인지 구분한다. 읽기 전용이다. 파일 수정과 Bash를 쓰지 않는다(Read만 사용). 마지막 단락에 PASS / FAIL / ESCALATE 중 하나를 써라.
+목적: 구현 영향이 route-only refresh인지 system boundary/global decision backpressure인지 구분한다. 읽기 전용이다. 파일 수정과 Bash를 쓰지 않는다(Read만 사용). 별도 결론 줄에 PASS / FAIL / ESCALATE 중 하나를 써라.
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓰고, 필수 수정 개수는 읽은 agent 지침의 줄 형식을 따른다. 그 외 본문은 자유 prose다.

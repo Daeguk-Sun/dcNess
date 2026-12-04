@@ -215,7 +215,7 @@ class CanvasDesignWorkflowTests(unittest.TestCase):
             "templates/design-variants/",
             "기존 파일은 보존",
             "사용자 PICK 대기 중",
-            "마지막 단락에 결론 enum",
+            "결론 줄에 결론 enum",
             "PASS",
             "ESCALATE",
         ):

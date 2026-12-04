@@ -124,7 +124,7 @@ grep -qxF '.claude/harness-state/' "$PROJECT_ROOT/.gitignore" || { printf '%s\n'
 
 ### Core Step 5 - Codex skill 배포와 provider routing 상태 확인
 
-`impl-validator` / `architecture-validator` 는 Codex read-only 또는 Claude 검증 실행으로 보낼 수 있다. `build-worker` 는 Claude 또는 headless-chain implementation 실행으로 보낼 수 있다. 사용자 repo 에 provider config 를 만들지 않는다. Validator wrapper 는 wrapper parent 의 `codex/skills/dcness-*` 원본을 먼저 prompt 에 주입하고, 필요하면 `CLAUDE_PLUGIN_ROOT` 를 plugin root fallback 으로 확인한다. `$CODEX_HOME/skills` 배포본이 원본과 다르면 stale copy 로 보고 무시하며, plugin 원본을 찾을 수 없을 때만 배포본으로 fallback 한다.
+결론 줄 계약이 갱신된 기존 활성 프로젝트는 plug-in 업데이트 후 이 단계를 재실행해 Codex skill 사본도 갱신한다. 런타임 공통 파서는 plug-in 본체에서 로드되므로 프로젝트에 따로 복사하지 않는다. `impl-validator` / `architecture-validator` 는 Codex read-only 또는 Claude 검증 실행으로 보낼 수 있다. `build-worker` 는 Claude 또는 headless-chain implementation 실행으로 보낼 수 있다. 사용자 repo 에 provider config 를 만들지 않는다. Validator wrapper 는 wrapper parent 의 `codex/skills/dcness-*` 원본을 먼저 prompt 에 주입하고, 필요하면 `CLAUDE_PLUGIN_ROOT` 를 plugin root fallback 으로 확인한다. `$CODEX_HOME/skills` 배포본이 원본과 다르면 stale copy 로 보고 무시하며, plugin 원본을 찾을 수 없을 때만 배포본으로 fallback 한다.
 
 ```bash
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"

@@ -70,7 +70,7 @@ architecture, domain-model, impl task 는 이 stage 에서 만들지 않는다. 
 
 ## 결론 enum
 
-마지막 단락에는 아래 중 하나를 명시한다.
+결론 줄에는 아래 중 하나를 명시한다.
 
 - `DESIGN_UX_PR_MERGED` — stage 1 산출물이 PR 로 머지됐고 다음 `/design` 진입은 system stage 로 이어질 수 있다.
 - `ESCALATE` — UI 판정, 사용자 PICK, seed 복사, PR/merge 실패 등 메인이 임의로 진행하면 안 되는 조건이다.
@@ -81,3 +81,5 @@ architecture, domain-model, impl task 는 이 stage 에서 만들지 않는다. 
 - 분기 규칙: [`../design/design-routing.md`](../design/design-routing.md)
 - 내부 목업 wrapper: [`../canvas-design/SKILL.md`](../canvas-design/SKILL.md)
 - public surface 계약: [`../../docs/plugin/positioning.md`](../../docs/plugin/positioning.md)
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.

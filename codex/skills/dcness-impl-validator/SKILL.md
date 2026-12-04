@@ -160,4 +160,8 @@ UI/API/CLI entrypoint 를 만지는 diff 는 새 flow append 인지, owner modul
 
 ## 결론과 보고
 
-간결한 prose로 findings first, `MUST FIX` / `NICE TO HAVE`, test/evidence note, 권장 다음 행동을 쓴다. 마지막 단락에는 `PASS`, `FAIL`, `ESCALATE` 중 결론 단어 하나만 명시한다.
+간결한 prose로 findings first, `MUST FIX` / `NICE TO HAVE`, test/evidence note, 권장 다음 행동을 쓴다. 결론 줄에는 `PASS`, `FAIL`, `ESCALATE` 중 결론 값을 명시한다.
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.
+
+이 검증 agent는 미해결 필수 수정 항목이 없어도 `MUST FIX: 0`을 명시한다.

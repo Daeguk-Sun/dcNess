@@ -10,4 +10,5 @@ MUST FIX:
 
 그 밖의 전체 diff와 직접 영향 표면에서는 blocker를 찾지 못했다.
 
-FAIL
+MUST FIX: 1
+결론: FAIL

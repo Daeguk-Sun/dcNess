@@ -42,7 +42,7 @@ helper, 배포용 wrapper를 고칠 때의 컴퍼스다.
 - `dcness-*` wrapper 는 대부분 `harness/`의 Python 모듈 하나를 실행한다. 예: `dcness-helper` →
   `harness.session_state`, `dcness-product-journey` → `harness.product_journey`.
 - `dcness-implementation-chain`은 `harness`의 5개 모듈(`agent_routing`, `provider_failure_cache`,
-  `run_review`, `session_state`, `story_runner`)을 함께 쓴다.
+  `report_conclusion`, `session_state`, `story_runner`)을 함께 쓴다.
 - `design/` 생성 스크립트는 `templates/design-variants/_lib/`의 엔진 파일과 프로젝트 사본을 비교한다.
 - `.github/workflows/*.yml`과 `templates/github-workflows/*.yml`이 이 디렉터리의 checker 를 호출한다.
   checker 의 인자나 종료코드를 바꾸면 두 위치를 함께 본다.

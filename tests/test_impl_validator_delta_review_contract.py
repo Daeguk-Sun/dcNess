@@ -122,12 +122,12 @@ class ImplValidatorDeltaReviewContractTests(unittest.TestCase):
                 self.assertEqual(len(candidate_files), 110)
                 if calls == 1:
                     self.assertFalse(case_dir.joinpath("candidate-delta").exists())
-                    return "three findings\n\nFAIL", 200.0
+                    return 'three findings\n\n결론: FAIL\nMUST FIX: 0\n', 200.0
                 self.assertEqual(
                     len(list(case_dir.joinpath("candidate-delta").glob("*.md"))),
                     4,
                 )
-                return "resolved and one new finding\n\nFAIL", 100.0
+                return 'resolved and one new finding\n\n결론: FAIL\nMUST FIX: 0\n', 100.0
 
             argv = [
                 "replay_impl_validator_delta.py",

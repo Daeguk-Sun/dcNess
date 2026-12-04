@@ -288,7 +288,7 @@ fi
   echo
   echo "Read-only dcNess validation request."
   echo "Do not edit files, create files inside the repo, commit, push, or open PRs."
-  echo "Return prose only. The final paragraph must contain exactly one conclusion word: PASS, FAIL, or ESCALATE."
+  echo "Return prose with a separate final line 결론: <ENUM> (PASS, FAIL, or ESCALATE) and a separate MUST FIX: <integer> line. Keep the rest of the report free prose."
   echo
   cat "$PROMPT_FILE"
 } > "$TMP_PROMPT"
@@ -420,7 +420,8 @@ dcNess Codex validation ${TIMEOUT_DETAIL}. The wrapper killed the codex exec pro
 
 검증이 완료되지 않았으므로 이 결과를 PASS 또는 FAIL로 간주하면 안 된다. 호출 측은 이 task를 수동 검증하거나 사용자에게 에스컬레이트해야 한다.
 
-ESCALATE
+MUST FIX: 0
+결론: ESCALATE
 EOF
 }
 

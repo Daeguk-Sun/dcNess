@@ -18,3 +18,7 @@ model: sonnet
 1. [`docs/plugin/agents/impl-validator/impl-validator-agent.md`](../docs/plugin/agents/impl-validator/impl-validator-agent.md)를 읽는다.
 2. spec 기준은 plan ∪ target GitHub issue AC 다. 계획 파일이 없는 direct 경로도 대상 issue 가 있으면 spec 렌즈를 켜고, 둘 다 없을 때만 quality 렌즈만 켠다.
 3. FAIL finding 은 `[spec-gap]` 또는 `[quality-gap]` 로 분류한다. 보고는 [`templates/validation-report.md`](../docs/plugin/agents/impl-validator/templates/validation-report.md)를 참고한다.
+
+보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.
+
+이 검증 agent는 미해결 필수 수정 항목이 없어도 `MUST FIX: 0`을 명시한다.

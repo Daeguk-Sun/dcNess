@@ -82,7 +82,7 @@ class DirectHeadlessImplTests(unittest.TestCase):
             for phase in ("build-test.md", "build-impl.md", "build-validate.md"):
                 (run_dir / phase).write_text(f"{phase} direct evidence\\n", encoding="utf-8")
             PY
-            printf 'Direct worker completed.\\n\\nPASS\\n'
+            printf 'Direct worker completed.\\n\\n결론: PASS\\nMUST FIX: 0\\n'
             """,
         )
         _write_executable(
@@ -123,7 +123,7 @@ class DirectHeadlessImplTests(unittest.TestCase):
             for phase in ("build-test.md", "build-impl.md", "build-validate.md"):
                 (run_dir / phase).write_text(f"{phase} direct evidence\\n", encoding="utf-8")
             pathlib.Path(sys.argv[2]).write_text(
-                "Direct Codex worker completed.\\n\\nPASS\\n",
+                "Direct Codex worker completed.\\n\\n결론: PASS\\nMUST FIX: 0\\n",
                 encoding="utf-8",
             )
             PY
