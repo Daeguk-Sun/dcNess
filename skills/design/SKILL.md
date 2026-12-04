@@ -225,7 +225,7 @@ else
 fi
 ```
 
-이 절의 Codex 분기는 `architecture-validator` read-only validation 전용이다. wrapper 가 Codex 마지막 응답을 저장하고 `end-step architecture-validator --prose-file ...` 까지 수행하므로 별도 end-step 중복 호출 금지. 재시도 판단은 provider 분기와 무관하게 [`design-routing.md`](design-routing.md#final-검증-재시도-이력-계약) 를 따른다. Claude Agent 와 Codex wrapper 모두 메인이 이력을 읽는다. Codex wrapper 는 end-step 까지 수행하지만 재시도 판단의 소유자가 아니다.
+이 절의 Codex 분기는 `architecture-validator` read-only validation 전용이다. wrapper 가 Codex 마지막 응답을 저장하고 `end-step architecture-validator --prose-file ...` 까지 수행하므로 별도 end-step 중복 호출 금지. 재시도 판단은 provider 분기와 무관하게 [`design-routing.md`](design-routing.md#final-검증-재시도-이력-계약) 를 따른다. Claude Agent 와 Codex wrapper 모두 메인이 이력을 읽는다. Codex wrapper 는 end-step 까지 수행하지만 재시도 판단의 소유자가 아니다. wrapper 출력에 `UNTRACKED_REMAINING`·`UNTRACKED_REMOVED` 목록이 있으면 결과를 쓰기 전에 파일마다 판단한다. 검증 명령이 만든 빌드 도구 산출물이면 경로·근거·`.gitignore` 보강 권고를 보고하고 진행하며, 그 밖의 파일은 사용자에게 넘긴다(기준: [`loop-procedure.md`](../../docs/plugin/loop-procedure.md) 의 "headless validator 의 작업 공간 검사" 단락).
 
 ## 참조
 
