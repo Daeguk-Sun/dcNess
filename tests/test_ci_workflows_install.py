@@ -6,6 +6,8 @@ workflow 가 판정 결과에 따라 설치·skip 되는지 검증한다.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -268,7 +270,18 @@ class InstallTests(unittest.TestCase):
             "build-journey-boards.mjs",
             "build-screen-states.mjs",
             "build-design-index.mjs",
-            "build-prototype.mjs",
+            "verify-prototype.mjs",
+        )
+        sources = {
+            f"screens/{path.name}": hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in (design / "screens").glob("*.html")
+        }
+        prototype_map = {"start": "home#default", "sources": sources, "links": []}
+        _write(
+            design / "prototype.html",
+            '<iframe src="screens/home.html#only=default&device=1"></iframe>'
+            '<script type="application/json" id="proto-map">'
+            + json.dumps(prototype_map) + '</script>',
         )
         for name in generators:
             # 사용자가 로컬에서 plugin 원본으로 파생 보드를 만든 상태.
@@ -281,7 +294,8 @@ class InstallTests(unittest.TestCase):
         copied = self.root / ci_workflows.INSTALL_ROOT / "scripts" / "design"
         for name in generators:
             proc = subprocess.run(
-                [NODE, str(copied / name), "--project-root", ".", "--check"],
+                [NODE, str(copied / name), "--project-root", "."]
+                + ([] if name == "verify-prototype.mjs" else ["--check"]),
                 cwd=self.root,
                 capture_output=True,
                 text=True,

@@ -172,8 +172,8 @@ UI epic 으로 판정되고 `design-ux` stage 를 선택한 직후 메인이 목
 
 - **목업 선행 여부 질문**: "이 UI epic 은 system/module 설계 전에 hi-fi 목업 PICK 을 먼저 확정할까요?" 처럼 사용자가 예/아니오를 판단할 수 있게 묻는다.
 - **opt-out**: 사용자 발화에 정규식 `(목업|mockup|시안|디자인)\s*(빼|없|말|나중|생략)` 매치 시 목업 없음 으로 처리한다.
-- **목업=예**: `design-ux` stage 안에서 디자인 시스템 체크포인트를 먼저 닫고, `hi-fi 목업 필요` 가 `필요` 인 화면만 canvas-design 으로 draft → 사용자 PICK → 확정본 승격 + 보드·진입점·프로토타입 재생성을 수행한다.
-- **손으로 만든 프로토타입이 이미 있음**: 목업=예 로 처리하고, 그 프로토타입 경로를 ux-architect 와 canvas-design(`user-provided` 기준 소스)에 1회 입력으로 넘긴다. 확정 뒤 사람용 검수 화면은 확정 목업에서 생성한 `prototype.html` 이 대신한다([손으로 만든 프로토타입](../../docs/plugin/design-variants.md#손으로-만든-프로토타입)).
+- **목업=예**: `design-ux` stage 안에서 디자인 시스템 체크포인트를 먼저 닫고, `hi-fi 목업 필요` 가 `필요` 인 화면만 canvas-design 으로 draft → 사용자 PICK → 확정본 승격 + 보드·진입점 생성을 수행한다. 이어서 designer 또는 메인이 확정 목업 iframe과 기존 node-id 기반 `prototype.html`을 LLM으로 작성 → `verify-prototype.mjs --project-root .` 검증 → 실패 수정한다([검증 명령](../../docs/plugin/design-variants.md#검증-명령과-출력)).
+- **손으로 만든 프로토타입이 이미 있음**: 목업=예 로 처리하고, 그 프로토타입 경로를 ux-architect 와 canvas-design(`user-provided` 기준 소스)에 1회 입력으로 넘긴다. 확정 뒤 사람용 검수 화면은 확정 목업을 읽고 LLM이 작성한 `prototype.html` 이 대신한다([손으로 만든 프로토타입](../../docs/plugin/design-variants.md#손으로-만든-프로토타입)).
 - **목업 없음**: `ux-flow.md` 와 text wireframe 은 유지하되 canvas-design PICK 을 필수화하지 않는다. 후속 `design-system` 은 확정 목업 입력 없이 기존 system/module 설계 계약으로 진행한다.
 
 디자인 시스템 체크포인트는 기술 스택 그릴미와 같은 확인-후-skip 패턴이다. `docs/design.md` 가 실존하고 현재 epic 에 유효하면 확인-후-skip 한다. 부재하거나 ad-hoc 베이스라인 문서가 있으면 사용자에게 참고 디자인 시스템을 요청하고, 외부 import 1회 변환으로 `docs/design.md` 에 흡수한 뒤 ux-architect prompt 에 참고 디자인 시스템 신호로 전달한다.

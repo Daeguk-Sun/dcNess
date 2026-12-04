@@ -271,3 +271,5 @@ seed 문서는 사용자 프로젝트 내용물이므로 사용자가 별도 작
 - [`issue-lifecycle.md`](issue-lifecycle.md) - issue hierarchy, label lifecycle, optional Project mirror
 - [`design.md`](design.md) - `docs/design.md` format
 - [`hooks/hooks.json`](../../hooks/hooks.json) - CC hook registration
+
+프로토타입 검증은 [design-variants 계약](design-variants.md#검증-명령과-출력)을 따른다. 기존 doc-sync 설치는 `/init-dcness` 재실행으로 workflow와 동봉 `verify-prototype.mjs`를 갱신한다. 엔진은 `/ux` 또는 canvas-design에서 동기화한다.

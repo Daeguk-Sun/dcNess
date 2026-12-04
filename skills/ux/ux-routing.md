@@ -61,14 +61,14 @@ flowchart TB
 | **ux-architect:UX_REFINE** | `UX_REFINE_READY` → 사용자 승인(Step 2.5) → 필요한 화면만 canvas-design wrapper · `UX_FLOW_ESCALATE` → 사용자. (allowed_enums = `UX_REFINE_READY,UX_FLOW_ESCALATE`) |
 | **canvas-design** | `PASS` → 확정본 경로와 node-id 매핑 기록 후 종료 · `ESCALATE` → 사용자. draft 가 필요하면 design-variants seed 보장 후 designer 를 호출한다 |
 | **designer** | `PASS` → 사용자 PICK · `ESCALATE` → 사용자 |
-| **designer (프로토타입 생성의 이동 표시 보강)** | `PASS` → 메인 `check-goto-only.mjs` 검사(사용자 PICK 없음). 통과 후보만 `screens/` 로 이동 → 생성기 4종 · 검사 실패 → designer 재호출 또는 사용자 · `ESCALATE` → 사용자 |
+| **designer (프로토타입 작성)** | `PASS` → 메인 검증 스크립트 실행 · 실패 → LLM 수정/재검증 · `ESCALATE` → 사용자 |
 
 표만으로 안 풀리는 맥락:
 
 - **모드 전환** — UX_FLOW 진행 중 ux-architect 가 기존 화면 개선이 맞다고 판단해 `UX_REFINE_READY` 로 끝나면 UX_REFINE 절차로 전환한다.
 - **hi-fi 목업 범위** — 화면 인벤토리에서 `hi-fi 목업 필요` 가 `필요` 인 화면만 designer 대상이다. 전 화면 일괄 목업화 금지. `불필요` 화면은 `ux-flow.md` text wireframe 으로 충분하다.
 - **designer 재생성** — 사용자 PICK NG 는 round 한도가 없다 (사용자 자유 결정, sub_cycle `designer-ROUND-<n>`). 재생성 전에도 design-variants seed 보장을 다시 확인한다. 횟수 한도는 승인 거절 경로에만 적용하고, self-check FAIL 재진입은 수렴 여부로 판단한다.
-- **프로토타입 생성** — 확정 목업이 있는 기존 프로젝트의 요청이다. ux-architect 를 거치지 않고 메인이 생성기로 "이동 표시 없는 전이" 목록을 받아 designer 보강으로 간다. 보강은 생김새를 바꾸지 않으므로 사용자 PICK 대신 `data-goto`·`data-device-frame` 을 지운 결과가 원본과 같은지 기계 검사로 확인한다.
+- **프로토타입 생성** — 확정 목업이 있는 프로젝트에서는 ux-architect를 거치지 않고 designer 또는 메인이 확정 목업 iframe과 기존 node-id를 사용해 작성한다. 검증 실패를 수정하고 미연결·도달 불가 목록을 보고한다.
 - **확정본 계약** — 완료 산출은 `docs/design-variants/screens/<screen-id>.html` + `docs/design-variants/README.md` + 핵심 node-id 매핑이다. `/ux` 는 산출물 PR merge 와 main sync 뒤 종료하며, `/impl` 은 머지된 결과만 `기준 있음` 으로 이어받는다.
 
 ## cycle 한도

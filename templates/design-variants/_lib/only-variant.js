@@ -1,7 +1,7 @@
 /* dcness-design-engine: 1.3.0
  * #only=<data-variant> 요청을 같은 확정본 안의 변형 하나로 좁힌다.
  * #only=<변형>&device=1 이면 그 변형 안의 data-device-frame 요소(기기 화면)만 남긴다.
- * 프로토타입 안에서 열리면 data-goto 요소 클릭을 부모 프로토타입에 알린다.
+ * 프로토타입 안에서 열리면 클릭한 요소의 node-id 목록을 부모 프로토타입에 알린다.
  */
 (function () {
   'use strict';
@@ -148,10 +148,14 @@
   // 보드 칸은 pointer-events 를 끄므로 이 알림은 프로토타입에서만 쓰인다.
   document.addEventListener('click', event => {
     if (window.parent === window) return;
-    const target = event.target.closest && event.target.closest('[data-goto]');
-    if (!target) return;
+    const nodes = [];
+    for (let element = event.target; element && element !== document; element = element.parentElement) {
+      const id = element.getAttribute && element.getAttribute('data-node-id');
+      if (id && !nodes.includes(id)) nodes.push(id);
+    }
+    if (!nodes.length) return;
     event.preventDefault();
-    window.parent.postMessage({ type: 'dcness-goto', goto: target.dataset.goto }, '*');
+    window.parent.postMessage({ type: 'dcness-click', nodes }, '*');
   });
 
   window.addEventListener('hashchange', apply);
