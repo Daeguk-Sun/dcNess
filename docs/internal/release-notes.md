@@ -10,6 +10,62 @@ _(다음 릴리즈 대기 항목 없음)_
 
 ---
 
+## v0.37.0 (2026-12-04)
+
+**커밋 범위**: `v0.36.0..v0.37.0` (머지 PR 20개 + 본 릴리즈 PR, [#1352](https://github.com/Daeguk-Sun/dcNess/pull/1352) · [#1353](https://github.com/Daeguk-Sun/dcNess/pull/1353) · [#1354](https://github.com/Daeguk-Sun/dcNess/pull/1354) · [#1356](https://github.com/Daeguk-Sun/dcNess/pull/1356) · [#1357](https://github.com/Daeguk-Sun/dcNess/pull/1357) · [#1359](https://github.com/Daeguk-Sun/dcNess/pull/1359) · [#1361](https://github.com/Daeguk-Sun/dcNess/pull/1361) · [#1362](https://github.com/Daeguk-Sun/dcNess/pull/1362) · [#1364](https://github.com/Daeguk-Sun/dcNess/pull/1364) · [#1365](https://github.com/Daeguk-Sun/dcNess/pull/1365) · [#1372](https://github.com/Daeguk-Sun/dcNess/pull/1372) · [#1373](https://github.com/Daeguk-Sun/dcNess/pull/1373) · [#1374](https://github.com/Daeguk-Sun/dcNess/pull/1374) · [#1375](https://github.com/Daeguk-Sun/dcNess/pull/1375) · [#1379](https://github.com/Daeguk-Sun/dcNess/pull/1379) · [#1380](https://github.com/Daeguk-Sun/dcNess/pull/1380) · [#1378](https://github.com/Daeguk-Sun/dcNess/pull/1378) · [#1382](https://github.com/Daeguk-Sun/dcNess/pull/1382) · [#1383](https://github.com/Daeguk-Sun/dcNess/pull/1383) · [#1384](https://github.com/Daeguk-Sun/dcNess/pull/1384))
+**핵심 변경**: **수정할 때마다 E2E 전체를 다시 실행하던 재검수·수렴을 변경이 닿는 시나리오와 판정 항목만 다시 보도록 바꾸고, 확정 목업 프로토타입·디자인 보드를 LLM 작성 + 결정적 검증 방식으로 전환한** minor 릴리즈. agent 보고의 진행 판정을 결론 줄 1줄로 읽도록 바꾸고, 결정론적 판정·처방 일부를 삭제함.
+
+### 무엇이 바뀌나
+
+1. **재검수·journey 재실행 범위를 agent 가 변경분으로 판단** ([#1359](https://github.com/Daeguk-Sun/dcNess/pull/1359) Closes [#1348](https://github.com/Daeguk-Sun/dcNess/issues/1348), [#1364](https://github.com/Daeguk-Sun/dcNess/pull/1364) Closes [#1363](https://github.com/Daeguk-Sun/dcNess/issues/1363), [#1379](https://github.com/Daeguk-Sun/dcNess/pull/1379) Closes [#1377](https://github.com/Daeguk-Sun/dcNess/issues/1377), [#1383](https://github.com/Daeguk-Sun/dcNess/pull/1383))
+   - product-acceptance·build-worker 가 직전 통과 이후 변경분이 닿는 시나리오만 다시 실행하고, 다시 실행하지 않은 시나리오는 이유와 근거 실행을 남김
+   - 판정 항목도 고름: 색·배치만 바뀌면 기능 assertion 은 승계하고 화면 캡처·목업 대조만 다시 봄
+   - 재검수에서 판정 항목(목업 대조 등)이 추가 요청되면 시나리오 전체 실행 대신 화면 캡처처럼 가장 싼 관찰로 증거를 얻음
+   - UI 화면 실패는 그 화면을 선언한 시나리오의 실패로 귀속. 같은 실행에서 통과한 시나리오는 승계 근거가 됨. 시나리오를 하나도 실행하지 못한 실행(앱 미기동 등)은 이전 결과를 바꾸지 않음
+   - 메인은 재실행 범위를 지정할 수 있고, agent 는 지정 범위가 변경분과 맞지 않으면 넓힘. 메인은 넓히는 것을 막지 않음
+   - 커밋 전 단계는 변경이 닿는 테스트만 실행하고 전체 test·lint·build 는 마감 candidate 에서 1회 ([#1362](https://github.com/Daeguk-Sun/dcNess/pull/1362) Closes [#1355](https://github.com/Daeguk-Sun/dcNess/issues/1355))
+   - 이전 동작: 화면 하나를 고쳐도 E2E 시나리오 전체를 다시 실행해 재검수 1회에 수십 분이 걸림
+2. **확정 목업 프로토타입·디자인 보드를 LLM 작성 + 결정적 검증으로 전환** ([#1357](https://github.com/Daeguk-Sun/dcNess/pull/1357) Closes [#1350](https://github.com/Daeguk-Sun/dcNess/issues/1350), [#1361](https://github.com/Daeguk-Sun/dcNess/pull/1361) Closes [#1360](https://github.com/Daeguk-Sun/dcNess/issues/1360), [#1375](https://github.com/Daeguk-Sun/dcNess/pull/1375) Part of [#1367](https://github.com/Daeguk-Sun/dcNess/issues/1367), [#1382](https://github.com/Daeguk-Sun/dcNess/pull/1382) Part of [#1368](https://github.com/Daeguk-Sun/dcNess/issues/1368), [#1353](https://github.com/Daeguk-Sun/dcNess/pull/1353) Closes [#1351](https://github.com/Daeguk-Sun/dcNess/issues/1351))
+   - 메인이 프로토타입·보드·입구 페이지를 LLM 으로 작성하고 `verify-prototype.mjs`·`verify-boards.mjs` 가 검증, 실패를 수정
+   - 프로토타입은 기기 화면 하나로 눌러 보는 사람용 형태
+   - 규칙 기반 생성기(`data-goto` 규칙 등)는 호환 명령만 남김
+3. **agent 보고 결론을 결론 줄 1줄로 읽음** ([#1380](https://github.com/Daeguk-Sun/dcNess/pull/1380) Closes [#1366](https://github.com/Daeguk-Sun/dcNess/issues/1366))
+   - 진행 여부는 `결론:` 줄과 `MUST FIX:` 줄로 판정. 본문 형식은 자유
+   - 결론 줄 없는 응답(예: 백그라운드 실행 대기 중 멈춤)은 step 완료로 기록하지 않고, 최종 응답이 오면 기록함
+4. **Stop 훅 마감 검증 차단이 사실만 알림** ([#1378](https://github.com/Daeguk-Sun/dcNess/pull/1378) Closes [#1376](https://github.com/Daeguk-Sun/dcNess/issues/1376), [#1354](https://github.com/Daeguk-Sun/dcNess/pull/1354) Closes [#1349](https://github.com/Daeguk-Sun/dcNess/issues/1349))
+   - 상태별 복구 처방과 "자동 안내 한도 소진" 문구를 삭제. 충족되지 않은 사실과 판정 prose 위치만 알리고 다음 행동은 메인이 정함
+   - 이미 종료된 run 은 판정하지 않고, 차단 메시지에 session·run id 를 표시
+   - Codex validator 경로도 step 시작 기록을 남김
+5. **결정론적 품질 판정 삭제** ([#1374](https://github.com/Daeguk-Sun/dcNess/pull/1374) Closes [#1369](https://github.com/Daeguk-Sun/dcNess/issues/1369), [#1373](https://github.com/Daeguk-Sun/dcNess/pull/1373) Closes [#1370](https://github.com/Daeguk-Sun/dcNess/issues/1370))
+   - CLAUDE.md 키워드 기반 품질 점수·등급 삭제. 깨진 경로·줄 수·섹션 존재 검사만 남김
+   - 이슈 본문 검사의 "일반적 완료 기준" 고정 문장 정규식 실패 판정 삭제
+6. **pr-finalize: auto-merge 비허용 저장소에서 검사한 head 로 일반 머지** ([#1352](https://github.com/Daeguk-Sun/dcNess/pull/1352) Closes [#1347](https://github.com/Daeguk-Sun/dcNess/issues/1347))
+
+### 자기개선 점검
+
+- Sense/Diagnose
+  - 외부 활성 프로젝트 Story 재검수에서 수정마다 E2E 시나리오 14~18개 전체를 다시 실행하고, Stop 훅이 진행 중 검수를 실패로 반복 차단한 사례를 수집해 [#1363](https://github.com/Daeguk-Sun/dcNess/issues/1363)·[#1376](https://github.com/Daeguk-Sun/dcNess/issues/1376)·[#1377](https://github.com/Daeguk-Sun/dcNess/issues/1377) 로 수정함
+  - 결정적 guard-efficacy **68/68 PASS**
+  - 전체 unittest **1,683/1,683 PASS**(v0.36.0 1,660 → 신규 회귀 테스트 반영)
+  - 행동 eval: 재실행 범위 관련 기존 10케이스 각 1회 10/10, 신규 `rerun-scope-caller-hint-widen` 3/3 (첫 3회 0/3 은 케이스 입력 결함 — 캘린더 데이터 출처 누락·채점 문구 모호 — 수정 뒤 3/3)
+- Decide
+  - 제거 우선: dcNess 자체 Claude Code 커밋 검사 훅의 main 차단 중복 검사([#1372](https://github.com/Daeguk-Sun/dcNess/pull/1372) Closes [#1358](https://github.com/Daeguk-Sun/dcNess/issues/1358)), Stop 훅 복구 처방, CLAUDE.md 품질 점수, 완료 기준 정규식을 삭제함
+  - 소멸 후보 없음
+  - 사람 확인 대기(릴리즈 차단 아님): 외부 활성 프로젝트의 다음 수정 1~2건에서 재실행 시나리오 수 감소 확인, 프로토타입·보드 LLM 작성 결과 사람 확인([#1367](https://github.com/Daeguk-Sun/dcNess/issues/1367)·[#1368](https://github.com/Daeguk-Sun/dcNess/issues/1368) open)
+- Verify: 공개 evidence snapshot(README·[`docs/plugin/benchmark.md`](../plugin/benchmark.md))을 v0.37.0 / 2026-12-04 실측(unit 1,683/1,683 · guard 68/68)으로 갱신. `node scripts/check_public_evidence.mjs` PASS
+
+### 사용자 영향
+
+- **`claude plugin update dcness@dcness` 로 자동 반영** — `harness/**`·`hooks/**`·`skills/**`·`docs/plugin/**` 변경. 재실행 범위 판단, Stop 훅 메시지, 결론 줄 판정은 업데이트만으로 적용됨
+- **`/init-dcness` 재실행 필요**
+  - Codex validator skill 사본(결론 줄 계약)
+  - doc-sync workflow 와 동봉 검사 스크립트, 보드·프로토타입 검증 스크립트(`verify-boards.mjs`·`verify-prototype.mjs`)
+  - Project lifecycle workflow 를 쓰는 경우 `check_issue_body.mjs` 사본
+  - git pre-commit hook 사본(커밋 전 전체 테스트 실행 제거)
+- **agent 보고에 결론 줄이 필요함** — 진행 판정을 내는 agent 응답에 `결론:`·`MUST FIX:` 줄이 없으면 step 완료로 기록되지 않음
+
+---
+
 ## v0.36.0 (2026-11-17)
 
 **커밋 범위**: `v0.35.0..v0.36.0` (머지 PR 5개, [#1340](https://github.com/Daeguk-Sun/dcNess/pull/1340) · [#1342](https://github.com/Daeguk-Sun/dcNess/pull/1342) · [#1343](https://github.com/Daeguk-Sun/dcNess/pull/1343) · [#1345](https://github.com/Daeguk-Sun/dcNess/pull/1345) · 본 릴리즈 PR)
