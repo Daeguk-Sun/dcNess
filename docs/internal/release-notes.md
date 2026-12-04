@@ -12,7 +12,7 @@ _(다음 릴리즈 대기 항목 없음)_
 
 ## v0.38.0 (2026-12-04)
 
-**커밋 범위**: `v0.37.0..v0.38.0` (머지 PR 13개 + 본 릴리즈 PR, [#1387](https://github.com/Daeguk-Sun/dcNess/pull/1387) · [#1392](https://github.com/Daeguk-Sun/dcNess/pull/1392) · [#1393](https://github.com/Daeguk-Sun/dcNess/pull/1393) · [#1394](https://github.com/Daeguk-Sun/dcNess/pull/1394) · [#1395](https://github.com/Daeguk-Sun/dcNess/pull/1395) · [#1396](https://github.com/Daeguk-Sun/dcNess/pull/1396) · [#1398](https://github.com/Daeguk-Sun/dcNess/pull/1398) · [#1399](https://github.com/Daeguk-Sun/dcNess/pull/1399) · [#1400](https://github.com/Daeguk-Sun/dcNess/pull/1400) · [#1401](https://github.com/Daeguk-Sun/dcNess/pull/1401) · [#1403](https://github.com/Daeguk-Sun/dcNess/pull/1403) · [#1404](https://github.com/Daeguk-Sun/dcNess/pull/1404) · [#1406](https://github.com/Daeguk-Sun/dcNess/pull/1406))
+**커밋 범위**: `v0.37.0..v0.38.0` (머지 PR 14개 + 본 릴리즈 PR, [#1387](https://github.com/Daeguk-Sun/dcNess/pull/1387) · [#1392](https://github.com/Daeguk-Sun/dcNess/pull/1392) · [#1393](https://github.com/Daeguk-Sun/dcNess/pull/1393) · [#1394](https://github.com/Daeguk-Sun/dcNess/pull/1394) · [#1395](https://github.com/Daeguk-Sun/dcNess/pull/1395) · [#1396](https://github.com/Daeguk-Sun/dcNess/pull/1396) · [#1398](https://github.com/Daeguk-Sun/dcNess/pull/1398) · [#1399](https://github.com/Daeguk-Sun/dcNess/pull/1399) · [#1400](https://github.com/Daeguk-Sun/dcNess/pull/1400) · [#1401](https://github.com/Daeguk-Sun/dcNess/pull/1401) · [#1403](https://github.com/Daeguk-Sun/dcNess/pull/1403) · [#1404](https://github.com/Daeguk-Sun/dcNess/pull/1404) · [#1406](https://github.com/Daeguk-Sun/dcNess/pull/1406))
 **핵심 변경**: **run id·세션 id를 추측하던 경로를 없애 다른 세션 run 에 기록이 섞이지 않게 하고, 추적 안 된 빌드 산출물만 남은 build-worker·validator 가 멈추지 않고 메인 판단으로 넘기도록 바꾼** minor 릴리즈. 새 결정론 장치는 추가하지 않고 기존 장치를 줄임.
 
 ### 무엇이 바뀌나
@@ -39,6 +39,9 @@ _(다음 릴리즈 대기 항목 없음)_
    - 시연에서 확보한 규칙을 계약·엔진·검증 스크립트에 합치고, Back 규칙 수집·연결 순서·시작 화면 iframe 을 명시함
    - 화면·흐름 개정 때 기존 프로토타입에 수정분만 더하고, `/ux` 마지막 단계에서 프로토타입을 갱신함
 6. **결정론 판정 제거 뒤 남은 코드·테스트·문구 정리** ([#1403](https://github.com/Daeguk-Sun/dcNess/pull/1403))
+7. **impl-validator FAIL 뒤 Stop 훅이 run 을 닫지 않음** (Closes [#1408](https://github.com/Daeguk-Sun/dcNess/issues/1408))
+   - 종료 agent 의 자동 종료를 PASS 일 때로 한정함. FAIL 이면 run 을 열어 두어 같은 run 에서 `--rework` 로 수정을 이어감
+   - 이전 동작: validator FAIL 뒤 메인이 턴을 끝내면 run 이 닫혀 `--rework requires an active direct /impl run to resume` 로 거부되고 새 run 이 열림. 외부 활성 프로젝트 로그에서 91회 관측
 
 ### 자기개선 점검
 
@@ -46,13 +49,13 @@ _(다음 릴리즈 대기 항목 없음)_
   - 외부 활성 프로젝트 2곳의 0.37.0 세션을 감시해 Stop 훅 반복 block, 다른 세션 run 오염, 빌드 산출물 ESCALATE, 목업 차이 미검출을 수집해 [#1388](https://github.com/Daeguk-Sun/dcNess/issues/1388)~[#1391](https://github.com/Daeguk-Sun/dcNess/issues/1391) 로 수정함
   - 머지 뒤 실행 시뮬레이션(임시 외부 프로젝트 repo + 실제 hook·wrapper + 가짜 provider)으로 추가 위험 3건을 찾아 [#1405](https://github.com/Daeguk-Sun/dcNess/issues/1405) 로 수정함
   - 결정적 guard-efficacy **68/68 PASS**
-  - 전체 unittest **1,712/1,712 PASS**(v0.37.0 1,683 → 신규 회귀 테스트 반영)
+  - 전체 unittest **1,713/1,713 PASS**(v0.37.0 1,683 → 신규 회귀 테스트 반영)
   - 행동 eval: 신규 `impl-validator-mockup-element-diff`·`acceptance-mockup-not-provided` 각 2/2. 두 케이스는 지침 변경 전에도 정답이라 회귀 방지용임
 - Decide
   - 제거 우선: run 추측 경로, Stop 훅 block 출력·안내 상한, 추적 안 된 파일 전체 차단, TDD 검사의 미추적 파일 목록, 남은 파일 목록 경로 필터를 삭제함
   - 소멸 후보 없음
   - follow-up(PR 본문 기록, 릴리즈 차단 아님): 추적 안 된 링크 위치의 INFRA 판정(기존 동작), validator timeout·실패 시 열린 step
-- Verify: 공개 evidence snapshot(README·[`docs/plugin/benchmark.md`](../plugin/benchmark.md))을 v0.38.0 / 2026-12-04 실측(unit 1,712/1,712 · guard 68/68)으로 갱신. `node scripts/check_public_evidence.mjs` PASS
+- Verify: 공개 evidence snapshot(README·[`docs/plugin/benchmark.md`](../plugin/benchmark.md))을 v0.38.0 / 2026-12-04 실측(unit 1,713/1,713 · guard 68/68)으로 갱신. `node scripts/check_public_evidence.mjs` PASS
 
 ### 사용자 영향
 

@@ -1997,8 +1997,12 @@ def _holds_auto_end_run(
         last_agent in _TERMINAL_AGENTS
         and last_mode != "CODEBASE_SANITY"
         and slot.get("acceptance_required") is not True
+        and result.conclusion == "PASS"
     ):
         return False
+    # 종료 agent 의 PASS 가 아닌 결론(FAIL 등)은 같은 run 에서 재작업을 이어가도록 열어 둔다.
+    if last_agent in _TERMINAL_AGENTS:
+        return True
     return result.conclusion in _CONTINUE_ENUMS
 
 
