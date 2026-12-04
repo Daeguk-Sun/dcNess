@@ -219,7 +219,7 @@ HELPER="$PLUGIN_ROOT/scripts/dcness-helper"
 
 PROVIDER=$("$HELPER" routing resolve architecture-validator)
 if [ "$PROVIDER" = "codex" ]; then
-  "$PLUGIN_ROOT/scripts/dcness-codex-validator" architecture-validator --prompt-file "$PROMPT_FILE"
+  DCNESS_RUN_ID=<begin-run 이 출력한 run id> "$PLUGIN_ROOT/scripts/dcness-codex-validator" architecture-validator --prompt-file "$PROMPT_FILE"
 else
   Agent(subagent_type="architecture-validator", ...)
 fi

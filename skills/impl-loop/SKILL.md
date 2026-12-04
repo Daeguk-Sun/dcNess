@@ -167,6 +167,8 @@ HELPER="$PLUGIN_ROOT/scripts/dcness-helper"
 - chain: provider resolve·fallback·same-workspace recovery
 - worker wrapper: 마지막 prose와 대응 `step_completed` terminal receipt
 
+chain은 준비한 run을 stderr에 `run: DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid>`로 출력한다. 다음 task 진입이나 `--rework`처럼 열린 이전 run을 닫거나 이어 쓰는 chain 재호출과 그 run의 helper·wrapper 호출에는 그 값을 앞에 붙인다. chain은 이어 쓸 run을 추측하지 않으므로 값이 없거나 그 run이 이미 닫혔으면 새 run을 연다([run id 명시 전달](../../docs/plugin/loop-procedure.md#run-id-명시-전달)).
+
 같은 state와 같은 `--init-path` 재호출은 task 목록·project root가 일치할 때 기존 state를 재사용하고 중복 초기화하지 않는다. default branch에서 초기 launch하거나 state의 project root가 다르면 provider fork 전에 실패한다.
 background task notification의 최종 exit code가 실행 진본이다. chain은 wrapper 종료
 코드만 보지 않고 worker가 기록한 결론까지 읽은 뒤 종료 코드를 정한다. `exit 0` +

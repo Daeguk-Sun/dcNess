@@ -118,7 +118,7 @@ rework 와 root-cause 수정은 횟수로 멈추지 않는다. 다시 돌기 전
 | direct impl-validator FAIL(`[quality-gap]`) → 같은 owner root-cause 수정 | finding 이 줄거나 좁아진다 | 사용자에게 남은 finding 보고 |
 | design-doc impl-validator FAIL(`[spec-gap]` 또는 `[quality-gap]`) → 같은 owner root-cause 수정 | finding 이 줄거나 좁아진다 | 사용자에게 남은 finding 보고 |
 
-headless build-worker 를 다시 돌릴 때는 중단된 run 에 이미 terminal receipt 가 있어 chain 재호출이 `ALREADY_COMPLETED` no-op 이 된다. `/impl` 의 `--direct-run` 진입점은 `--rework --resume-provider <actual-provider>` 로 같은 run 에 새 build-worker step 을 연다. `--chain-state` 진입점의 재개 수단은 [`impl-loop-routing.md`](../impl-loop/impl-loop-routing.md#escalate-처리) 가 소유한다.
+headless build-worker 를 다시 돌릴 때는 중단된 run 에 이미 terminal receipt 가 있어 chain 재호출이 `ALREADY_COMPLETED` no-op 이 된다. `/impl` 의 `--direct-run` 진입점은 chain 출력의 `DCNESS_RUN_ID=<rid>` 를 붙인 `--rework --resume-provider <actual-provider>` 로 같은 run 에 새 build-worker step 을 연다. `--chain-state` 진입점의 재개 수단은 [`impl-loop-routing.md`](../impl-loop/impl-loop-routing.md#escalate-처리) 가 소유한다.
 
 finding 수용 원칙은 `/impl-loop` 와 같다. 같은 영역 finding 이 반복되면 줄 단위 점 패치가 아니라 root cause 를 재검토한다.
 
