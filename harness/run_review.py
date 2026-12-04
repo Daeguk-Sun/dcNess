@@ -455,18 +455,13 @@ def audit_context_docs(
                 detail="dcNess Cold Start 앵커가 없어 다음 작업과 live issue/label 조회 경로가 세션 시작 문서에 없습니다.",
                 suggestion="/init-dcness 는 기존 내용을 변경하지 않고 앵커만 append 할 수 있습니다.",
             ))
-        if claude_audit.total_score < 90:
-            axis_summary = ", ".join(
-                f"{axis.name} {axis.score}/{axis.maximum}"
-                for axis in claude_audit.axis_scores
-                if axis.score < axis.maximum
-            )
+        if claude_audit.line_count >= 200:
             findings.append(ContextAuditFinding(
-                pattern="CLAUDE_QUALITY_GAP",
+                pattern="CLAUDE_LINE_COUNT",
                 severity="CANDIDATE",
                 source="CLAUDE.md",
-                detail=f"CLAUDE.md quality score {claude_audit.total_score}/100 ({claude_audit.grade}); {axis_summary}",
-                suggestion="6축 rubric 결과를 보고 파괴적 재작성 없이 targeted addition 후보로 분리합니다.",
+                detail=f"CLAUDE.md {claude_audit.line_count}줄; 200줄 미만 권장 기준 초과",
+                suggestion="내용을 검토하여 200줄 미만으로 압축할 후보를 분리합니다.",
             ))
         if claude_audit.broken_references:
             findings.append(ContextAuditFinding(

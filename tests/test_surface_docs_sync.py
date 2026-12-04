@@ -856,8 +856,8 @@ class SurfaceDocsSyncTests(unittest.TestCase):
         self.assertIn(helper, self.init_doc)
         self.assertIn(helper, self.init_reference)
         self.assertIn("CLAUDE.md seed/migration", self.init_doc)
-        self.assertIn("6축 quality audit", self.init_reference)
-        self.assertIn("6축 rubric", self.run_review_skill)
+        self.assertIn("깨진 경로·줄 수", self.init_reference)
+        self.assertIn("깨진 경로·줄 수", self.run_review_skill)
         self.assertIn("cold-start 앵커", self.run_review_skill)
 
     def test_init_dcness_completion_precedes_optional_bundle(self) -> None:

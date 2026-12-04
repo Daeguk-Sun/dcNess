@@ -373,8 +373,16 @@ def collect_status_diagnostics(
                     "claude_context",
                     "CLAUDE.md context",
                     "WARN",
-                    f"dcNess Cold Start 앵커 없음; score={claude_audit.total_score}/100",
+                    f"dcNess Cold Start 앵커 없음; {claude_audit.line_count}줄; "
+                    + "; ".join(claude_audit.improvement_candidates),
                     "init-dcness Core Step 6 로 기존 파일에 앵커만 append",
+                )
+            elif claude_audit.broken_references or claude_audit.line_count >= 200:
+                add(
+                    "claude_context",
+                    "CLAUDE.md context",
+                    "INFO",
+                    f"{claude_audit.line_count}줄; " + "; ".join(claude_audit.improvement_candidates),
                 )
             elif claude_audit.missing_sections:
                 missing = ", ".join(claude_audit.missing_sections)
@@ -382,22 +390,14 @@ def collect_status_diagnostics(
                     "claude_context",
                     "CLAUDE.md context",
                     "INFO",
-                    f"권장 섹션 누락: {missing}; "
-                    f"score={claude_audit.total_score}/100 ({claude_audit.grade})",
-                )
-            elif claude_audit.total_score < 90:
-                add(
-                    "claude_context",
-                    "CLAUDE.md context",
-                    "INFO",
-                    f"score={claude_audit.total_score}/100 ({claude_audit.grade}); 개선 후보 있음",
+                    f"권장 섹션 누락: {missing}; {claude_audit.line_count}줄",
                 )
             else:
                 add(
                     "claude_context",
                     "CLAUDE.md context",
                     "PASS",
-                    f"score={claude_audit.total_score}/100 ({claude_audit.grade})",
+                    f"{claude_audit.line_count}줄; cold-start 앵커 있음",
                 )
         except Exception as exc:
             add(
