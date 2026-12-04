@@ -593,6 +593,41 @@ class SessionCliLifecycleContractTests(unittest.TestCase):
             self.assertEqual(cli._cli_end_run(SimpleNamespace()), 0)
         self.assertEqual(session_state.read_pid_current_run(self.cc_pid), "")
 
+    def test_begin_run_reports_open_runs_of_same_session_without_closing(self) -> None:
+        """새 run 을 열 때 같은 세션의 열린 run 과 닫는 명령을 stderr 로 보여 준다."""
+        other_sid = "sid-other-session"
+        other_rid = "run-0ddba11a"
+        session_state.transition(
+            other_sid, "run_started", run_id=other_rid, entry_point="impl"
+        )
+        out, err = StringIO(), StringIO()
+        args = SimpleNamespace(entry_point="impl", issue_num=None)
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(cli._cli_begin_run(args), 0)
+        new_rid = out.getvalue().strip()
+        self.assertRegex(new_rid, r"^run-[0-9a-f]{8}$")
+        self.assertNotEqual(new_rid, self.rid)
+        self.assertIn(f"run_id={self.rid}", err.getvalue())
+        self.assertIn("entry_point=impl", err.getvalue())
+        self.assertIn(
+            f"DCNESS_SESSION_ID={self.sid} DCNESS_RUN_ID=<rid>", err.getvalue()
+        )
+        self.assertIn("end-run", err.getvalue())
+        # run 상태는 작업 디렉터리 기준이라 닫는 명령은 begin-run 시점 디렉터리로 이동한다.
+        self.assertIn(f"cd {Path.cwd()} && ", err.getvalue())
+        self.assertNotIn(new_rid, err.getvalue())
+        self.assertNotIn(other_rid, err.getvalue())
+        live = session_state.read_live(self.sid)
+        self.assertIsNone(live["active_runs"][self.rid].get("completed_at"))
+
+        # 열린 run 이 없으면 아무것도 출력하지 않는다.
+        for rid in (self.rid, new_rid):
+            session_state.transition(self.sid, "run_completed", run_id=rid)
+        out, err = StringIO(), StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(cli._cli_begin_run(args), 0)
+        self.assertEqual(err.getvalue(), "")
+
     def test_auto_resolve_matrix_preserves_actions_and_exit_codes(self) -> None:
         cases = (
             ("ux-architect:UX_FLOW_ESCALATE", 0, "re-invoke"),
