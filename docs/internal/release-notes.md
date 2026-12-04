@@ -10,6 +10,59 @@ _(다음 릴리즈 대기 항목 없음)_
 
 ---
 
+## v0.38.0 (2026-12-04)
+
+**커밋 범위**: `v0.37.0..v0.38.0` (머지 PR 13개 + 본 릴리즈 PR, [#1387](https://github.com/Daeguk-Sun/dcNess/pull/1387) · [#1392](https://github.com/Daeguk-Sun/dcNess/pull/1392) · [#1393](https://github.com/Daeguk-Sun/dcNess/pull/1393) · [#1394](https://github.com/Daeguk-Sun/dcNess/pull/1394) · [#1395](https://github.com/Daeguk-Sun/dcNess/pull/1395) · [#1396](https://github.com/Daeguk-Sun/dcNess/pull/1396) · [#1398](https://github.com/Daeguk-Sun/dcNess/pull/1398) · [#1399](https://github.com/Daeguk-Sun/dcNess/pull/1399) · [#1400](https://github.com/Daeguk-Sun/dcNess/pull/1400) · [#1401](https://github.com/Daeguk-Sun/dcNess/pull/1401) · [#1403](https://github.com/Daeguk-Sun/dcNess/pull/1403) · [#1404](https://github.com/Daeguk-Sun/dcNess/pull/1404) · [#1406](https://github.com/Daeguk-Sun/dcNess/pull/1406))
+**핵심 변경**: **run id·세션 id를 추측하던 경로를 없애 다른 세션 run 에 기록이 섞이지 않게 하고, 추적 안 된 빌드 산출물만 남은 build-worker·validator 가 멈추지 않고 메인 판단으로 넘기도록 바꾼** minor 릴리즈. 새 결정론 장치는 추가하지 않고 기존 장치를 줄임.
+
+### 무엇이 바뀌나
+
+1. **run id·세션 id 추측 경로 제거** ([#1393](https://github.com/Daeguk-Sun/dcNess/pull/1393) Closes [#1390](https://github.com/Daeguk-Sun/dcNess/issues/1390), [#1401](https://github.com/Daeguk-Sun/dcNess/pull/1401) Closes [#1397](https://github.com/Daeguk-Sun/dcNess/issues/1397), [#1406](https://github.com/Daeguk-Sun/dcNess/pull/1406) Closes [#1405](https://github.com/Daeguk-Sun/dcNess/issues/1405))
+   - 세션 id 는 Claude Code 가 넣어 주는 `CLAUDE_CODE_SESSION_ID` 로 정함. 모든 세션을 뒤지던 단계를 없앰
+   - run 을 정하지 못하면 열린 run 후보를 보여 주고, 메인이 `DCNESS_RUN_ID` 를 붙여 다시 실행함
+   - chain 은 연 run 을 `run: DCNESS_SESSION_ID=… DCNESS_RUN_ID=…` 로 출력함. chain 이 연 run 은 Stop 훅이 닫지 않으며, 메인이 그 run id 로 `end-run` 함
+   - validator 결과가 run 에 기록되지 않으면 출력 끝에 `NOT RECORDED` 와 재실행 명령을 보여 줌. 실행은 막지 않음
+   - 새 run 을 열 때 같은 세션의 열린 run 과 닫는 명령을 보여 줌
+   - `dcness-claude-validator` 도 step 시작 기록을 남김. 이전에는 마감 판정이 claude validator PASS 를 인정하지 않아 run 이 닫히지 않았음
+   - 이전 동작: 다른 세션의 validator 기록이 진행 중인 story run 에 섞이거나, `end-run` 이 다른 세션 run 을 대상으로 실행됨
+2. **추적 안 된 빌드 산출물은 차단하지 않고 메인이 판단** ([#1396](https://github.com/Daeguk-Sun/dcNess/pull/1396) Closes [#1391](https://github.com/Daeguk-Sun/dcNess/issues/1391), [#1404](https://github.com/Daeguk-Sun/dcNess/pull/1404) Closes [#1402](https://github.com/Daeguk-Sun/dcNess/issues/1402))
+   - build-worker 종료 검사와 headless validator 는 추적 안 된 범위 밖 파일을 `UNTRACKED_REMAINING` 목록으로 보고함
+   - 추적 중 파일의 범위 밖 수정, 프로젝트 밖·INFRA 경로 파일은 지금처럼 차단함
+   - 메인은 빌드 도구 산출물이면 경로·근거·`.gitignore` 보강 권고를 보고하고 진행함
+   - 이전 동작: Kotlin daemon 오류 로그 같은 추적 안 된 파일 때문에 구현·검증을 통과한 task 가 ESCALATE·BLOCKED 로 멈춤
+3. **사용자 결정 대기 턴에서 Stop 훅이 block 하지 않음** ([#1392](https://github.com/Daeguk-Sun/dcNess/pull/1392) Closes [#1389](https://github.com/Daeguk-Sun/dcNess/issues/1389))
+   - 마감 검증 순서가 미충족이면 run 을 열어 두고 진단은 stderr 에만 남김. 안내 횟수 상한·기록을 삭제함
+4. **UI 구현·검증·마감 단계가 확정 목업과 요소별로 대조** ([#1394](https://github.com/Daeguk-Sun/dcNess/pull/1394) Closes [#1388](https://github.com/Daeguk-Sun/dcNess/issues/1388))
+   - 화면을 바꾸는 task 는 design 라벨과 상관없이 개수·순서·위치·크기·텍스트 형식을 대조하고, 차이를 의도한 차이와 구현 오류로 나눠 보고함
+   - product-acceptance 는 메인이 목업 경로를 주지 않아도 impl 문서에서 직접 찾음
+5. **프로토타입 계약 보강** ([#1387](https://github.com/Daeguk-Sun/dcNess/pull/1387) Closes [#1386](https://github.com/Daeguk-Sun/dcNess/issues/1386), [#1395](https://github.com/Daeguk-Sun/dcNess/pull/1395), [#1398](https://github.com/Daeguk-Sun/dcNess/pull/1398), [#1399](https://github.com/Daeguk-Sun/dcNess/pull/1399), [#1400](https://github.com/Daeguk-Sun/dcNess/pull/1400))
+   - 시연에서 확보한 규칙을 계약·엔진·검증 스크립트에 합치고, Back 규칙 수집·연결 순서·시작 화면 iframe 을 명시함
+   - 화면·흐름 개정 때 기존 프로토타입에 수정분만 더하고, `/ux` 마지막 단계에서 프로토타입을 갱신함
+6. **결정론 판정 제거 뒤 남은 코드·테스트·문구 정리** ([#1403](https://github.com/Daeguk-Sun/dcNess/pull/1403))
+
+### 자기개선 점검
+
+- Sense/Diagnose
+  - 외부 활성 프로젝트 2곳의 0.37.0 세션을 감시해 Stop 훅 반복 block, 다른 세션 run 오염, 빌드 산출물 ESCALATE, 목업 차이 미검출을 수집해 [#1388](https://github.com/Daeguk-Sun/dcNess/issues/1388)~[#1391](https://github.com/Daeguk-Sun/dcNess/issues/1391) 로 수정함
+  - 머지 뒤 실행 시뮬레이션(임시 외부 프로젝트 repo + 실제 hook·wrapper + 가짜 provider)으로 추가 위험 3건을 찾아 [#1405](https://github.com/Daeguk-Sun/dcNess/issues/1405) 로 수정함
+  - 결정적 guard-efficacy **68/68 PASS**
+  - 전체 unittest **1,712/1,712 PASS**(v0.37.0 1,683 → 신규 회귀 테스트 반영)
+  - 행동 eval: 신규 `impl-validator-mockup-element-diff`·`acceptance-mockup-not-provided` 각 2/2. 두 케이스는 지침 변경 전에도 정답이라 회귀 방지용임
+- Decide
+  - 제거 우선: run 추측 경로, Stop 훅 block 출력·안내 상한, 추적 안 된 파일 전체 차단, TDD 검사의 미추적 파일 목록, 남은 파일 목록 경로 필터를 삭제함
+  - 소멸 후보 없음
+  - follow-up(PR 본문 기록, 릴리즈 차단 아님): 추적 안 된 링크 위치의 INFRA 판정(기존 동작), validator timeout·실패 시 열린 step
+- Verify: 공개 evidence snapshot(README·[`docs/plugin/benchmark.md`](../plugin/benchmark.md))을 v0.38.0 / 2026-12-04 실측(unit 1,712/1,712 · guard 68/68)으로 갱신. `node scripts/check_public_evidence.mjs` PASS
+
+### 사용자 영향
+
+- **`claude plugin update dcness@dcness` 로 자동 반영** — `harness/**`·`hooks/**`·`scripts/dcness-*`·`skills/**`·`docs/plugin/**` 변경
+- **`/init-dcness` 재실행 불필요** — init 이 복사하는 파일 변경 없음
+- 확정 목업 엔진(`verify-prototype.mjs`·`verify-boards.mjs`)은 `/ux` 또는 canvas-design 실행 때 동기화됨
+- 동작 변경 주의: chain 이 연 run 은 메인이 chain 출력의 run id 로 `end-run` 해야 닫힘
+
+---
+
 ## v0.37.0 (2026-12-04)
 
 **커밋 범위**: `v0.36.0..v0.37.0` (머지 PR 20개 + 본 릴리즈 PR, [#1352](https://github.com/Daeguk-Sun/dcNess/pull/1352) · [#1353](https://github.com/Daeguk-Sun/dcNess/pull/1353) · [#1354](https://github.com/Daeguk-Sun/dcNess/pull/1354) · [#1356](https://github.com/Daeguk-Sun/dcNess/pull/1356) · [#1357](https://github.com/Daeguk-Sun/dcNess/pull/1357) · [#1359](https://github.com/Daeguk-Sun/dcNess/pull/1359) · [#1361](https://github.com/Daeguk-Sun/dcNess/pull/1361) · [#1362](https://github.com/Daeguk-Sun/dcNess/pull/1362) · [#1364](https://github.com/Daeguk-Sun/dcNess/pull/1364) · [#1365](https://github.com/Daeguk-Sun/dcNess/pull/1365) · [#1372](https://github.com/Daeguk-Sun/dcNess/pull/1372) · [#1373](https://github.com/Daeguk-Sun/dcNess/pull/1373) · [#1374](https://github.com/Daeguk-Sun/dcNess/pull/1374) · [#1375](https://github.com/Daeguk-Sun/dcNess/pull/1375) · [#1379](https://github.com/Daeguk-Sun/dcNess/pull/1379) · [#1380](https://github.com/Daeguk-Sun/dcNess/pull/1380) · [#1378](https://github.com/Daeguk-Sun/dcNess/pull/1378) · [#1382](https://github.com/Daeguk-Sun/dcNess/pull/1382) · [#1383](https://github.com/Daeguk-Sun/dcNess/pull/1383) · [#1384](https://github.com/Daeguk-Sun/dcNess/pull/1384))
