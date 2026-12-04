@@ -263,16 +263,34 @@ class IssueBodyValidationTests(unittest.TestCase):
         self.assertEqual(1, result.returncode)
         self.assertIn("[command] or [agent-read]", result.stderr)
 
-    def test_generic_acceptance_criterion_is_rejected(self) -> None:
-        body = VALID_BODY.replace(
-            "[agent-read] The issue brief describes the validation boundary without implementation details.",
-            "[agent-read] 구현이 완료된다.",
+    def test_generic_acceptance_criteria_pass_without_warnings(self) -> None:
+        statements = (
+            "구현 완료된다.",
+            "구현이 완료된다.",
+            "정상 동작한다.",
+            "문제없이 동작한다.",
+            "works correctly",
+            "works as expected",
+            "implementation is complete",
         )
-
-        result = run_validator(body, "--labels", "feature")
-
-        self.assertEqual(1, result.returncode)
-        self.assertIn("generic acceptance criterion", result.stderr)
+        for statement in statements:
+            for verification_class in ("command", "agent-read"):
+                body = VALID_BODY.replace(
+                    "[agent-read] The issue brief describes the validation boundary without implementation details.",
+                    f"[{verification_class}] {statement}",
+                )
+                for mode in ("create", "close"):
+                    with self.subTest(statement=statement, verification_class=verification_class, mode=mode):
+                        if mode == "close":
+                            result = run_validator(
+                                body.replace("[ ]", "[x]"),
+                                "--acceptance-only", "--require-complete",
+                            )
+                        else:
+                            result = run_validator(body, "--labels", "feature")
+                        self.assertEqual(0, result.returncode, result.stderr)
+                        self.assertIn("PASS", result.stdout)
+                        self.assertEqual("", result.stderr)
 
     def test_human_verification_must_not_use_checkboxes(self) -> None:
         body = VALID_BODY.replace(
