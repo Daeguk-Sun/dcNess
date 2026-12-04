@@ -683,5 +683,53 @@ class ExternalMutationContractTests(unittest.TestCase):
                 self.assertEqual(check_github_mcp_mutation(tool) is not None, blocked)
 
 
+class TakesEffectWithoutCommitTests(unittest.TestCase):
+    """headless worker 종료 검사가 추적 안 된 파일 중 차단을 유지할 대상 판정."""
+
+    def test_build_output_inside_project_does_not_take_effect(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self.assertFalse(boundary.takes_effect_without_commit(".kotlin/errors/e.log", cwd=root))
+            self.assertFalse(boundary.takes_effect_without_commit("dist/bundle.js", cwd=root))
+
+    def test_infra_and_outside_root_take_effect(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self.assertTrue(boundary.takes_effect_without_commit("hooks/x.sh", cwd=root))
+            self.assertTrue(boundary.takes_effect_without_commit("hooks/한글.sh", cwd=root))
+            self.assertTrue(boundary.takes_effect_without_commit(".dcness/boundary.json", cwd=root))
+            self.assertTrue(boundary.takes_effect_without_commit("../outside.txt", cwd=root))
+
+    def test_symlink_to_infra_uses_resolved_path(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "hooks").mkdir()
+            (root / "hooks" / "gate.sh").write_text("x\n", encoding="utf-8")
+            (root / "innocent.log").symlink_to(root / "hooks" / "gate.sh")
+            self.assertTrue(boundary.takes_effect_without_commit("innocent.log", cwd=root))
+
+    def test_symlink_placed_in_infra_takes_effect(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "notes.txt").write_text("x\n", encoding="utf-8")
+            (root / "hooks").mkdir()
+            (root / "hooks" / "gate.sh").symlink_to(root / "notes.txt")
+            self.assertTrue(boundary.takes_effect_without_commit("hooks/gate.sh", cwd=root))
+
+    def test_directory_link_named_like_infra_takes_effect(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "plain").mkdir()
+            (root / "hooks").symlink_to(root / "plain", target_is_directory=True)
+            self.assertTrue(boundary.takes_effect_without_commit("hooks", cwd=root))
+
+    def test_link_pointing_at_infra_directory_takes_effect(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "hooks").mkdir()
+            (root / "shortcut").symlink_to(root / "hooks", target_is_directory=True)
+            self.assertTrue(boundary.takes_effect_without_commit("shortcut", cwd=root))
+
+
 if __name__ == "__main__":
     unittest.main()

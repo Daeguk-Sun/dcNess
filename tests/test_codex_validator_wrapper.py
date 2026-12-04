@@ -1347,6 +1347,8 @@ class CodexWorkerWrapperTests(unittest.TestCase):
             self.assertIn("-c\nmodel_reasoning_effort=high\n", args)
 
     def test_worker_success_blocks_boundary_violation_without_end_step(self) -> None:
+        # 범위 밖 파일을 staged 하면 차단한다. 추적 안 된 채 남은 범위 밖 파일은
+        # 빌드 도구 산출물일 수 있어 차단 대신 메인 판단으로 넘긴다(test_provider_chain).
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             project = tmp / "project"
@@ -1383,6 +1385,7 @@ class CodexWorkerWrapperTests(unittest.TestCase):
                     cat >/dev/null
                     mkdir -p docs
                     printf 'bad\\n' > docs/bad.md
+                    git add docs/bad.md
                     printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                     """
                 ),
@@ -1470,6 +1473,7 @@ class CodexWorkerWrapperTests(unittest.TestCase):
                     cat >/dev/null
                     mkdir -p src
                     printf 'export const price = 1;\\n' > src/price.ts
+                    git add src/price.ts
                     printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                     """
                 ),

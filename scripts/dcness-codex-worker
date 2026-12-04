@@ -635,14 +635,15 @@ elif [ "$PERMISSION_RC" -ne 4 ]; then
   echo "[dcness-codex-worker] WARN: sandbox permission evidence classification failed (exit $PERMISSION_RC); VALIDATION_BLOCKED remains unchanged." >&2
 fi
 
-BOUNDARY_PROBLEMS="$(
+BOUNDARY_OUTPUT="$(
   GUARD_BASE_HEAD="$GUARD_BASE_HEAD" PYTHONPATH="$SCRIPT_DIR/.." python3 - "$AGENT" "$PROJECT_ROOT" <<'PY'
+import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-from harness.agent_boundary import check_write_allowed
+from harness.agent_boundary import check_write_allowed, takes_effect_without_commit
 from harness.session_state import impl_scope_paths_for_run
 
 agent = sys.argv[1]
@@ -656,31 +657,35 @@ task_scope_paths = (
     else ()
 )
 
-paths = set()
-commands = [
-    ["git", "-C", str(root), "diff", "--name-only", "--diff-filter=ACMRTD"],
-    ["git", "-C", str(root), "diff", "--cached", "--name-only", "--diff-filter=ACMRTD"],
-    ["git", "-C", str(root), "ls-files", "--others", "--exclude-standard"],
-]
-if guard_base_head:
-    commands.append(
-        [
-            "git",
-            "-C",
-            str(root),
-            "diff",
-            "--name-only",
-            "--diff-filter=ACMRTD",
-            f"{guard_base_head}..HEAD",
-        ]
-    )
-for cmd in commands:
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    if proc.returncode == 0:
-        for line in proc.stdout.splitlines():
-            if line:
-                paths.add(line)
 
+def git_paths(*args):
+    proc = subprocess.run(
+        ["git", "-C", str(root), *args, "-z"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    if proc.returncode != 0:
+        return set()
+    return {
+        item.decode("utf-8", "surrogateescape")
+        for item in proc.stdout.split(b"\0")
+        if item
+    }
+
+
+paths = set()
+paths |= git_paths("diff", "--name-only", "--diff-filter=ACMRTD")
+paths |= git_paths("diff", "--cached", "--name-only", "--diff-filter=ACMRTD")
+if guard_base_head:
+    paths |= git_paths("diff", "--name-only", "--diff-filter=ACMRTD", f"{guard_base_head}..HEAD")
+# Untracked, unstaged, uncommitted files never enter the project history, and
+# build tools (compiler daemons, caches) create them without the worker. Only
+# untracked files that take effect without a commit (outside the project root
+# or INFRA) stay a hard block; the rest go to the main session for judgment.
+untracked = git_paths("ls-files", "--others", "--exclude-standard") - paths
+paths |= untracked
+
+# Every record starts with its kind, so a file name cannot change the verdict.
 for path in sorted(paths):
     if path.startswith(".claude/harness-state/"):
         continue
@@ -696,10 +701,27 @@ for path in sorted(paths):
         cwd=root,
         task_scope_paths=task_scope_paths,
     )
-    if reason:
-        print(f"{path}: {reason}")
+    if not reason:
+        continue
+    detail = json.dumps(f"{path}: {reason}", ensure_ascii=False)[1:-1]
+    if path in untracked and not takes_effect_without_commit(path, cwd=root):
+        print(f"DEFER\t{detail}")
+        continue
+    print(f"BLOCK\t{detail}")
 PY
 )"
+BOUNDARY_PROBLEMS="$(printf '%s\n' "$BOUNDARY_OUTPUT" | sed -n 's/^BLOCK	//p')"
+UNTRACKED_OUTSIDE="$(printf '%s\n' "$BOUNDARY_OUTPUT" | sed -n 's/^DEFER	//p')"
+if [ -n "$UNTRACKED_OUTSIDE" ]; then
+  {
+    echo
+    echo "----- UNTRACKED FILES OUTSIDE BOUNDARY (main judgment) -----"
+    printf '%s\n' "$UNTRACKED_OUTSIDE"
+  } >> "$RAW_LOG"
+  echo "[dcness-codex-worker] NOTICE: untracked files outside ${AGENT} boundary remain; they are not staged or committed." >&2
+  echo "[dcness-codex-worker] Main must judge whether each is build tool output or a file the worker wrote, before marking the task completed." >&2
+  printf '%s\n' "$UNTRACKED_OUTSIDE" >&2
+fi
 if [ -n "$BOUNDARY_PROBLEMS" ]; then
   {
     echo
@@ -720,7 +742,6 @@ TDD_CHANGED_PATHS="$(
   {
     git -C "$PROJECT_ROOT" diff --name-only --diff-filter=ACMRT 2>/dev/null || true
     git -C "$PROJECT_ROOT" diff --cached --name-only --diff-filter=ACMRT 2>/dev/null || true
-    git -C "$PROJECT_ROOT" ls-files --others --exclude-standard 2>/dev/null || true
     if [ -n "$GUARD_BASE_HEAD" ]; then
       git -C "$PROJECT_ROOT" diff --name-only --diff-filter=ACMRT "$GUARD_BASE_HEAD..HEAD" 2>/dev/null || true
     fi
