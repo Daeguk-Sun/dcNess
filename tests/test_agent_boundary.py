@@ -682,6 +682,41 @@ class BashPathContractTests(unittest.TestCase):
         self.assertEqual(sorted(extract_bash_paths(command)), ["src/a/b.ts", "src/c/b.ts"])
         self.assertEqual(unresolved_bash_python_writes(command), [])
 
+    def test_generator_body_outer_name_stays_unresolved(self) -> None:
+        # generator 본문은 소비 시점에 실행된다 — 생성 시점의 바깥 대입으로 확정하지 않는다.
+        cases = [
+            "python3 - <<'EOF'\np = '/tmp/out.ts'\nwrites = (open(p, 'w') for _ in ['once'])\n"
+            "p = 'src/untested.ts'\nlist(writes)\nEOF",
+            "python3 - <<'EOF'\np = 'src/a.ts'\nwrites = (open(p, 'w') for _ in ['once'])\n"
+            "p = '/tmp/out.ts'\nlist(writes)\nEOF",
+            "python3 - <<'EOF'\nd = 'src'\ng = (open(f'{d}/{n}.ts', 'w') for n in ['a'])\nEOF",
+            "python3 - <<'EOF'\np = 'src/a.ts'\ng = ([open(p, 'w') for _ in 'x'] for _ in 'y')\nEOF",
+            "python3 - <<'EOF'\np = 'src/a.ts'\ng = (open(n, 'w') for _ in ['x'] for n in [p])\nEOF",
+        ]
+        for command in cases:
+            with self.subTest(command=command):
+                self.assertEqual(extract_bash_paths(command), [])
+                self.assertNotEqual(unresolved_bash_python_writes(command), [])
+
+    def test_generator_own_loop_values_still_resolve(self) -> None:
+        cases = {
+            "python3 - <<'EOF'\nlist(open(n, 'w') for n in ['src/a.ts'])\nEOF": ["src/a.ts"],
+            "python3 - <<'EOF'\ng = (open(f'src/{d}/{n}.ts', 'w') for d in ['a'] for n in ['b'])\nEOF": [
+                "src/a/b.ts"
+            ],
+            # 첫 반복 대상은 생성 시점에 즉시 계산된다.
+            "python3 - <<'EOF'\np = 'src/a.ts'\ng = (open(n, 'w') for n in [p])\nEOF": ["src/a.ts"],
+            "python3 - <<'EOF'\nfiles = ['src/a.ts']\ng = (open(n, 'w') for n in files)\nEOF": ["src/a.ts"],
+            # 즉시 실행되는 list·set·dict comprehension 은 바깥 대입으로 확정한다.
+            "python3 - <<'EOF'\np = 'src/a.ts'\n[open(p, 'w') for _ in ['x']]\nEOF": ["src/a.ts"],
+            "python3 - <<'EOF'\np = 'src/a.ts'\n{open(p, 'w') for _ in ['x']}\nEOF": ["src/a.ts"],
+            "python3 - <<'EOF'\np = 'src/a.ts'\n{k: open(p, 'w') for k in ['x']}\nEOF": ["src/a.ts"],
+        }
+        for command, expected in cases.items():
+            with self.subTest(command=command):
+                self.assertEqual(sorted(extract_bash_paths(command)), expected)
+                self.assertEqual(unresolved_bash_python_writes(command), [])
+
     def test_imported_library_open_is_not_a_python_write(self) -> None:
         for command in (
             "python3 - <<'EOF'\nfrom PIL import Image\nImage.open(f).size\nEOF",

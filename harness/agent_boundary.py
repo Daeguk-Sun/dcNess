@@ -1387,12 +1387,16 @@ class _PythonWriteScanner:
                 found = self._comprehension_def(visible, name)
                 if found is not _NOT_FOUND:
                     return found  # type: ignore[return-value]
+                if isinstance(comp, ast.GeneratorExp) and not (index == 0 and node is parent.iter):
+                    return None  # generator 는 첫 반복 대상만 생성 시점에 계산한다 — 나머지는 소비 시점 값.
                 node = comp
                 continue
             if isinstance(parent, _COMPREHENSION_NODES):
                 found = self._comprehension_def(parent.generators, name)
                 if found is not _NOT_FOUND:
                     return found  # type: ignore[return-value]
+                if isinstance(parent, ast.GeneratorExp) and node is not parent.generators[0]:
+                    return None  # generator 본문은 소비 시점에 실행된다 — 바깥 이름 값을 모른다.
             if isinstance(parent, _LOOP_NODES) and node in parent.body:
                 own_target = isinstance(parent.target, ast.Name) and parent.target.id == name
                 if own_target:
