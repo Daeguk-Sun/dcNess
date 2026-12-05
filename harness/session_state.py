@@ -47,7 +47,6 @@ from typing import Any, Dict, Iterator, List, Literal, Optional, overload
 __all__ = [
     "SESSION_ID_RE",
     "DEFAULT_RUN_TTL_SEC",
-    "DEFAULT_PID_TTL_SEC",
     "DEFAULT_RUN_DIR_TTL_SEC",
     "LIVE_JSON_VERSION",
     "StateFormatError",
@@ -88,7 +87,6 @@ SESSION_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,255}$")
 RUN_ID_RE = re.compile(r"^run-[a-z0-9]{8}$")
 
 DEFAULT_RUN_TTL_SEC = 24 * 60 * 60        # 24h — completed slot 보관 후 cleanup
-DEFAULT_PID_TTL_SEC = 24 * 60 * 60        # 24h — by-pid 파일 stale 기준 (PID 재사용 보호)
 DEFAULT_RUN_DIR_TTL_SEC = 7 * 24 * 60 * 60  # 7d — run 디렉토리(prose/ledger) 보관. /run-review 원자료라 슬롯(24h)보다 길게
 # run 디렉토리가 삭제돼도 남는 프로젝트 단위 run 요약 누적 기록 (삭제 대상 아님).
 RUN_SUMMARIES_FILENAME = "run-summaries.jsonl"
@@ -1890,18 +1888,25 @@ def clear_pid_current_run(
         return False
 
 
-def cleanup_stale_pid_files(
-    *,
-    ttl_sec: int = DEFAULT_PID_TTL_SEC,
-    base_dir: Optional[Path] = None,
-) -> int:
-    """오래된 by-pid 파일 삭제 (PID 재사용 보호).
+def _pid_process_alive(cc_pid: int) -> bool:
+    """그 pid 의 프로세스가 지금 있는지. 권한 오류는 프로세스가 있다는 뜻이다."""
+    try:
+        os.kill(cc_pid, 0)
+    except (ProcessLookupError, OverflowError):  # OverflowError: OS pid 범위 밖 숫자
+        return False
+    except OSError:
+        return True
+    return True
 
-    `.by-pid/*` 와 `.by-pid-current-run/*` 의 mtime 기준 ttl_sec 초과 파일 제거.
+
+def cleanup_stale_pid_files(*, base_dir: Optional[Path] = None) -> int:
+    """프로세스가 죽은 pid 의 by-pid 파일 삭제 (PID 재사용 보호).
+
+    `.by-pid/*` 와 `.by-pid-current-run/*` 중 파일 이름의 pid 로 살아 있는 프로세스가
+    없는 파일을 지운다. 살아 있는 프로세스의 매핑은 오래 열려 있어도 지우지 않는다.
     Returns: 삭제된 파일 수.
     """
     base = _resolve_base(base_dir)
-    now = datetime.now(timezone.utc).timestamp()
     removed = 0
     for sub in (".by-pid", ".by-pid-current-run"):
         d = base / sub
@@ -1909,10 +1914,14 @@ def cleanup_stale_pid_files(
             continue
         for f in d.iterdir():
             try:
-                age = now - f.stat().st_mtime
-                if age > ttl_sec:
-                    f.unlink()
-                    removed += 1
+                cc_pid = int(f.name)
+            except ValueError:
+                continue  # 매핑 파일이 아님 (atomic_write 가 쓰는 중인 임시 파일 등)
+            if valid_cc_pid(cc_pid) and _pid_process_alive(cc_pid):
+                continue
+            try:
+                f.unlink()
+                removed += 1
             except OSError:
                 pass
     return removed

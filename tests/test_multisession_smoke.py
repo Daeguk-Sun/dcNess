@@ -542,8 +542,9 @@ class MultiSessionIsolationTests(unittest.TestCase):
     def setUp(self) -> None:
         self._td = TemporaryDirectory()
         self.cwd = Path(self._td.name)
-        self.cc_pid_a = 12345
-        self.cc_pid_b = 23456
+        # 두 세션의 메인 프로세스 — SessionStart 청소는 죽은 pid 매핑을 지우므로 살아 있는 pid.
+        self.cc_pid_a = os.getpid()
+        self.cc_pid_b = os.getppid()
         self.sid_a = "ses-AAAAA"
         self.sid_b = "ses-BBBBB"
 
