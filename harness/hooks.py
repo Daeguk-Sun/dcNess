@@ -336,7 +336,7 @@ def handle_session_start(
     2. regex 검증
     3. `.by-pid/{cc_pid}` ← sid 작성
     4. `.sessions/{sid}/live.json` 초기화 (없으면)
-    5. 상태 위생 청소 — stale by-pid 파일(24h) + 본 세션 run 슬롯(24h)
+    5. 상태 위생 청소 — 프로세스가 죽은 pid 의 by-pid 파일 + 본 세션 run 슬롯(24h)
        + 전 세션 run 디렉토리(7d). 실패해도 세션 시작을 막지 않는다.
 
     실패 시 silent (exit 0).

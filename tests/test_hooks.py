@@ -42,10 +42,12 @@ STOP_PID = 43210
 
 class SessionStartContractTests(unittest.TestCase):
     def test_session_start_payload_matrix(self) -> None:
+        # SessionStart 청소는 프로세스가 죽은 pid 매핑을 지우므로 살아 있는 pid 를 쓴다.
+        live_pid = os.getpid()
         cases = (
-            ("session_id", "sid-a", 11111, True),
-            ("sessionId", "sid-b", 22222, True),
-            ("sessionid", "sid-c", 33333, True),
+            ("session_id", "sid-a", live_pid, True),
+            ("sessionId", "sid-b", live_pid, True),
+            ("sessionid", "sid-c", live_pid, True),
             ("sessionId", "../bad", 44444, False),
             ("sessionId", "sid-d", 0, False),
         )
