@@ -26,7 +26,7 @@ UI 기준을 `docs/design-variants/`에 남긴다. 사람은 후보를 PICK하�
 3. draft가 필요하면 foreground designer를 호출한다. designer는 `drafts/`에 확정본과 같은 형식의 후보만 만든다.
 4. 후보를 사용자에게 제시해 PICK을 받는다. NG면 다시 만들고, OK면 선택본을 같은 이름의 `screens/<screen-id>.html`로 이동한다.
 5. 같은 화면의 탈락 후보만 제거한다. 다른 화면 후보는 보존한다.
-6. 메인이 확정 목업과 모든 ux-flow를 읽어 보드·입구 페이지를 LLM으로 작성하고 `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-boards.mjs" --project-root .` 실행 → 실패 수정 → 재검증한다. 화면 그림은 확정 목업 iframe만 쓴다. designer 또는 메인이 확정 목업·ux-flow를 읽어 `prototype.html`을 작성한 뒤 `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root .`로 검증하고 실패를 수정한다. 가능한 환경에서는 `--browser`로 핵심 여정·뒤로 실행 검사를 하고, 미연결·도달 불가 목록 및 미실행 이유를 호출자에게 반환한다.
+6. 메인이 [작성 전 확인](../../docs/plugin/design-variants.md#작성-전-확인)을 하고, 오래됨·누락 화면이 있으면 3~5단계로 먼저 개정한다. 이어서 designer 또는 메인이 확정 목업·ux-flow를 읽어 `prototype.html`을 작성한 뒤 `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root .`로 검증하고 실패를 수정한다. 가능한 환경에서는 `--browser`로 핵심 여정·뒤로 실행 검사를 하고, 미연결·도달 불가 목록 및 미실행 이유를 호출자에게 반환한다. 마지막으로 메인이 확정 목업과 모든 ux-flow를 읽어 보드·입구 페이지를 LLM으로 작성하고 `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-boards.mjs" --project-root .` 실행 → 실패 수정 → 재검증한다. 화면 그림은 확정 목업 iframe만 쓴다. 보드 검증은 확정 목업과 ux-flow의 해시를 기록하므로, 프로토타입 작성 중 승격이 생겨도 보드는 마지막 진본으로 작성된다.
 7. 확정본 경로, 보드 경로, 핵심 node-id, 의도적 차이를 호출자에게 반환한다.
 
 사용자 PICK 대기 중에는 결론을 내리지 않는다.
@@ -40,8 +40,8 @@ UI 기준을 `docs/design-variants/`에 남긴다. 사람은 후보를 PICK하�
 
 ## 권한
 
-- designer: `docs/design-variants/drafts/`만 write
-- 메인: PICK, 순수 이동, 후보 정리, 보드·두 진입점·프로토타입 작성 및 검증, 프로젝트 포인터 갱신
+- designer: 후보는 `docs/design-variants/drafts/`, 프로토타입 위임 시 `docs/design-variants/prototype.html`만 write
+- 메인: PICK, 순수 이동, 후보 정리, 작성 전 확인의 생김새 불변 보강·예전 생성기 정리, 보드·두 진입점·프로토타입 작성 및 검증, 프로젝트 포인터 갱신
 - 프로젝트: `_lib/` 수정 금지
 
 `canvas-design`은 helper begin/end-step 비대상 main-owned checkpoint다. designer Agent의 spawn/완료만 SubagentStart/PostToolUse lifecycle hook이 기록한다.

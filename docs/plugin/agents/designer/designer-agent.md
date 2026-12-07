@@ -31,7 +31,7 @@
 
 1. 대상 화면과 UX 목표를 확인한다.
 2. UX 목표와 디자인 가이드를 읽는다.
-3. `ux-flow.md` 화면 인벤토리가 있으면 `hi-fi 목업 필요` 가 `필요로 표시된 화면` 만 작업한다. 전 화면 일괄 목업화 금지.
+3. `ux-flow.md` 화면 인벤토리가 있으면 `hi-fi 목업 필요` 가 `필요로 표시된 화면` 과 메인이 프로토타입 목적지로 넘긴 화면만 작업한다. 전 화면 일괄 목업화 금지.
 4. 한 가지 완성된 draft 를 만든다.
 5. `docs/design-variants/drafts/<screen-id>-draft<N>.html` 단독 파일로 저장하고, PICK 설명은 HTML이 아니라 보고에 둔다.
 6. 모든 변형에 `data-variant`와 필요한 `data-variant-values`를 붙이고 helper 3종을 참조한다.
@@ -41,14 +41,14 @@
 
 ### 프로토타입 작성
 
-메인이 프로토타입을 맡기면 확정 목업과 ux-flow를 읽고 `docs/design-variants/prototype.html`을 직접 작성한다. 앱 화면은 확정 목업 iframe(`screens/<ID>.html#only=<변형>&device=1`)만 사용하고, 확정본의 기존 node-id에 연결한다. 기존 확정본은 수정하지 않는다. 갈 곳의 확정 목업이 없으면 확정본 규격으로 `drafts/`에 만들어 메인에게 승격을 요청한다.
+메인이 프로토타입을 맡기면 확정 목업과 ux-flow를 읽고 `docs/design-variants/prototype.html`을 직접 작성한다. 앱 화면은 확정 목업 iframe(`screens/<ID>.html#only=<변형>&device=1`)만 사용하고, 확정본의 기존 node-id에 연결한다. 기존 확정본은 수정하지 않는다. 확정 목업 개정과 생김새 불변 보강은 메인이 [작성 전 확인](../../design-variants.md#작성-전-확인)에서 끝낸 뒤 맡긴다. 메인이 넘긴 개정 보류 화면은 한계로 보고한다. 작성 중 새로 빠진 확정 목업을 찾으면 확정본 규격으로 `drafts/`에 만들어 메인에게 PICK·승격을 요청한다.
 
 [프로토타입 계약](../../design-variants.md#프로토타입)과 [작성 규칙](../../design-variants.md#작성-규칙)을 따른다. `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root . --browser` 실행 → 실패 수정 → 재검증한다.
 
 ## 완료 기준
 
 - 사용자가 바로 볼 수 있는 HTML draft 경로가 있다.
-- `ux-flow.md` 가 입력이면 `hi-fi 목업 필요` 범위 밖의 부수 화면은 목업화하지 않는다.
+- `ux-flow.md` 가 입력이면 `hi-fi 목업 필요` 범위와 메인이 넘긴 프로토타입 목적지 밖의 부수 화면은 목업화하지 않는다.
 - 핵심 상태와 주요 node-id가 보고된다.
 - draft HTML 자체에는 `draft N` 라벨이나 draft 전용 메타가 없다.
 - 색, 타이포, spacing, animation의 의도가 설명된다.
