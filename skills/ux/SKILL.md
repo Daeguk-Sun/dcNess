@@ -56,7 +56,7 @@ UX_FLOW 산출 `docs/epics/<epic>/ux-flow.md` 의 화면 인벤토리는 `hi-fi 
 
 - `필요`: 제품 첫 인상, 핵심 변환, 복잡한 상태, 구현자가 레이아웃을 오해하기 쉬운 화면. `canvas-design` 이 designer draft 를 만들 수 있다.
 - `불필요`: 부수 화면, 단순 목록/설정/확인, 기존 패턴 반복. text wireframe 과 상태 설명으로 충분하다.
-- 전 화면 일괄 목업화 금지. designer 는 `hi-fi 목업 필요` 가 `필요로 표시된 화면` 만 목업화한다.
+- 전 화면 일괄 목업화 금지. designer 는 `hi-fi 목업 필요` 가 `필요로 표시된 화면` 만 목업화한다. 예외는 프로토타입 작성 전 확인에서 메인이 넘긴 목적지 화면이다.
 
 UX_REFINE 은 기존 화면 섹션을 갱신할 때도 같은 열을 유지하고, 실제 visual draft 가 필요한 화면만 `필요` 로 표시한다.
 
@@ -91,11 +91,11 @@ UX_FLOW 와 동일하되:
 
 ## 절차 — 프로토타입 생성
 
-확정 목업이 이미 있는 프로젝트에서 사람용 프로토타입을 만든다. 확정본의 생김새는 바꾸지 않으므로 ux-architect 와 사용자 PICK 이 없다. 계약 진본은 [`design-variants.md`의 프로토타입](../../docs/plugin/design-variants.md#프로토타입)이다.
+확정 목업이 이미 있는 프로젝트에서 사람용 프로토타입을 만든다. ux-architect 는 호출하지 않는다. 사용자 PICK 은 작성 전 확인에서 확정 목업 개정이 필요할 때만 받는다. 계약 진본은 [`design-variants.md`의 프로토타입](../../docs/plugin/design-variants.md#프로토타입)이다.
 
 1. **Step 0** — `begin-run ux` (entry_point=ux). 공통 preflight 로 seed 와 `_lib/` 엔진을 보장한다(엔진이 구버전이면 화면 안 클릭 이동·스크롤 표시·끌기 넘기기가 동작하지 않는다).
-2. **Step 1 — 입력 확인** — 확정 목업과 ux-flow의 `### 프로토타입` 선언을 읽는다. 선언이 없거나 모호하면 시작·외부 상황을 사용자와 정한다.
-3. **Step 2 — LLM 작성** — mode 없는 foreground designer 또는 메인이 `prototype.html`을 작성한다. 앱 화면은 확정 목업 iframe, 연결은 기존 node-id의 `proto-map` JSON, 직접 그린 OS 화면·연출은 `data-proto-drawn`으로 표시한다. [작성 규칙](../../docs/plugin/design-variants.md#작성-규칙)을 따른다. 기존 확정 목업은 수정하지 않고, 갈 곳의 확정 목업이 없으면 designer draft를 메인이 `screens/`로 옮긴 뒤 새로 만든 화면 목록을 사람 확인 대상으로 보고한다.
+2. **Step 1 — 입력 확인과 작성 전 확인** — 확정 목업과 ux-flow의 `### 프로토타입` 선언을 읽는다. 선언이 없거나 모호하면 시작·외부 상황을 사용자와 정한다. 이어서 메인이 [작성 전 확인](../../docs/plugin/design-variants.md#작성-전-확인)을 한다. 앱 화면 코드·ux-flow·stories·설계 개정 문서로 확정 목업 최신성을 보고하고, 오래됨·누락 화면은 canvas-design 개정 경로(designer draft → 사용자 PICK → 승격)로 먼저 고친다. 생김새 불변 규격 보강과 예전 생성기 정리는 메인이 진행하고 바꾼 목록을 보고한다.
+3. **Step 2 — LLM 작성** — mode 없는 foreground designer 또는 메인이 `prototype.html`을 작성한다. 앱 화면은 확정 목업 iframe, 연결은 기존 node-id의 `proto-map` JSON, 직접 그린 OS 화면·연출은 `data-proto-drawn`으로 표시한다. [작성 규칙](../../docs/plugin/design-variants.md#작성-규칙)을 따른다. 작성 중에는 확정 목업을 수정하지 않는다. 사용자가 개정을 보류한 화면은 미연결 사유와 한계로 보고한다. 작성 중 새로 빠진 확정 목업을 찾으면 Step 1 개정 경로로 돌아간다.
 4. **Step 3 — 검증과 수정** — `node "$PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root .` 실행 → 실패 항목 수정 → 재검증한다. 가능한 환경에서는 `--browser`로 핵심 여정 1회와 브라우저 뒤로를 실행 검사한다. 미연결·도달 불가·직접 그린 요소 목록, 목업 한계, 미실행 이유를 보고한다.
 5. **Step 4 — 입구 갱신** — 메인이 확정 목업·ux-flow를 읽어 보드·입구를 LLM으로 작성 → `verify-boards.mjs --project-root .` 검증 → 실패 수정한다. 화면 그림은 확정 목업 iframe만 쓴다.
 6. **Step 종료** — `end-run` 뒤 보드·입구 페이지·프로토타입을 한 PR로 올려 merge → main sync.
