@@ -75,6 +75,18 @@ class PrototypeValidatorTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)['drawn'], ['@phone'])
         self.assertEqual(json.loads(result.stdout)['unreachable'], [])
 
+    def test_contract_link_reset_same_state_and_back_sequence_need_no_validator_change(self):
+        # 이력 비우기·변화 없음·뒤로 뒤 순차 연결의 의미는 LLM 이 작성하는 실행 코드가 소유한다.
+        self.extra = '<section data-proto-drawn="@toast"></section>'
+        self.map['links'] += [
+            {'from': 'B#ready', 'node': 'B.open', 'to': 'A#ready>C#ready', 'reset': True},
+            {'from': 'C#ready', 'node': 'C.open', 'to': 'C#ready'},
+            {'from': 'C#empty', 'node': 'C.retry', 'to': 'back>@toast:저장됨'},
+        ]
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['errors'], [])
+
     def test_demo_array_choices_and_parameterized_drawn_sequence(self):
         self.extra = '<section data-proto-drawn="@notice"></section>'
         self.map['links'][0].update({
