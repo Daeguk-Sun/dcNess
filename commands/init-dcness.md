@@ -497,9 +497,9 @@ FAIL 이 0 이면 core activation 은 완료 상태다. INFO·NA 행과 선택 W
 
 ## 재설치 시 재실행 필수
 
-`claude plugin uninstall dcness@daeguk-sun && claude plugin install dcness@daeguk-sun` 시 `~/.claude/plugins/data/dcness-daeguk-sun/` 가 정리되어 whitelist 가 사라진다. 재설치 후 각 활성 프로젝트마다 `/init-dcness` 를 다시 실행한다.
+`--keep-data` 없이 `claude plugin uninstall dcness@daeguk-sun` 후 다시 설치하면 `~/.claude/plugins/data/dcness-daeguk-sun/` 가 정리되어 whitelist 가 사라지므로 각 활성 프로젝트마다 `/init-dcness` 를 다시 실행한다. `~/.claude/settings.json` 의 Read 권한은 재설치 후에도 보존되고, 재실행 시 이미 있으면 skip 한다.
 
-`~/.claude/settings.json` 의 Read 권한은 재설치 후에도 보존된다. `/init-dcness` 재실행 시 이미 있으면 skip 한다.
+`dcness@dcness` 로 설치한 사용자는 마켓플레이스 이름 변경 마이그레이션을 한 번 한다. 순서는 `claude plugin uninstall dcness@dcness --keep-data` 와 `claude plugin marketplace remove dcness` → `~/.claude/plugins/data/dcness-dcness/` 를 `~/.claude/plugins/data/dcness-daeguk-sun/` 으로 이동(대상이 이미 있으면 중단) → 새 marketplace 등록과 `dcness@daeguk-sun` 설치 → 활성 프로젝트마다 새 세션에서 `/init-dcness` 재실행이다. 재실행의 Core Step 3 이 이전 Read grant 를 새 grant 로 바꾸고, Core Step 4 와 Core Step 7.5 가 shim 과 generated TDD hook 을 새 cache 경로 기준으로 다시 배포한다. 명령 전문과 scope 주의는 [`docs/plugin/init-dcness.md` 마켓플레이스 이름 변경 마이그레이션](../docs/plugin/init-dcness.md#마켓플레이스-이름-변경-마이그레이션)을 따른다.
 
 ## 비활성화
 

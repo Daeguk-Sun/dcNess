@@ -141,6 +141,8 @@ claude plugin install dcness@daeguk-sun
 
 > 갱신: `claude plugin update dcness@daeguk-sun` (문서·skill·hook 만 받는 경우 `/init-dcness` 재실행 불필요)
 
+> 기존 `dcness@dcness` 설치 사용자: 마켓플레이스 이름이 `daeguk-sun` 으로 바뀌었으므로 한 번 옮겨야 한다. 순서는 ① `claude plugin uninstall dcness@dcness --keep-data` 와 `claude plugin marketplace remove dcness` → ② `~/.claude/plugins/data/dcness-dcness/` 를 `~/.claude/plugins/data/dcness-daeguk-sun/` 으로 이동(대상이 이미 있으면 중단) → ③ 위 설치 명령 → ④ 활성 프로젝트마다 `/init-dcness` 재실행이다. 명령 전문과 scope 주의는 [`docs/plugin/init-dcness.md` 마켓플레이스 이름 변경 마이그레이션](docs/plugin/init-dcness.md#마켓플레이스-이름-변경-마이그레이션)에 있다.
+
 작은 작업은 가볍게 지나가고, 위험 신호는 먼저 경고한다. 문서 수정이나 명확한 한 줄 버그픽스는 direct 구현으로 짧게 끝내고, 새 기능·공개 contract·복잡한 설계 변경은 `/spec`·`/design` 선행을 권장한다. 사용자가 명시적으로 구현 진행을 선택하면 `/impl` 이 safety gate 를 유지한 채 진행한다.
 
 ## 작업 흐름

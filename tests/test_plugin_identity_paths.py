@@ -417,5 +417,75 @@ class InitReadGrantTests(unittest.TestCase):
             self.assertEqual((home / ".claude" / "settings.json").read_bytes(), before)
 
 
+class DataDirectoryMigrationTests(unittest.TestCase):
+    """마이그레이션 진본 문서의 data 디렉터리 이동 스니펫을 격리 HOME 에서 실제로 실행한다."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        text = (ROOT / "docs" / "plugin" / "init-dcness.md").read_text(encoding="utf-8")
+        section = _section(text, "## 마켓플레이스 이름 변경 마이그레이션")
+        blocks = [b for b in _fenced_bash_blocks(section) if "OLD_DATA=" in b]
+        assert len(blocks) == 1, blocks
+        assert "claude plugin" not in blocks[0]
+        cls.script = blocks[0]
+
+    FILES = {
+        "projects.json": b'{"version":1,"projects":["/work/a","/work/b"]}\n',
+        "routing.json": b'{"schema_version":3,"routes":{"impl-validator":"codex"}}\n',
+        "harness-experiments/trial-ledger.jsonl": b'{"month":"2026-12","trial":1}\n',
+        "last-update-check.txt": b"1700000000 0.38.0\n",
+    }
+
+    def _seed(self, root: Path, files: dict[str, bytes]) -> None:
+        for rel, content in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+
+    def _snapshot(self, root: Path) -> dict[str, bytes]:
+        return {
+            str(p.relative_to(root)): p.read_bytes()
+            for p in sorted(root.rglob("*"))
+            if p.is_file()
+        }
+
+    def _run(self, home: Path) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["bash", "-c", self.script],
+            env=_clean_env(home),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def test_whole_directory_moves_without_loss(self) -> None:
+        with TemporaryDirectory() as td:
+            home = Path(td)
+            self._seed(home / OLD_DATA_REL, self.FILES)
+            result = self._run(home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((home / OLD_DATA_REL).exists())
+            self.assertEqual(self._snapshot(home / NEW_DATA_REL), self.FILES)
+
+    def test_existing_target_blocks_without_overwrite(self) -> None:
+        with TemporaryDirectory() as td:
+            home = Path(td)
+            self._seed(home / OLD_DATA_REL, self.FILES)
+            target_files = {"projects.json": b'{"version":1,"projects":["/new"]}\n'}
+            self._seed(home / NEW_DATA_REL, target_files)
+            result = self._run(home)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("migration blocked", result.stderr)
+            self.assertEqual(self._snapshot(home / OLD_DATA_REL), self.FILES)
+            self.assertEqual(self._snapshot(home / NEW_DATA_REL), target_files)
+
+    def test_missing_old_directory_is_noop(self) -> None:
+        with TemporaryDirectory() as td:
+            home = Path(td)
+            result = self._run(home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((home / NEW_DATA_REL).exists())
+
+
 if __name__ == "__main__":
     unittest.main()

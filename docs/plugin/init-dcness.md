@@ -237,7 +237,8 @@ node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" bootstrap \
 | 상황 | `/init-dcness` 재실행 필요 | 이유 |
 |---|---:|---|
 | plugin 본체 문서/skill/hook 만 갱신 | 아니오 | `claude plugin update dcness@daeguk-sun` 로 plug-in cache 가 갱신된다. |
-| plugin uninstall/reinstall | 예 | plugin data 디렉토리가 정리되어 whitelist 가 사라진다. |
+| plugin uninstall/reinstall | 예 | `--keep-data` 없이 제거하면 plugin data 디렉토리가 정리되어 whitelist 가 사라진다. |
+| 마켓플레이스 이름 변경 마이그레이션 | 예 | git hook shim, generated TDD hook, Read grant 를 새 cache 경로로 바꾼다. 순서는 [마켓플레이스 이름 변경 마이그레이션](#마켓플레이스-이름-변경-마이그레이션)을 따른다. |
 | `.git/hooks/*` thin shim 갱신 | 예 | 사용자 repo `.git/hooks/` 파일은 plugin update 만으로 바뀌지 않는다. |
 | 파일 경계 override 후보 재확인 | 아니오 | `/init-dcness` 설정/진단 시 `dcness-helper boundary-suggestions` 로 read-only 재감지한다. 일반 구현 착수에는 선행하지 않는다. |
 | `.claude/harness-state/` gitignore 보강 | 예 | runtime state ignore 는 사용자 repo `.gitignore` append 라서 `/init-dcness` 재실행 때 적용된다. |
@@ -247,6 +248,56 @@ node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" bootstrap \
 | Project lifecycle 좌표 저장/변경 | 예 | repo variables 와 선택형 workflow 를 갱신해야 한다. |
 | docs/design + docs/design-variants seed 추가 | 예 | 부재한 엔진 4파일·빈 변형 전수 보드·ignore만 사용자 repo에 생성된다. 저니 보드와 두 진입점은 프로젝트 진본에서 생성한다. |
 | TDD Guard 정책 갱신 | 아니오 | 중앙 fallback 과 self-test 본체는 plug-in update 로 갱신된다. project-local generated hook 설치 제안은 `/init-dcness`/`status`가 소유한다. |
+
+## 마켓플레이스 이름 변경 마이그레이션
+
+마켓플레이스 이름이 `dcness` 에서 `daeguk-sun` 으로 바뀌어 설치 ID 가 `dcness@dcness` 에서 `dcness@daeguk-sun` 으로 바뀐다. plugin 이름과 `/init-dcness` 등 command 이름은 그대로다. Claude Code 는 설치 ID 로 plugin data 와 cache 경로를 만들므로, 기존 설치는 아래 순서로 한 번 옮긴다. dcNess 는 이전 경로를 계속 읽지 않는다.
+
+| 대상 | 이전 | 이후 |
+|---|---|---|
+| 설치 ID | `dcness@dcness` | `dcness@daeguk-sun` |
+| plugin data | `~/.claude/plugins/data/dcness-dcness/` | `~/.claude/plugins/data/dcness-daeguk-sun/` |
+| plugin cache | `~/.claude/plugins/cache/dcness/dcness/` | `~/.claude/plugins/cache/daeguk-sun/dcness/` |
+| dcNess Read grant | `Read(~/.claude/plugins/cache/dcness/**)` | `Read(~/.claude/plugins/cache/daeguk-sun/**)` |
+
+기본 user scope 설치의 순서는 다음과 같다.
+
+1. 이전 plugin 을 data 보존 옵션(`--keep-data`)으로 제거하고 이전 marketplace 를 제거한다. 제거가 실패하면 marketplace 를 제거하지 않고 멈춘다. `claude plugin list --json` 에 `dcness@dcness` 가 다른 scope 로 남아 있으면 아래 scope 주의대로 먼저 제거한다.
+
+   ```bash
+   claude plugin uninstall dcness@dcness --keep-data && claude plugin marketplace remove dcness
+   ```
+
+2. plugin data 디렉터리 전체를 새 이름으로 옮긴다. 활성 프로젝트 whitelist(`projects.json`), provider routing(`routing.json`), 실험 ledger(`harness-experiments/trial-ledger.jsonl`)가 함께 옮겨진다. 대상 디렉터리가 이미 있으면 합치거나 덮어쓰지 않고 `migration blocked` 를 출력하고 멈춘다. 이때는 다음 단계로 가지 않고 두 디렉터리 내용을 확인한다.
+
+   ```bash
+   OLD_DATA="$HOME/.claude/plugins/data/dcness-dcness"
+   NEW_DATA="$HOME/.claude/plugins/data/dcness-daeguk-sun"
+   if [ -d "$OLD_DATA" ]; then
+     if [ -e "$NEW_DATA" ]; then
+       echo "migration blocked: target already exists: $NEW_DATA" >&2
+       false
+     else
+       mv "$OLD_DATA" "$NEW_DATA" && echo "moved: $OLD_DATA -> $NEW_DATA"
+     fi
+   fi
+   ```
+
+3. 새 marketplace 를 등록하고 새 설치 ID 로 설치한다.
+
+   ```bash
+   claude plugin marketplace add Daeguk-Sun/dcNess
+   claude plugin install dcness@daeguk-sun
+   claude plugin list --json
+   ```
+
+4. 기존 활성 프로젝트마다 새 Claude Code 세션을 열고 `/init-dcness` 를 다시 실행한다. 재실행은 git hook shim 과 generated TDD hook 을 새 cache 경로 기준으로 다시 배포하고, `~/.claude/settings.json` 의 이전 Read grant 를 새 grant 로 바꾼다. 재실행 전에는 git hook 이 plugin 을 찾지 못해 검사를 건너뛸 수 있다.
+
+scope 주의:
+
+- project 또는 local scope 로 설치했으면 `claude plugin list --json` 으로 scope 를 확인한다. 같은 scope 에서 `claude plugin uninstall dcness@dcness --scope <scope> --keep-data` 로 제거하고 `claude plugin install dcness@daeguk-sun --scope <scope>` 로 설치한다. 이전 marketplace 는 모든 scope 에서 `dcness@dcness` 가 제거된 뒤에 제거한다.
+- managed scope 설치는 관리자가 같은 절차를 배포한다.
+- 이전 cache 디렉터리는 uninstall 뒤 Claude Code 가 orphan 으로 표시하고 약 7일 뒤 자동 삭제한다. 이미 이전 버전을 읽은 동시 세션을 보호하는 기간이므로 수동으로 지우지 않는다.
 
 ## Auto PR Scope
 
