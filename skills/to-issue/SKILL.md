@@ -97,7 +97,7 @@ Acceptance criteria 체크박스는 agent-verifiable 항목만 두고 각 항목
 등록 전 preflight 로 Issue Brief 본문과 repo label 이 실제 계약에 맞는지 확인한다. Project field/option 은 선택적 backfill 대상이다. 보드(Project)나 field/option 이 없거나 불완전하면 등록을 멈추지 말고, 사용자가 원할 때만 `node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" bootstrap --apply` (보드 자체가 없으면 `gh project create` + `gh project link` 를 먼저) 로 셋업하고, 좌표를 `gh variable set DCNESS_PROJECT_NUMBER --body <number>` / `gh variable set DCNESS_PROJECT_OWNER --body <owner>` 로 저장한 뒤 Project 등록을 backfill 한다. 거부하면 보드 없이 issue 만 등록한다. 어떤 경우에도 Project 상태는 등록 자체를 막지 않는다.
 
 ```bash
-PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(ls -d "$HOME/.claude/plugins/cache/dcness/dcness/"* 2>/dev/null | sort -V | tail -1)}"
+PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(ls -d "$HOME/.claude/plugins/cache/daeguk-sun/dcness/"* 2>/dev/null | sort -V | tail -1)}"
 
 node "$PLUGIN_ROOT/scripts/check_issue_body.mjs" \
   --body-file <brief.md> \
@@ -111,7 +111,7 @@ validator 실패 시 `gh issue create` 를 실행하지 않는다. 실제 issue 
 보드 좌표가 있으면(또는 위에서 셋업했으면) 생성된 issue 를 Project 보드에 선택 등록한다. `register-issue` 가 item 추가(없으면 add, 멱등) + `Status=Todo` + 선택한 `IssueType` + 추론·확정한 `Priority` 설정 + drift 사후검증을 한 번에 처리한다. Project field 와 option id 는 스크립트가 `gh project field-list` 로 조회한 실제 값만 사용한다. `--priority` 에는 추론·확정한 Priority 를 항상 명시한다 — 생략하면 `register-issue` 가 스크립트 기본값(major)으로 fallback 하므로, 단발 등록에서는 생략하지 않는다 (epic/story 일괄 생성만 그 fallback 에 의존한다).
 
 ```bash
-PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(ls -d "$HOME/.claude/plugins/cache/dcness/dcness/"* 2>/dev/null | sort -V | tail -1)}"
+PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(ls -d "$HOME/.claude/plugins/cache/daeguk-sun/dcness/"* 2>/dev/null | sort -V | tail -1)}"
 
 node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" register-issue \
   --repo <owner/repo> \
@@ -137,7 +137,7 @@ node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" register-issue \
 성공 안내 전 등록 상태를 다시 검증한다.
 
 ```bash
-PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(ls -d "$HOME/.claude/plugins/cache/dcness/dcness/"* 2>/dev/null | sort -V | tail -1)}"
+PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(ls -d "$HOME/.claude/plugins/cache/daeguk-sun/dcness/"* 2>/dev/null | sort -V | tail -1)}"
 
 gh issue view <number> --json number,title,labels,url
 node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" validate-issue \
@@ -148,7 +148,7 @@ node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" validate-issue \
 Project backfill 을 수행한 경우에만 Project 기대값도 함께 검증한다.
 
 ```bash
-PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(ls -d "$HOME/.claude/plugins/cache/dcness/dcness/"* 2>/dev/null | sort -V | tail -1)}"
+PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(ls -d "$HOME/.claude/plugins/cache/daeguk-sun/dcness/"* 2>/dev/null | sort -V | tail -1)}"
 
 node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" validate-issue \
   --repo <owner/repo> \

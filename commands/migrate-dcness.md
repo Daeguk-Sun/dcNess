@@ -62,7 +62,7 @@ description: 이미 /init-dcness 로 활성화한 기존(brownfield) 프로젝�
 공통 변수 (어느 분기든 필요 — 분기 밖에서 먼저 설정):
 
 ```bash
-PLUGIN_ROOT="$(ls -d ${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/plugins/cache/dcness/dcness/*} 2>/dev/null | sort -V | tail -1)"
+PLUGIN_ROOT="$(ls -d ${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/plugins/cache/daeguk-sun/dcness/*} 2>/dev/null | sort -V | tail -1)"
 PROJECT_ROOT="$(git rev-parse --show-toplevel)"
 ```
 

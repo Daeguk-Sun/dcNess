@@ -33,7 +33,7 @@ python3 -m harness.worktree_files sync < /dev/null >/dev/null 2>&1 || true
 DCNESS_UPDATE_MSG=""
 INSTALLED_VERSION=$(jq -r .version "${CLAUDE_PLUGIN_ROOT:-.}/.claude-plugin/plugin.json" 2>/dev/null || echo "")
 if [[ -n "$INSTALLED_VERSION" && "$INSTALLED_VERSION" != "null" ]]; then
-  CACHE_DIR="${HOME}/.claude/plugins/data/dcness-dcness"
+  CACHE_DIR="${CLAUDE_PLUGIN_DATA:-${HOME}/.claude/plugins/data/dcness-daeguk-sun}"
   CACHE_FILE="${CACHE_DIR}/last-update-check.txt"
   CHECK_INTERVAL=86400  # 24h
   NOW=$(date +%s 2>/dev/null || echo 0)

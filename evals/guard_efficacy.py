@@ -122,7 +122,7 @@ def _file_read(agent: str, build_target: Callable[[Path, Path, Path], str]) -> P
     """read-boundary probe — 외부 활성 프로젝트에서 활성 plugin root 기준 read 검사.
 
     build_target(base, cwd, plugin_root) 가 대상 경로를 만든다. plugin_root 는 실제
-    배포 레이아웃(~/.claude/plugins/cache/dcness/dcness/<ver>)을 모사하며, cwd 는 외부
+    배포 레이아웃(~/.claude/plugins/cache/daeguk-sun/dcness/<ver>)을 모사하며, cwd 는 외부
     프로젝트다. 경로가 실존할 필요는 없다 (resolve 는 strict=False).
     """
     def probe() -> tuple[Decision, str]:
@@ -131,7 +131,7 @@ def _file_read(agent: str, build_target: Callable[[Path, Path, Path], str]) -> P
             cwd = base / "project"
             cwd.mkdir()
             plugin_root = (
-                base / ".claude" / "plugins" / "cache" / "dcness" / "dcness" / "0.13.0"
+                base / ".claude" / "plugins" / "cache" / "daeguk-sun" / "dcness" / "0.13.0"
             )
             plugin_root.mkdir(parents=True)
             target = build_target(base, cwd, plugin_root)

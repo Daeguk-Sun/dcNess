@@ -824,10 +824,10 @@ def _cli_hook_fail_open(args: Any) -> int:
 # 배포 항목을 새로 추가할 때 (init-dcness 의 git hook / CI workflow / Read 권한 등)
 # 아래 검사 항목도 함께 갱신해야 한다 (docs/plugin/init-dcness.md 의무 명시).
 
-_READ_PERM = "Read(~/.claude/plugins/cache/dcness/**)"
+_READ_PERM = "Read(~/.claude/plugins/cache/daeguk-sun/**)"
 _GIT_HOOK_SHIMS = ("commit-msg", "post-checkout", "pre-push")
 # thin-shim 식별: 세 hook 모두 plugin cache 경로를 동적 resolve 한다.
-_SHIM_MARKERS = ("plugins/cache/dcness", "CLAUDE_PLUGIN_ROOT")
+_SHIM_MARKERS = ("plugins/cache/daeguk-sun/dcness",)
 _CI_WORKFLOWS = (
     "git-naming-validation.yml",
     "pr-body-validation.yml",

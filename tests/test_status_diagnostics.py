@@ -114,7 +114,7 @@ class PluginRootTests(unittest.TestCase):
 
 
 class ReadPermissionTests(unittest.TestCase):
-    PERM = "Read(~/.claude/plugins/cache/dcness/**)"
+    PERM = "Read(~/.claude/plugins/cache/daeguk-sun/**)"
 
     def test_perm_present(self) -> None:
         with TemporaryDirectory() as td:
@@ -132,11 +132,18 @@ class ReadPermissionTests(unittest.TestCase):
         with TemporaryDirectory() as td:
             self.assertFalse(_check_read_permission(Path(td) / "settings.json"))
 
+    def test_pre_rename_grant_alone_is_absent(self) -> None:
+        # 마켓플레이스 이름 변경 전 grant 만 있으면 새 cache 를 읽지 못하므로 FAIL 대상
+        with TemporaryDirectory() as td:
+            sp = Path(td) / "settings.json"
+            _write(sp, json.dumps({"permissions": {"allow": ["Read(~/.claude/plugins/cache/dcness/**)"]}}))
+            self.assertFalse(_check_read_permission(sp))
+
 
 class GitHooksTests(unittest.TestCase):
     def _shim(self, hd: Path, name: str, *, executable: bool = True) -> None:
         p = hd / name
-        _write(p, "#!/bin/sh\n# uses ~/.claude/plugins/cache/dcness/dcness\n")
+        _write(p, "#!/bin/sh\n# uses ~/.claude/plugins/cache/daeguk-sun/dcness\n")
         p.chmod(0o755 if executable else 0o644)
 
     def test_thin_shim_ok(self) -> None:
@@ -160,6 +167,20 @@ class GitHooksTests(unittest.TestCase):
             p.chmod(0o755)
             result = _check_git_hooks(hd)
             self.assertEqual(result["commit-msg"], "foreign")
+
+    def test_pre_rename_cache_shim_needs_reinstall(self) -> None:
+        # 마켓플레이스 이름 변경 전 cache 경로만 아는 shim 은 dcNess shim 으로 보지 않는다
+        with TemporaryDirectory() as td:
+            hd = Path(td)
+            p = hd / "commit-msg"
+            _write(
+                p,
+                '#!/bin/sh\n[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]\n'
+                'cache_dir="${HOME}/.claude/plugins/cache/dcness/dcness"\n',
+            )
+            p.chmod(0o755)
+            result = _check_git_hooks(hd)
+            self.assertNotEqual(result["commit-msg"], "ok")
 
     def test_shim_without_exec_bit_flagged(self) -> None:
         # dcNess shim 이지만 실행권한 없음 → git 이 무시하므로 'ok' 아님 (codex P2)

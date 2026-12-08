@@ -14,7 +14,7 @@ description: Claude Code 세션 JSONL 로그를 읽어 레포 단위 토큰, 캐
 ## 실행
 
 ```bash
-DCEFF="$(ls -d ${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/plugins/cache/dcness/dcness/*} 2>/dev/null | sort -V | tail -1)/scripts/dcness-efficiency"
+DCEFF="$(ls -d ${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/plugins/cache/daeguk-sun/dcness/*} 2>/dev/null | sort -V | tail -1)/scripts/dcness-efficiency"
 "$DCEFF" analyze --repo "$(pwd)" --out /tmp/dcness-efficiency.json
 ```
 

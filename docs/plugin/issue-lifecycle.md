@@ -39,7 +39,7 @@ task 는 GitHub 이슈 X — local commit sha 로 추적하고, story/epic 연�
 
 ## Issue pre-create validation
 
-> 본 문서의 bash 예시가 호출하는 스크립트는 활성 프로젝트 저장소가 아니라 plugin 배포본 안에만 있다. `$PLUGIN_ROOT` 는 `PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(ls -d "$HOME/.claude/plugins/cache/dcness/dcness/"* 2>/dev/null | sort -V | tail -1)}"` 로 해석하며 (경로에 공백이 있어도 보존되도록 확장 전체를 인용한다), Bash 변수는 독립 호출 사이에 유지되지 않으므로 실행 블록마다 다시 해석한다. dcNess self 저장소에서는 `node scripts/...` 상대경로가 그대로 유효하다.
+> 본 문서의 bash 예시가 호출하는 스크립트는 활성 프로젝트 저장소가 아니라 plugin 배포본 안에만 있다. `$PLUGIN_ROOT` 는 `PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(ls -d "$HOME/.claude/plugins/cache/daeguk-sun/dcness/"* 2>/dev/null | sort -V | tail -1)}"` 로 해석하며 (경로에 공백이 있어도 보존되도록 확장 전체를 인용한다), Bash 변수는 독립 호출 사이에 유지되지 않으므로 실행 블록마다 다시 해석한다. dcNess self 저장소에서는 `node scripts/...` 상대경로가 그대로 유효하다.
 
 에이전트 workflow 가 `gh issue create` 를 실행하기 전에는 Issue Brief 본문과 repo label 매핑을 로컬에서 먼저 검증한다. 이 검증은 사람의 GitHub UI issue 생성을 막는 hard gate 가 아니다. 목적은 dcNess/Codex/Claude workflow 가 issue 생성 전에 같은 문서 형식과 IssueType/Priority/label 계약을 따르도록 하는 것이다. Acceptance criteria 체크박스는 `[command]` 또는 `[agent-read]` 로 분류된 agent-verifiable 항목만 허용하고, human verification 은 별도 안내에 체크박스 없이 둔다.
 

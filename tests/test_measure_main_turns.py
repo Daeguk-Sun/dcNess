@@ -866,7 +866,7 @@ class MeasureMainTurnsTests(unittest.TestCase):
             trace = Path(td) / "session.jsonl"
             command = (
                 "DCNESS_CODEX_WRITABLE_ROOTS=/home/u/.gradle DCNESS_CODEX_NETWORK_ACCESS=true "
-                "/home/u/.claude/plugins/cache/dcness/dcness/0.31.0/scripts/"
+                "/home/u/.claude/plugins/cache/daeguk-sun/dcness/0.31.0/scripts/"
                 "dcness-implementation-chain build-worker --direct-run --issue-num 7 "
                 "--prompt-file p.md --project-root /tmp/project"
             )

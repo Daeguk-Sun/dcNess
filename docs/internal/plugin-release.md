@@ -116,7 +116,7 @@ raw historical ratio·`측정 불가`·한계를 수집했다는 의미다. 현�
 제품 PASS 판정이 아니다.
 
 하네스 실험의 월 trial ledger는 checkout 내부가 아니라 operator-wide
-`~/.claude/plugins/data/dcness-dcness/harness-experiments/trial-ledger.jsonl`를 사용하므로
+`~/.claude/plugins/data/dcness-daeguk-sun/harness-experiments/trial-ledger.jsonl`를 사용하므로
 worktree·checkout을 나눠도 상한이 분리되지 않는다. `--ledger`는 테스트와 저장 trace
 재구축 같은 명시적 운영 용도로만 덮어쓴다.
 
@@ -168,10 +168,10 @@ gh run watch "$RUN_ID" --exit-status
 echo "---"
 echo "v{버전} 업데이트 가이드"
 echo ""
-echo "  claude plugin update dcness@dcness"
+echo "  claude plugin update dcness@daeguk-sun"
 echo ""
 echo "문제 발생 시:"
-echo "  claude plugin uninstall dcness@dcness && claude plugin install dcness@dcness"
+echo "  claude plugin uninstall dcness@daeguk-sun --keep-data && claude plugin install dcness@daeguk-sun"
 echo "---"
 ```
 
@@ -182,13 +182,13 @@ echo "---"
 ## 4. 릴리즈 후 사용자 검증 방법
 
 ```sh
-claude plugin marketplace update dcness
-claude plugin uninstall dcness@dcness && claude plugin install dcness@dcness
+claude plugin marketplace update daeguk-sun
+claude plugin uninstall dcness@daeguk-sun --keep-data && claude plugin install dcness@daeguk-sun
 cat ~/.claude/plugins/installed_plugins.json | python3 -c \
-  "import json,sys;d=json.load(sys.stdin);print(d['plugins']['dcness@dcness'][0]['version'])"
+  "import json,sys;d=json.load(sys.stdin);print(d['plugins']['dcness@daeguk-sun'][0]['version'])"
 ```
 
-> `claude plugin update dcness@dcness` 는 현재 정상 동작하나, 문제 발생 시 uninstall → install 로 대체.
+> `claude plugin update dcness@daeguk-sun` 는 현재 정상 동작하나, 문제 발생 시 uninstall → install 로 대체.
 
 ## 5. 릴리즈 노트 관리
 

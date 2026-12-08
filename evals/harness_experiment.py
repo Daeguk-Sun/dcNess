@@ -22,11 +22,10 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LEDGER = (
-    Path.home()
-    / ".claude"
-    / "plugins"
-    / "data"
-    / "dcness-dcness"
+    Path(
+        os.environ.get("CLAUDE_PLUGIN_DATA")
+        or Path.home() / ".claude" / "plugins" / "data" / "dcness-daeguk-sun"
+    )
     / "harness-experiments"
     / "trial-ledger.jsonl"
 )

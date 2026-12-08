@@ -1,6 +1,6 @@
 ---
 name: init-dcness
-description: 현재 프로젝트를 dcNess plugin 활성 대상으로 등록하는 부트스트랩 스킬. dcNess 는 디폴트로 모든 프로젝트에서 비활성 (hook pass-through). 본 스킬 호출 시 현재 cwd 의 main repo 를 plugin-scoped whitelist (`~/.claude/plugins/data/dcness-dcness/projects.json`) 에 추가해 SessionStart / PreToolUse Agent 훅이 발화하기 시작한다. 사용자가 "init-dcness", "dcness 활성화", "이 프로젝트에 dcness 켜", "dcness 시작", "/init-dcness" 등을 말할 때 사용. 비활성화 요청("dcness 꺼줘", "dcness 비활성화", "disable dcness")도 본 스킬이 처리한다 — 본문 비활성화 절차(helper `disable`)로 현재 프로젝트를 whitelist 에서 제거한다.
+description: 현재 프로젝트를 dcNess plugin 활성 대상으로 등록하는 부트스트랩 스킬. dcNess 는 디폴트로 모든 프로젝트에서 비활성 (hook pass-through). 본 스킬 호출 시 현재 cwd 의 main repo 를 plugin-scoped whitelist (`~/.claude/plugins/data/dcness-daeguk-sun/projects.json`) 에 추가해 SessionStart / PreToolUse Agent 훅이 발화하기 시작한다. 사용자가 "init-dcness", "dcness 활성화", "이 프로젝트에 dcness 켜", "dcness 시작", "/init-dcness" 등을 말할 때 사용. 비활성화 요청("dcness 꺼줘", "dcness 비활성화", "disable dcness")도 본 스킬이 처리한다 — 본문 비활성화 절차(helper `disable`)로 현재 프로젝트를 whitelist 에서 제거한다.
 ---
 
 # Init dcNess Skill - 프로젝트 활성화
@@ -39,7 +39,7 @@ description: 현재 프로젝트를 dcNess plugin 활성 대상으로 등록하�
 이후 절차에서 반복 사용한다.
 
 ```bash
-PLUGIN_ROOT="$(ls -d ${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/plugins/cache/dcness/dcness/*} 2>/dev/null | sort -V | tail -1)"
+PLUGIN_ROOT="$(ls -d ${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/plugins/cache/daeguk-sun/dcness/*} 2>/dev/null | sort -V | tail -1)"
 PROJECT_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
 HELPER="$PLUGIN_ROOT/scripts/dcness-helper"
 CONTEXT_DOCS="$PLUGIN_ROOT/scripts/dcness-context-docs"
@@ -81,25 +81,29 @@ core activation 의 성공 기준은 whitelist, Read 권한, git hook shim, runt
 
 ### Core Step 3 - Read 권한 부여
 
-SessionStart 훅이 plugin cache 안 SSOT 문서를 inject 하려면 `~/.claude/settings.json` 에 Read allow 가 필요하다.
+SessionStart 훅이 plugin cache 안 SSOT 문서를 inject 하려면 `~/.claude/settings.json` 에 Read allow 가 필요하다. 마켓플레이스 이름이 `dcness` 였을 때 dcNess 가 추가한 grant(`OLD_PERM`)와 정확히 같은 항목만 새 grant 로 교체한다. 사용자가 직접 넣은 다른 항목은 건드리지 않는다.
 
 ```bash
-PERM='Read(~/.claude/plugins/cache/dcness/**)'
+PERM='Read(~/.claude/plugins/cache/daeguk-sun/**)'
+OLD_PERM='Read(~/.claude/plugins/cache/dcness/**)'
 SETTINGS="$HOME/.claude/settings.json"
 if [ ! -f "$SETTINGS" ]; then
   mkdir -p "$(dirname "$SETTINGS")"
   printf '{"permissions":{"allow":[]}}\n' > "$SETTINGS"
 fi
 if command -v jq >/dev/null 2>&1; then
-  if jq -e --arg p "$PERM" '(.permissions.allow // []) | index($p)' "$SETTINGS" >/dev/null; then
+  if jq -e --arg p "$PERM" --arg o "$OLD_PERM" '(.permissions.allow // []) | (index($p) != null) and (index($o) == null)' "$SETTINGS" >/dev/null; then
     echo "[dcness] permission 이미 존재: $PERM"
   else
     tmp=$(mktemp)
-    jq --arg p "$PERM" '.permissions = (.permissions // {}) | .permissions.allow = ((.permissions.allow // []) + [$p] | unique)' "$SETTINGS" > "$tmp" && mv "$tmp" "$SETTINGS"
-    echo "[dcness] permission 추가: $PERM -> $SETTINGS"
+    if jq --arg p "$PERM" --arg o "$OLD_PERM" '.permissions = (.permissions // {}) | (.permissions.allow // []) as $a | .permissions.allow = ($a | map(select(. != $o))) + (if ($a | index($p)) == null then [$p] else [] end)' "$SETTINGS" > "$tmp" && mv "$tmp" "$SETTINGS"; then
+      echo "[dcness] permission 갱신: $PERM -> $SETTINGS"
+    else
+      echo "[dcness] WARN - $SETTINGS 갱신 실패. permission 을 수동 확인 필요" >&2
+    fi
   fi
 else
-  echo "[dcness] WARN - jq 미설치. $SETTINGS .permissions.allow 에 '$PERM' 수동 추가 필요" >&2
+  echo "[dcness] WARN - jq 미설치. $SETTINGS .permissions.allow 에 '$PERM' 수동 추가, '$OLD_PERM' 이 있으면 제거 필요" >&2
 fi
 ```
 
@@ -162,7 +166,7 @@ Core activation 은 routing 을 쓰지 않고 상태만 보여준다. 추천 bun
 
 `"$PLUGIN_ROOT/scripts/dcness-tdd-hooks" status --project-root "$PROJECT_ROOT"` 로 상태를 본다. 출력의 `platform` 은 `.dcness/tdd-hooks.json` 계약에 적힌 값이다. dcNess 는 파일 구성으로 플랫폼을 추측하지 않는다.
 
-- 계약이 있는데 hook 이 없으면 사용자 승인 뒤 `ensure --targets cc,codex` 를 실행한다.
+- 계약이 있는데 hook 이 없거나 현재 plugin 생성본과 다르면(status `Generated TDD hooks` WARN) 사용자 승인 뒤 `ensure --targets cc,codex` 를 실행한다.
 - 계약이 없으면(`platform=not_configured`) 사용자에게 플랫폼과 소스 경로(구현 파일이 있는 디렉터리 전부, 모듈이 여럿이면 모듈마다)를 묻는다. 소스가 아직 없는 빈 프로젝트는 묻지 않고 no-op 으로 skip 하며, 사용자가 생성을 원하지 않아도 skip 한다. 확인한 플랫폼은 [선택형 CI workflow](#선택형-ci-workflow) 의 `lint-build-test` 설치에도 쓴다. 빌드 설정 파일과 소스 디렉터리에서 읽은 판단과 근거를 질문에 함께 제시한다. 후보가 둘 이상이거나 근거가 약하면 하나로 정하지 말고 그대로 묻는다.
 - 확인한 값이 preset(`python`, `web`, `go`, `android`, `ios`)이면 [기본 테스트 위치](../docs/plugin/hooks.md#tdd-guardsh)가 프로젝트와 맞는지도 함께 확인한 뒤 `ensure --platform <값> --source-roots <경로,경로> --targets cc,codex` 를 실행한다. `--source-roots` 는 필수이며 저장소 전체는 `.` 로 명시한다. preset 에 없는 플랫폼이거나 기본 테스트 위치가 프로젝트와 다르면 사용자 승인 뒤 `.dcness/tdd-hooks.json` 계약(`test_candidate_templates` 포함)을 작성하고 `ensure --targets cc,codex` 를 실행한다.
 - 기존 계약의 `platform` 또는 `source_roots` 가 실제 프로젝트와 다르면 그 사실을 사용자에게 알린다. `ensure` 는 기존 계약과 다른 `--platform`·`--source-roots` 값을 받으면 계약을 덮어쓰지 않고 실패하므로, 사용자 승인 뒤 계약 파일을 고치거나 지우고 다시 실행한다.
@@ -182,7 +186,7 @@ core 작업 뒤 `status` 를 재실행한다. FAIL 이 0 이면 INFO·NA 행과 
 ```
 [dcness] 활성화 완료
 - 프로젝트: <main repo root>
-- whitelist: ~/.claude/plugins/data/dcness-dcness/projects.json
+- whitelist: ~/.claude/plugins/data/dcness-daeguk-sun/projects.json
 
 자동 적용: SessionStart / PreToolUse / PostToolUse / SubagentStop / Stop hook + TDD Guard.
 5분 온보딩 (5분 독해 상한):
@@ -493,7 +497,7 @@ FAIL 이 0 이면 core activation 은 완료 상태다. INFO·NA 행과 선택 W
 
 ## 재설치 시 재실행 필수
 
-`claude plugin uninstall dcness@dcness && claude plugin install dcness@dcness` 시 `~/.claude/plugins/data/dcness-dcness/` 가 정리되어 whitelist 가 사라진다. 재설치 후 각 활성 프로젝트마다 `/init-dcness` 를 다시 실행한다.
+`claude plugin uninstall dcness@daeguk-sun && claude plugin install dcness@daeguk-sun` 시 `~/.claude/plugins/data/dcness-daeguk-sun/` 가 정리되어 whitelist 가 사라진다. 재설치 후 각 활성 프로젝트마다 `/init-dcness` 를 다시 실행한다.
 
 `~/.claude/settings.json` 의 Read 권한은 재설치 후에도 보존된다. `/init-dcness` 재실행 시 이미 있으면 skip 한다.
 

@@ -732,7 +732,7 @@ def _verify_external_runtime(bundle: Path, temp_root: Path) -> dict[str, int]:
     home.mkdir()
     config.mkdir()
     _run_checked([_executable("git"), "init", "-q", str(project)], cwd=temp_root)
-    cache_dir = home / ".claude" / "plugins" / "data" / "dcness-dcness"
+    cache_dir = home / ".claude" / "plugins" / "data" / "dcness-daeguk-sun"
     cache_dir.mkdir(parents=True)
     version = json.loads(
         (bundle / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")
@@ -745,6 +745,7 @@ def _verify_external_runtime(bundle: Path, temp_root: Path) -> dict[str, int]:
         {
             "HOME": str(home),
             "CLAUDE_CONFIG_DIR": str(config),
+            "CLAUDE_PLUGIN_DATA": str(cache_dir),
             "CLAUDE_PLUGIN_ROOT": str(bundle),
             "DCNESS_WHITELIST_PATH": str(temp_root / "whitelist.json"),
             "PYTHONPATH": str(bundle),

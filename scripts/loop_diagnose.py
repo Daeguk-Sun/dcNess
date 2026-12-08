@@ -23,7 +23,11 @@ from harness.guard_telemetry import read_events  # noqa: E402
 
 
 DEFAULT_PROJECTS_FILE = (
-    Path.home() / ".claude" / "plugins" / "data" / "dcness-dcness" / "projects.json"
+    Path(
+        os.environ.get("CLAUDE_PLUGIN_DATA")
+        or Path.home() / ".claude" / "plugins" / "data" / "dcness-daeguk-sun"
+    )
+    / "projects.json"
 )
 SWEEP_PATH = Path(".metrics") / "loop-diagnose" / "sweeps.jsonl"
 DIGEST_FILENAME = "digest-latest.md"

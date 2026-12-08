@@ -956,7 +956,7 @@ resolve_plugin_root() {{
   if [ -n "${{CLAUDE_PLUGIN_ROOT:-}}" ] && [ -f "${{CLAUDE_PLUGIN_ROOT}}/scripts/dcness-tdd-hooks" ]; then
     echo "${{CLAUDE_PLUGIN_ROOT}}"; return 0
   fi
-  cache_dir="${{HOME}}/.claude/plugins/cache/dcness/dcness"
+  cache_dir="${{HOME}}/.claude/plugins/cache/daeguk-sun/dcness"
   if [ -d "$cache_dir" ]; then
     latest=$(ls -1 "$cache_dir" 2>/dev/null | sort -V | tail -1)
     if [ -n "$latest" ] && [ -f "$cache_dir/$latest/scripts/dcness-tdd-hooks" ]; then
@@ -1273,8 +1273,8 @@ def inspect_installation(project_root: Path) -> dict[str, Any]:
     platform = resolve_platform(root)
     registered_data = config.get("registered")
     registered: dict[str, Any] = registered_data if isinstance(registered_data, dict) else {}
-    cc_hook = (root / CC_HOOK_REL).is_file()
-    codex_hook = (root / CODEX_HOOK_REL).is_file()
+    cc_hook = _hook_script_is_current(root / CC_HOOK_REL, "cc")
+    codex_hook = _hook_script_is_current(root / CODEX_HOOK_REL, "codex")
     cc_configured = _hook_json_references(root / CC_SETTINGS_REL, "dcness-tdd-guard.sh")
     codex_configured = _hook_json_references(root / CODEX_HOOKS_REL, "dcness-tdd-guard.sh")
     report = {
@@ -1287,6 +1287,18 @@ def inspect_installation(project_root: Path) -> dict[str, Any]:
     }
     report.update(generated_files_git_state(root))
     return report
+
+
+def _hook_script_is_current(path: Path, target: str) -> bool:
+    """설치된 wrapper 가 현재 plugin 이 생성하는 내용과 같을 때만 설치된 것으로 본다.
+
+    이전 plugin 이 생성한 wrapper 는 더 이상 없는 cache 경로를 찾다가 allow 로 빠질 수 있으므로
+    `ensure` 재실행 대상으로 진단한다.
+    """
+    try:
+        return path.read_text(encoding="utf-8") == _generated_hook_text(target)
+    except OSError:
+        return False
 
 
 def _hook_json_references(path: Path, needle: str) -> bool:

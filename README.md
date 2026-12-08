@@ -121,7 +121,7 @@ dcNess 는 무거운 절차를 항상 켜 두지 않는다. 문서 수정이나 
 ```sh
 # marketplace 등록 + plugin 설치 (Claude Code CLI)
 claude plugin marketplace add Daeguk-Sun/dcNess
-claude plugin install dcness@dcness
+claude plugin install dcness@daeguk-sun
 ```
 
 설치만으로는 아무것도 걸리지 않는다. 기본값은 **비활성**(그냥 통과)이다. 적용할 프로젝트에서 Claude Code 세션을 열고 활성화해야 한다.
@@ -139,7 +139,7 @@ claude plugin install dcness@dcness
 [dcness] 요약: N PASS / 0 WARN / 0 FAIL
 ```
 
-> 갱신: `claude plugin update dcness@dcness` (문서·skill·hook 만 받는 경우 `/init-dcness` 재실행 불필요)
+> 갱신: `claude plugin update dcness@daeguk-sun` (문서·skill·hook 만 받는 경우 `/init-dcness` 재실행 불필요)
 
 작은 작업은 가볍게 지나가고, 위험 신호는 먼저 경고한다. 문서 수정이나 명확한 한 줄 버그픽스는 direct 구현으로 짧게 끝내고, 새 기능·공개 contract·복잡한 설계 변경은 `/spec`·`/design` 선행을 권장한다. 사용자가 명시적으로 구현 진행을 선택하면 `/impl` 이 safety gate 를 유지한 채 진행한다.
 

@@ -39,7 +39,7 @@ resolve_naming_script() {
   if [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -f "${CLAUDE_PLUGIN_ROOT}/scripts/check_git_naming.mjs" ]; then
     echo "${CLAUDE_PLUGIN_ROOT}/scripts/check_git_naming.mjs"; return 0
   fi
-  cache_dir="${HOME}/.claude/plugins/cache/dcness/dcness"
+  cache_dir="${HOME}/.claude/plugins/cache/daeguk-sun/dcness"
   if [ -d "$cache_dir" ]; then
     latest=$(ls -1 "$cache_dir" 2>/dev/null | sort -V | tail -1)
     if [ -n "$latest" ] && [ -f "$cache_dir/$latest/scripts/check_git_naming.mjs" ]; then

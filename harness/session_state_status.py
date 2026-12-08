@@ -11,9 +11,13 @@ from typing import Any, Dict, Optional
 from harness.session_state_activation import _resolve_project_root, is_project_active
 from harness.session_state_fail_open import collect_fail_open_summary, _format_fail_open_summary
 
-_READ_PERM = "Read(~/.claude/plugins/cache/dcness/**)"
+_READ_PERM = "Read(~/.claude/plugins/cache/daeguk-sun/**)"
+# 마켓플레이스 이름이 dcness 였을 때 dcNess 가 추가한 grant. 남아 있으면 init-dcness Step 3 이 교체한다.
+_PRE_RENAME_READ_PERM = "Read(~/.claude/plugins/cache/dcness/**)"
 _GIT_HOOK_SHIMS = ("commit-msg", "post-checkout", "pre-push", "pre-commit")
-_SHIM_MARKERS = ("plugins/cache/dcness", "CLAUDE_PLUGIN_ROOT")
+# 현재 설치 cache 경로를 resolve 하는 shim 만 dcNess shim 으로 본다. 다른 cache 경로만 아는
+# 이전 shim 은 재설치 대상으로 진단된다.
+_SHIM_MARKERS = ("plugins/cache/daeguk-sun/dcness",)
 _CI_WORKFLOWS = (
     "git-naming-validation.yml",
     "pr-body-validation.yml",
@@ -87,7 +91,7 @@ def _check_read_permission(settings_path: Path) -> bool:
         return False
     perms = data.get("permissions")
     allow = perms.get("allow") if isinstance(perms, dict) else None
-    return isinstance(allow, list) and _READ_PERM in allow
+    return isinstance(allow, list) and _READ_PERM in allow and _PRE_RENAME_READ_PERM not in allow
 
 
 def _resolve_git_hooks_dir(project_root: Path) -> Path:
@@ -316,8 +320,8 @@ def collect_status_diagnostics(
             "read_perm",
             "Read 권한 (~/.claude/settings.json)",
             "PASS" if has_perm else "FAIL",
-            f"{_READ_PERM} {'존재' if has_perm else '없음'}",
-            None if has_perm else f"init-dcness Step 3 으로 {_READ_PERM} 추가",
+            f"{_READ_PERM} {'존재' if has_perm else '없음 또는 이전 grant 남음'}",
+            None if has_perm else f"init-dcness Step 3 으로 {_READ_PERM} 추가와 이전 grant 교체",
         )
         # git hook shim 3종 (git 이 실제 실행하는 경로 + 실행권한까지 검사)
         hooks_dir = _resolve_git_hooks_dir(project_root)
@@ -483,7 +487,7 @@ def collect_status_diagnostics(
                     "generated_tdd_hooks",
                     "Generated TDD hooks",
                     "WARN",
-                    f"platform={platform}, 프로젝트 로컬 TDD hook 미생성",
+                    f"platform={platform}, 프로젝트 로컬 TDD hook 미생성 또는 현재 plugin 생성본과 다름",
                     "init-dcness 의 generated TDD hook 단계 실행",
                 )
         except Exception as exc:

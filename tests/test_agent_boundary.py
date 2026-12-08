@@ -394,8 +394,8 @@ class ReadBoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, external_boundary():
             base = Path(directory)
             project = base / "project"
-            plugin = base / ".claude/plugins/cache/dcness/dcness/1.0.0"
-            stale = base / ".claude/plugins/cache/dcness/dcness/0.9.0"
+            plugin = base / ".claude/plugins/cache/daeguk-sun/dcness/1.0.0"
+            stale = base / ".claude/plugins/cache/daeguk-sun/dcness/0.9.0"
             project.mkdir()
             plugin.mkdir(parents=True)
             cases = [

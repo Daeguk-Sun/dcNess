@@ -3,7 +3,8 @@
 Provider routing is deliberately local state, not repository config. Existing
 projects opt in via /init-dcness, which writes:
 
-    ~/.claude/plugins/data/dcness-dcness/routing.json
+    ${CLAUDE_PLUGIN_DATA}/routing.json
+    (CC 밖에서는 ~/.claude/plugins/data/dcness-daeguk-sun/routing.json)
 
 Validation agents can be sent to Codex read-only. impl-validator defaults to
 the implementation camp's opposite provider when no explicit local override
@@ -72,11 +73,6 @@ DEFAULT_VALIDATION_PROVIDER = "claude"
 DEFAULT_IMPLEMENTATION_PROVIDER = "headless-chain"
 SAFE_FALLBACK_PROVIDER = "claude"
 
-_DEFAULT_ROUTING_PATH = (
-    Path.home() / ".claude" / "plugins" / "data" / "dcness-dcness" / "routing.json"
-)
-
-
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -90,7 +86,10 @@ def routing_path() -> Path:
     override = os.environ.get("DCNESS_ROUTING_PATH")
     if override:
         return Path(override).expanduser()
-    return _DEFAULT_ROUTING_PATH
+    data_dir = os.environ.get("CLAUDE_PLUGIN_DATA") or (
+        Path.home() / ".claude" / "plugins" / "data" / "dcness-daeguk-sun"
+    )
+    return Path(data_dir) / "routing.json"
 
 
 def _default_config() -> Dict[str, Any]:

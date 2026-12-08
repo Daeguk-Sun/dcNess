@@ -21,7 +21,7 @@ per-tool 입력 trace, tool histogram, 자동 lesson/insight, cross-project dash
 ## 실행
 
 ```bash
-HELPER="$(ls -d ${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/plugins/cache/dcness/dcness/*} 2>/dev/null | sort -V | tail -1)/scripts/dcness-review"
+HELPER="$(ls -d ${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/plugins/cache/daeguk-sun/dcness/*} 2>/dev/null | sort -V | tail -1)/scripts/dcness-review"
 
 "$HELPER" --latest
 "$HELPER" --run-id <RID>

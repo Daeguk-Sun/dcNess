@@ -19,21 +19,22 @@ def _parent_state_module():
     return module
 
 
-_DEFAULT_WHITELIST_PATH = (
-    Path.home() / ".claude" / "plugins" / "data" / "dcness-dcness" / "projects.json"
-)
 
 def whitelist_path() -> Path:
     """Plugin-scoped whitelist 경로.
 
-    기본: `~/.claude/plugins/data/dcness-dcness/projects.json` (CC 공식 plugin-state
-    컨벤션 — plugin install 시 자동 생성, plugin 제거 시 자동 정리).
+    기본: `${CLAUDE_PLUGIN_DATA}/projects.json` (CC 공식 plugin-state 컨벤션 — plugin
+    install 시 자동 생성, plugin 제거 시 자동 정리). CC 밖에서 실행되면
+    `~/.claude/plugins/data/dcness-daeguk-sun/projects.json`.
     `DCNESS_WHITELIST_PATH` env 로 override (테스트 / 도그푸딩).
     """
     override = os.environ.get("DCNESS_WHITELIST_PATH")
     if override:
         return Path(override)
-    return _DEFAULT_WHITELIST_PATH
+    data_dir = os.environ.get("CLAUDE_PLUGIN_DATA") or (
+        Path.home() / ".claude" / "plugins" / "data" / "dcness-daeguk-sun"
+    )
+    return Path(data_dir) / "projects.json"
 
 
 def _load_whitelist() -> list:

@@ -8,7 +8,7 @@
 ## 배포와 읽기 규칙
 
 - 이 파일은 사용자 repo 로 복사되는 파일이 아니다. dcNess plug-in 본체의 SSOT 로 배포된다.
-- main 머지 후 사용자가 `claude plugin update dcness@dcness` 를 실행하면 외부 활성 프로젝트의 plug-in cache 에 반영된다.
+- main 머지 후 사용자가 `claude plugin update dcness@daeguk-sun` 를 실행하면 외부 활성 프로젝트의 plug-in cache 에 반영된다.
 - `/init-dcness` 재실행은 필요하지 않다.
 - 에이전트가 자동 선독하는 문서가 아니다. 용어, 공개 진입점, 분기 표현, 사용자 표시 메시지를 수정하거나 리뷰할 때만 lazy read 한다.
 - 코드 심볼, 파일명, CLI flag, 테스트 fixture 는 공식 용어와 별개의 기술 식별자다. 예: `catastrophic-gate.sh`, `check_bash_mutation`, `--lane`, `routing.json`.

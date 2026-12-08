@@ -202,5 +202,5 @@ PYTHON_BIN=/tmp/dcness-quality-venv/bin/python bash scripts/check_static_quality
 | `DCNESS_CLAUDE_IDLE_TIMEOUT` | `dcness-claude-validator` / `dcness-claude-worker` Claude attempt 의 stdout/stderr 무진행 조기 kill timeout (worker는 workspace 진행도 포함) | `900` | X |
 | `DCNESS_IMPLEMENTATION_RECOVERY_LIMIT` | `dcness-implementation-chain` 의 동일 provider·동일 workspace 자동 복구 추가 시도 한도 | `2` | X |
 | `DCNESS_CODEX_MODEL` / `DCNESS_CODEX_EFFORT` | Codex headless wrapper model / reasoning effort opt-in override. 미설정 시 사용자 Codex config 상속 | 미설정 | X |
-| `DCNESS_PROJECTS_FILE` | `scripts/loop_diagnose.py` 의 활성 프로젝트 whitelist 경로 override (테스트용) | `~/.claude/plugins/data/dcness-dcness/projects.json` | X |
+| `DCNESS_PROJECTS_FILE` | `scripts/loop_diagnose.py` 의 활성 프로젝트 whitelist 경로 override (테스트용) | `~/.claude/plugins/data/dcness-daeguk-sun/projects.json` | X |
 | `DCNESS_SESSION_ID` / `DCNESS_RUN_ID` | git hook telemetry 히트의 active run 귀속 (headless worker 컨텍스트) | 미설정 | X |

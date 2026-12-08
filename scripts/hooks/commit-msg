@@ -8,7 +8,7 @@
 #
 # Plugin root 동적 resolve 우선순위:
 #   1. CLAUDE_PLUGIN_ROOT 환경변수 (Claude Code 가 set)
-#   2. ~/.claude/plugins/cache/dcness/dcness/* 의 최신 디렉토리 (cache lookup)
+#   2. ~/.claude/plugins/cache/daeguk-sun/dcness/* 의 최신 디렉토리 (cache lookup)
 #   3. dcNess self repo 의 scripts/check_git_naming.mjs
 
 COMMIT_TITLE=$(head -1 "$1")
@@ -33,7 +33,7 @@ resolve_plugin_root() {
     echo "${CLAUDE_PLUGIN_ROOT}"
     return 0
   fi
-  cache_dir="${HOME}/.claude/plugins/cache/dcness/dcness"
+  cache_dir="${HOME}/.claude/plugins/cache/daeguk-sun/dcness"
   if [ -d "$cache_dir" ]; then
     latest=$(ls -1 "$cache_dir" 2>/dev/null | sort -V | tail -1)
     if [ -n "$latest" ] && [ -d "$cache_dir/$latest/scripts" ]; then

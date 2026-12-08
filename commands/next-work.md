@@ -16,7 +16,7 @@ description: GitHub issue 상태와 label에서 이어하기, 긴급, 다음 작
 ## 절차
 
 ```bash
-SCRIPT="$(ls -d ${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/plugins/cache/dcness/dcness/*} 2>/dev/null | sort -V | tail -1)/scripts/github_project_lifecycle.mjs"
+SCRIPT="$(ls -d ${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/plugins/cache/daeguk-sun/dcness/*} 2>/dev/null | sort -V | tail -1)/scripts/github_project_lifecycle.mjs"
 node "$SCRIPT" next-work
 ```
 

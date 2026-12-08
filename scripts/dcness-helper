@@ -6,7 +6,7 @@
 # 자기 위치 (BASH_SOURCE) 로부터 plugin root 추출해 PYTHONPATH 에 prepend.
 #
 # 사용:
-#   "${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/plugins/marketplaces/dcness}/scripts/dcness-helper" \
+#   "${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/plugins/marketplaces/daeguk-sun}/scripts/dcness-helper" \
 #       begin-run impl
 #
 # CLAUDE_PLUGIN_ROOT 가 set 안 됐을 때를 대비해 RWH 패턴 (path fallback) 정합.

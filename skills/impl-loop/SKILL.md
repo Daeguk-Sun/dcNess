@@ -139,7 +139,7 @@ PLUGIN_ROOT=""
 if [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -d "$CLAUDE_PLUGIN_ROOT/scripts" ]; then
   PLUGIN_ROOT="$CLAUDE_PLUGIN_ROOT"
 else
-  PLUGIN_ROOT="$(ls -d "$HOME/.claude/plugins/cache/dcness/dcness/"* 2>/dev/null | sort -V | tail -1)"
+  PLUGIN_ROOT="$(ls -d "$HOME/.claude/plugins/cache/daeguk-sun/dcness/"* 2>/dev/null | sort -V | tail -1)"
 fi
 [ -n "$PLUGIN_ROOT" ] || { echo "[dcness] plugin root not found" >&2; exit 1; }
 HELPER="$PLUGIN_ROOT/scripts/dcness-helper"

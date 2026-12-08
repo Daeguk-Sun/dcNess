@@ -22,7 +22,7 @@ core activation 완료 기준이다. 아래 항목이 끝나고 `dcness-helper s
 
 | 대상 | 위치 | Source | 언제 | 멱등성 | 자동 PR 대상 |
 |---|---|---|---|---|---|
-| 활성 whitelist | `~/.claude/plugins/data/dcness-dcness/projects.json` | `harness/session_state.py` | 항상 | 중복 제거 | X |
+| 활성 whitelist | `~/.claude/plugins/data/dcness-daeguk-sun/projects.json` | `harness/session_state.py` | 항상 | 중복 제거 | X |
 | Read 권한 | `~/.claude/settings.json` | `/init-dcness` jq patch | 항상 | 없을 때만 추가 | X |
 | local git hook | `.git/hooks/pre-commit` | `scripts/hooks/pre-commit` | 항상 | always-overwrite | X |
 | local git hook | `.git/hooks/commit-msg` | `scripts/hooks/commit-msg` | 항상 | always-overwrite | X |
@@ -33,7 +33,7 @@ core activation 완료 기준이다. 아래 항목이 끝나고 `dcness-helper s
 | file boundary override suggestion | `.dcness/boundary.json` 후보만 | `dcness-helper boundary-suggestions` / `harness/boundary_suggestions.py` | 항상 | read-only. 사람 승인 전 작성 없음 | X |
 | generated TDD hook 제안/생성 | `.dcness/tdd-hooks.json`, `.claude/settings.json`, `.claude/hooks/dcness-tdd-guard.sh`, `.codex/hooks.json`, `.codex/hooks/dcness-tdd-guard.sh` | `scripts/dcness-tdd-hooks` | 사용자에게 확인한 플랫폼 또는 사람 승인된 project-local 계약 + 사용자 승인 시 | self-test 통과 후보만 등록. CC 검증 후 Codex 생성 | X |
 | Codex validator skills | `$CODEX_HOME/skills/dcness-*` | `codex/skills/dcness-*` | 항상 | always-overwrite. Validator wrapper 는 활성 plugin 원본을 우선 주입하고 이 복사본은 native Codex skill 등록과 fallback 용도 | X |
-| Codex provider routing 상태 확인 | `~/.claude/plugins/data/dcness-dcness/routing.json` | `dcness-helper routing status` | 항상 확인 | read-only | X |
+| Codex provider routing 상태 확인 | `~/.claude/plugins/data/dcness-daeguk-sun/routing.json` | `dcness-helper routing status` | 항상 확인 | read-only | X |
 | CC hooks | Claude Code plugin hook registry | `hooks/hooks.json` | 활성 프로젝트 새 세션 | 사용자 repo 쓰기 없음 | X |
 
 ### Optional
@@ -54,9 +54,9 @@ core activation 완료 뒤 추천 bundle 1질문(`Y/n/custom`, 엔터 = Y) 또�
 | volatile workdir ignore | `.gitignore` 의 `.dcness-work/` + `.claude/harness-state/` 재확인 | `/init-dcness` append | 추천 bundle 또는 custom | 없을 때만 추가 | X |
 | design seed | `docs/design.md` | `docs/plugin/design.md` minimal 예시 | custom 선택 | 부재 시만 생성 | X |
 | design preview seed | `docs/design-variants/**` | `templates/design-variants/**` | custom 선택 | 부재 시만 생성 | X |
-| Role-split provider routing preset | `~/.claude/plugins/data/dcness-dcness/routing.json` | `dcness-helper routing enable-role-split-routing` | 추천 bundle | `build-worker=headless-chain`, `impl-validator=codex`, `architecture-validator=codex` | X |
-| Validation routing custom | `~/.claude/plugins/data/dcness-dcness/routing.json` | `dcness-helper routing enable-codex-validation` / `disable-codex-validation` | custom | all-codex validation 또는 Claude validation 복귀 | X |
-| Implementation routing custom | `~/.claude/plugins/data/dcness-dcness/routing.json` | `dcness-helper routing enable-headless-implementation` / `enable-claude-headless-implementation` / `set-implementation build-worker claude` | custom | `headless-chain`, `claude-headless`, `claude` 가능 | X |
+| Role-split provider routing preset | `~/.claude/plugins/data/dcness-daeguk-sun/routing.json` | `dcness-helper routing enable-role-split-routing` | 추천 bundle | `build-worker=headless-chain`, `impl-validator=codex`, `architecture-validator=codex` | X |
+| Validation routing custom | `~/.claude/plugins/data/dcness-daeguk-sun/routing.json` | `dcness-helper routing enable-codex-validation` / `disable-codex-validation` | custom | all-codex validation 또는 Claude validation 복귀 | X |
+| Implementation routing custom | `~/.claude/plugins/data/dcness-daeguk-sun/routing.json` | `dcness-helper routing enable-headless-implementation` / `enable-claude-headless-implementation` / `set-implementation build-worker claude` | custom | `headless-chain`, `claude-headless`, `claude` 가능 | X |
 | Project coordinates | repo variables `DCNESS_PROJECT_NUMBER`, `DCNESS_PROJECT_OWNER` | `gh variable set` | Project bootstrap 선택 | 값 갱신 | X |
 
 > 🔴 **진단 동기화 의무**: 위 inventory 에 새 복사/배포 대상(git hook · CI workflow · 권한 등)을 추가하면, `dcness-helper status` 진단표(`harness/session_state.py` 의 `collect_status_diagnostics`)에도 해당 검사 항목을 함께 추가한다. 그렇지 않으면 사용자가 설치 누락을 한눈에 확인할 수 없다.
@@ -80,7 +80,7 @@ Generated TDD hook 은 `scripts/dcness-tdd-hooks` 로 처리한다. dcNess 소�
 
 ## Provider Routing
 
-provider config는 프로젝트별 파일이 아니라 plugin 공용 `~/.claude/plugins/data/dcness-dcness/routing.json` 하나다. 지원 형식은 schema v3의 `routes`와 `implementation_routes`이며, validation agent는 `impl-validator`·`architecture-validator`, implementation agent는 `build-worker`만 지원한다.
+provider config는 프로젝트별 파일이 아니라 plugin 공용 `~/.claude/plugins/data/dcness-daeguk-sun/routing.json` 하나다. 지원 형식은 schema v3의 `routes`와 `implementation_routes`이며, validation agent는 `impl-validator`·`architecture-validator`, implementation agent는 `build-worker`만 지원한다.
 
 - 추천 role split은 `routing enable-role-split-routing`으로 `build-worker=headless-chain`, `impl-validator=codex`, `architecture-validator=codex`를 함께 기록한다.
 - validation custom은 `routing enable-codex-validation`, `routing disable-codex-validation` 또는 `routing set <agent> claude|codex`를 사용한다.
@@ -236,7 +236,7 @@ node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" bootstrap \
 
 | 상황 | `/init-dcness` 재실행 필요 | 이유 |
 |---|---:|---|
-| plugin 본체 문서/skill/hook 만 갱신 | 아니오 | `claude plugin update dcness@dcness` 로 plug-in cache 가 갱신된다. |
+| plugin 본체 문서/skill/hook 만 갱신 | 아니오 | `claude plugin update dcness@daeguk-sun` 로 plug-in cache 가 갱신된다. |
 | plugin uninstall/reinstall | 예 | plugin data 디렉토리가 정리되어 whitelist 가 사라진다. |
 | `.git/hooks/*` thin shim 갱신 | 예 | 사용자 repo `.git/hooks/` 파일은 plugin update 만으로 바뀌지 않는다. |
 | 파일 경계 override 후보 재확인 | 아니오 | `/init-dcness` 설정/진단 시 `dcness-helper boundary-suggestions` 로 read-only 재감지한다. 일반 구현 착수에는 선행하지 않는다. |

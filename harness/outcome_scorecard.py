@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -28,7 +29,11 @@ from harness.session_state import RUN_SUMMARIES_FILENAME  # noqa: E402
 
 
 DEFAULT_PROJECTS_FILE = (
-    Path.home() / ".claude" / "plugins" / "data" / "dcness-dcness" / "projects.json"
+    Path(
+        os.environ.get("CLAUDE_PLUGIN_DATA")
+        or Path.home() / ".claude" / "plugins" / "data" / "dcness-daeguk-sun"
+    )
+    / "projects.json"
 )
 UNMEASURED = "측정 불가"
 

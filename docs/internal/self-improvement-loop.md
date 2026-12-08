@@ -42,7 +42,7 @@ repo·이슈·설정을 바꾸지 않는다. 설치·주기·teardown 은 [스�
 룰을 제거하지 않는다. Cartography·Codebase Sanity·context 경로의 Agent 작업 효율 측정도
 같은 headless 실행·raw trace 수집 backend를 재사용하고 provenance가 없으면 측정 불가다.
 trial ledger는 worktree별 `.metrics/`가 아니라 operator-wide
-`~/.claude/plugins/data/dcness-dcness/harness-experiments/trial-ledger.jsonl`에 남겨
+`~/.claude/plugins/data/dcness-daeguk-sun/harness-experiments/trial-ledger.jsonl`에 남겨
 병렬 checkout도 월 상한을 공유한다.
 
 ## 소비 표식
