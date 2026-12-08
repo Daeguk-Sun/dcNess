@@ -94,7 +94,7 @@ UX_FLOW 와 동일하되:
 확정 목업이 이미 있는 프로젝트에서 사람용 프로토타입을 만든다. ux-architect 는 호출하지 않는다. 사용자 PICK 은 작성 전 확인에서 확정 목업 개정이 필요할 때만 받는다. 계약 진본은 [`design-variants.md`의 프로토타입](../../docs/plugin/design-variants.md#프로토타입)이다.
 
 1. **Step 0** — `begin-run ux` (entry_point=ux). 공통 preflight 로 seed 와 `_lib/` 엔진을 보장한다(엔진이 구버전이면 화면 안 클릭 이동·스크롤 표시·끌기 넘기기가 동작하지 않는다).
-2. **Step 1 — 입력 확인과 작성 전 확인** — 확정 목업과 ux-flow의 `### 프로토타입` 선언을 읽는다. 선언이 없거나 모호하면 시작·외부 상황을 사용자와 정한다. 이어서 메인이 [작성 전 확인](../../docs/plugin/design-variants.md#작성-전-확인)을 한다. 앱 화면 코드·ux-flow·stories·설계 개정 문서로 확정 목업 최신성을 보고하고, 오래됨·누락 화면은 canvas-design 개정 경로(designer draft → 사용자 PICK → 승격)로 먼저 고친다. 생김새 불변 규격 보강과 예전 생성기 정리는 메인이 진행하고 바꾼 목록을 보고한다.
+2. **Step 1 — 입력 확인과 작성 전 확인** — 확정 목업과 ux-flow의 `### 프로토타입` 선언을 읽는다. 선언이 없거나 모호하면 시작·외부 상황을 사용자와 정한다. 이어서 메인이 [작성 전 확인](../../docs/plugin/design-variants.md#작성-전-확인)을 따른다. 확정 목업 개정이 필요하면 canvas-design 개정 경로(designer draft → 사용자 PICK → 승격)를 쓴다.
 3. **Step 2 — LLM 작성** — mode 없는 foreground designer 또는 메인이 `prototype.html`을 작성한다. 앱 화면은 확정 목업 iframe, 연결은 기존 node-id의 `proto-map` JSON, 직접 그린 OS 화면·연출은 `data-proto-drawn`으로 표시한다. [작성 규칙](../../docs/plugin/design-variants.md#작성-규칙)을 따른다. 작성 중에는 확정 목업을 수정하지 않는다. 사용자가 개정을 보류한 화면은 미연결 사유와 한계로 보고한다. 작성 중 새로 빠진 확정 목업을 찾으면 Step 1 개정 경로로 돌아간다.
 4. **Step 3 — 검증과 수정** — `node "$PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root .` 실행 → 실패 항목 수정 → 재검증한다. 가능한 환경에서는 `--browser`로 핵심 여정 1회와 브라우저 뒤로를 실행 검사한다. ux-flow 전이와 연결 JSON을 대조한 미연결·도달 불가 화면, [작성 규칙](../../docs/plugin/design-variants.md#작성-규칙)의 작성자 확인 결과, 목업 한계, 미실행 이유를 보고한다.
 5. **Step 4 — 입구 갱신** — 메인이 확정 목업·ux-flow를 읽어 보드·입구를 LLM으로 작성 → `verify-boards.mjs --project-root .` 검증 → 실패 수정한다. 화면 그림은 확정 목업 iframe만 쓴다.
