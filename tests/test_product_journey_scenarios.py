@@ -7,7 +7,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from harness import product_journey
 from harness.product_journey import (
     JourneyConfigError,
     main,
@@ -734,6 +736,139 @@ class UiFailureAttributionTests(unittest.TestCase):
         self.assertEqual(
             unowned["latest_results"], {"flow-a": {"run_id": "old-receipt", "result": "FAIL"}}
         )
+
+
+STOPPED_RECEIPT = Path(".dcness-work/product-journey/stopped-run/receipt.json")
+
+
+class InterruptedScenarioRunTests(unittest.TestCase):
+    """A run stopped mid-way keeps what its finished scenarios observed.
+
+    The runner rewrites the receipt after every scenario, so a stop leaves the
+    last one on disk with `completed=false`. It is a partial receipt: an agent
+    can name it as a re-run basis, but Epic and scorecard aggregation skip it.
+    """
+
+    def _run_interrupted(self, root: Path, config: dict[str, object]) -> dict[str, object]:
+        real = product_journey._run_command
+
+        def run_or_stop(spec, project_root, env, log_path):  # type: ignore[no-untyped-def]
+            if spec.get("scenario_id") == "scenario-two":
+                log_path.write_text("stopped mid-way\n", encoding="utf-8")
+                raise KeyboardInterrupt
+            return real(spec, project_root, env, log_path)
+
+        config_path = _write_config(root, config)
+        with patch.object(product_journey, "_run_command", run_or_stop):
+            with self.assertRaises(KeyboardInterrupt):
+                run_from_config(
+                    root,
+                    config_path=config_path,
+                    run_id="stopped-run",
+                    measured_at="2026-12-01T19:00:00Z",
+                )
+        return json.loads((root / STOPPED_RECEIPT).read_text(encoding="utf-8"))
+
+    def test_stop_mid_run_leaves_a_receipt_of_the_finished_scenarios(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            receipt = self._run_interrupted(root, _three_scenarios(second_exit=0))
+            valid = read_receipts(root)
+
+        self.assertIs(receipt["completed"], False)
+        self.assertIs(receipt["partial"], True)
+        executed = {item["scenario_id"]: item["executed"] for item in receipt["scenarios"]}
+        self.assertEqual(
+            executed,
+            {"scenario-one": True, "scenario-two": False, "scenario-three": False},
+        )
+        self.assertEqual(
+            receipt["ac_results"], {"AC-1": "PASS", "AC-2": "NOT_RUN", "AC-3": "NOT_RUN"}
+        )
+        self.assertEqual(valid, [])
+
+    def test_stopped_run_is_a_basis_for_skipping_its_passed_scenarios(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._run_interrupted(root, _three_scenarios(second_exit=0))
+            path = record_skip(
+                root,
+                config_path=root / CONFIG_PATH,
+                reason="중단 전에 통과했고 그 뒤 변경이 없다",
+                scenarios=["scenario-one"],
+                run_id="skip-after-stop",
+                basis_run="stopped-run",
+            )
+            record = json.loads(path.read_text(encoding="utf-8"))
+
+        self.assertEqual(record["basis"]["run_id"], "stopped-run")
+        self.assertEqual(
+            record["latest_results"],
+            {"scenario-one": {"run_id": "stopped-run", "result": "PASS"}},
+        )
+
+    def test_finished_runs_are_marked_completed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path = _write_config(root, _three_scenarios(second_exit=0))
+            full = _receipt(run_from_config(root, config_path=config_path, run_id="full"))
+            rerun = _receipt(
+                run_from_config(
+                    root, config_path=config_path, run_id="rerun", scenarios=["scenario-two"]
+                )
+            )
+            valid = read_receipts(root)
+
+        self.assertIs(full["completed"], True)
+        self.assertIs(full["partial"], False)
+        self.assertIs(rerun["completed"], True)
+        self.assertEqual([item["run_id"] for item in valid], ["full"])
+
+    def test_stopped_receipt_cannot_be_promoted_by_dropping_partial(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            receipt = self._run_interrupted(root, _three_scenarios(second_exit=0))
+            receipt["partial"] = False
+            (root / STOPPED_RECEIPT).write_text(json.dumps(receipt), encoding="utf-8")
+            self.assertEqual(read_receipts(root), [])
+
+    def test_failed_mid_run_save_still_runs_cleanup_and_writes_the_final_receipt(
+        self,
+    ) -> None:
+        real = product_journey._write_receipt
+
+        for error in (OSError("No space left on device"), RecursionError("nested report")):
+            def failing_mid_run(path, receipt, error=error):  # type: ignore[no-untyped-def]
+                if receipt.get("completed") is False:
+                    raise error
+                return real(path, receipt)
+
+            with self.subTest(error=type(error).__name__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                config_path = _write_config(root, _three_scenarios(second_exit=0))
+                with patch.object(product_journey, "_write_receipt", failing_mid_run):
+                    result = run_from_config(root, config_path=config_path, run_id="save-fail")
+                receipt = _receipt(result)
+                runs = (_lines(root / "scenario-three.ran"), _lines(root / "cleanup.ran"))
+
+            self.assertEqual(runs, (1, 1))
+            self.assertIs(receipt["completed"], True)
+            self.assertEqual(receipt["outcome"], "PASS")
+
+    def test_stopped_ui_run_judges_only_the_screens_of_finished_scenarios(self) -> None:
+        specs = [
+            ("scenario-one", ["AC-1"], [("one-screen", "AC-1", True)]),
+            ("scenario-two", ["AC-2"], [("two-screen", "AC-2", True)]),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            receipt = self._run_interrupted(root, _ui_config(specs, ["AC-1", "AC-2"]))
+
+        self.assertEqual(receipt["ac_results"], {"AC-1": "PASS", "AC-2": "NOT_RUN"})
+        self.assertEqual(
+            [step["step_id"] for step in receipt["ui_evidence"]["steps"]], ["one-screen"]
+        )
+        self.assertNotIn("ui_evidence_missing", receipt["failure_reasons"])
 
 
 if __name__ == "__main__":
