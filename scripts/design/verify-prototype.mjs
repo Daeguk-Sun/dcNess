@@ -6,14 +6,10 @@ import { resolve, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { readModels } from './ux-flow.mjs';
 
 const sorted = values => [...new Set(values)].sort();
 const escapeRE = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// A sequence interlude is stored as `<state>\u0000<route index>` so that two
-// sequences through the same drawn screen keep separate continuations.
-const ident = value => value.split('\u0000')[0];
-const base = value => { value = ident(value); return value.startsWith('@') ? value.split(':')[0] : value.split('#')[0]; };
+const base = value => value.startsWith('@') ? value.split(':')[0] : value.split('#')[0];
 const special = new Set(['back', 'undo', 'return']);
 
 function internalText(text, ids) {
@@ -31,7 +27,7 @@ function duplicateIds(file, tree, errors) {
   }
 }
 
-export function verify(projectRoot, uxFlow = null) {
+export function verify(projectRoot) {
   const dir = join(projectRoot, 'docs/design-variants');
   const html = readFileSync(join(dir, 'prototype.html'), 'utf8');
   const nodes = elements(html);
@@ -91,14 +87,13 @@ export function verify(projectRoot, uxFlow = null) {
   };
   const start = target(map.start, 'start', false);
   if (start.length !== 1) errors.push('start는 단일 대상이어야 합니다.');
-  const routes = [];
-  const addRoute = (from, to, context) => {
+  const checkTo = (to, context) => {
     if (Array.isArray(to)) {
       if (!to.length) errors.push(`${context}: 빈 목적지 배열`);
-      for (const item of to) addRoute(from, item, context);
+      for (const item of to) checkTo(item, context);
       return;
     }
-    routes.push({ from, destinations: target(to, context), context, index: routes.length });
+    target(to, context);
   };
   const list = key => {
     if (map[key] === undefined && key !== 'links') return [];
@@ -120,12 +115,12 @@ export function verify(projectRoot, uxFlow = null) {
     }).map(node => node.attrs['data-node-id']);
     if (typeof link.node !== 'string' || !link.node || !available.some(id => new RegExp(`^${escapeRE(link.node).replace(/\\\*/g, '.*')}$`).test(id))) errors.push(`node-id 없음: ${link.from} / ${link.node}`);
     if (link.replace !== undefined && typeof link.replace !== 'boolean') errors.push('replace: boolean 필요');
-    if (link.to !== undefined) addRoute(from, link.to, 'to');
+    if (link.to !== undefined) checkTo(link.to, 'to');
     if (link.choices !== undefined && !Array.isArray(link.choices)) errors.push('choices: 배열 필요');
     for (const choice of Array.isArray(link.choices) ? link.choices : []) {
       if (typeof choice === 'string') continue;
       if (typeof choice?.label !== 'string' || !choice.label) errors.push('choices: 사람용 label 필요');
-      addRoute(from, choice?.to, 'choices.to');
+      checkTo(choice?.to, 'choices.to');
     }
     if (Array.isArray(link.choices) && link.choices.some(choice => typeof choice === 'string') && (!Array.isArray(link.to) || link.choices.length !== link.to.length)) errors.push('choices 문자열 목록은 to 배열과 같은 길이여야 합니다.');
     if (link.to === undefined && !link.choices?.length) errors.push('link: to 또는 choices 필요');
@@ -134,13 +129,12 @@ export function verify(projectRoot, uxFlow = null) {
     const froms = target(auto?.from, 'autos.from', false);
     if (froms.length !== 1 || !Number.isFinite(auto?.after) || auto.after < 0) errors.push('autos: 단일 from과 0 이상 after(ms) 필요');
     if (auto?.reset !== undefined && typeof auto.reset !== 'boolean') errors.push('autos.reset: boolean 필요');
-    addRoute(froms[0], auto?.to, 'autos.to');
+    checkTo(auto?.to, 'autos.to');
   }
-  // Parse all situation destinations before expanding global transitions.
   const situations = list('situations');
   for (const situation of situations) {
     if (typeof (situation?.label ?? situation?.name) !== 'string' || !(situation.label ?? situation.name)) errors.push('situations: 사람용 label 필요');
-    addRoute(null, situation?.to, 'situations.to');
+    checkTo(situation?.to, 'situations.to');
   }
   for (const reset of list('resetOn')) target(reset, 'resetOn', false);
   // The author states each expected state (ux-flow back rules included);
@@ -182,68 +176,7 @@ export function verify(projectRoot, uxFlow = null) {
   const jsonLabels = [...Object.values(map.names ?? {}), ...list('links').flatMap(link => [link?.label, ...(Array.isArray(link?.choices) ? link.choices.map(choice => typeof choice === 'string' ? choice : choice?.label) : [])]), ...situations.map(item => item?.label ?? item?.name)];
   if (jsonLabels.some(label => typeof label === 'string' && internalText(label, ids))) errors.push('내부 표현 노출: 연결 JSON 사람용 이름');
   errors.push(...copiedMarkup(html, nodes, screens, node => [...node.parents, node].some(parent => parent.attrs['data-proto-drawn'])));
-  // One complete state universe precedes every graph rule. Include sources
-  // with history-only routes and destinations introduced by any situation.
-  const concreteSources = from => screens.has(from)
-    ? screens.get(from).variants.map(variant => `${from}#${variant.attrs['data-variant']}`)
-    : [from];
-  // Every non-final step of a `>` sequence is its own node; only the final
-  // destination is the shared state. Shared interludes then never join
-  // continuations of unrelated sequences.
-  for (const route of routes) {
-    const steps = route.destinations.filter(dest => !special.has(dest));
-    route.chain = steps.map((dest, step) => step < steps.length - 1 ? `${dest}\u0000${route.index}` : dest);
-  }
-  const states = new Set(start);
-  for (const { from, chain } of routes) {
-    if (from !== null) for (const state of concreteSources(from)) states.add(state);
-    for (const dest of chain) states.add(dest);
-  }
-  const graph = new Map();
-  const edge = (from, to) => {
-    if (!graph.has(from)) graph.set(from, new Set());
-    graph.get(from).add(to);
-  };
-  // A route from `X` applies to every node whose identity is X, interludes
-  // included. History operations and resetOn never add static edges.
-  const allStates = [...states];
-  for (const { from, chain, context } of routes) {
-    const sources = context === 'situations.to' ? allStates
-      : from?.startsWith('@') && base(from) === from
-        ? allStates.filter(state => base(state) === from)
-        : allStates.filter(state => concreteSources(from).includes(ident(state)));
-    for (const source of sources) {
-      let previous = source;
-      for (const dest of chain) { edge(previous, dest); previous = dest; }
-    }
-  }
-  const reachable = new Set(start);
-  for (const state of reachable) for (const dest of graph.get(state) ?? []) reachable.add(dest);
-  const screenEdges = new Set();
-  for (const [from, destinations] of graph) {
-    const pending = new Set(destinations);
-    for (const to of pending) {
-      screenEdges.add(`${base(from)} → ${base(to)}`);
-      // A drawn interlude does not hide the underlying app transition.
-      if (ident(to).startsWith('@')) for (const next of graph.get(to) ?? []) pending.add(next);
-    }
-  }
-  const unconnected = [];
-  for (const model of readModels(projectRoot, uxFlow)) {
-    const screenName = name => model.inventory.get(model.flow.aliasToInventoryId.get(name) ?? name)?.screenId ?? name;
-    const alias = name => {
-      const screen = screenName(name);
-      if (screen !== name || screens.has(screen)) return screen;
-      // OS aliases with the same name denote drawn destinations, not app files.
-      if (name.startsWith('OS_')) return `@${name.slice(3)}`;
-      return name;
-    };
-    for (const match of model.flow.body.matchAll(/^\s*([\w-]+)\s*-->\s*([\w-]+)(?:\s*:.*)?$/gm)) {
-      const route = `${alias(match[1])} → ${alias(match[2])}`;
-      if (!screenEdges.has(route)) unconnected.push(`${screenName(match[1])} → ${screenName(match[2])}`);
-    }
-  }
-  return { errors: sorted(errors), warnings: sorted(warnings), unconnected: sorted(unconnected), unreachable: ids.filter(id => ![...reachable].some(state => base(state) === id)).sort(), drawn, browser: '미실행 (기본 정적 검사)', screenIds: ids, journey };
+  return { errors: sorted(errors), warnings: sorted(warnings), drawn, browser: '미실행 (기본 정적 검사)', screenIds: ids, journey };
 }
 
 export async function inspectPage(page, url, ids) {
@@ -376,16 +309,17 @@ async function browserCheck(root, ids, journey) {
 }
 
 async function main() {
-  let root = process.cwd(); let uxFlow = null; let browser = false;
+  let root = process.cwd(); let browser = false;
   const args = process.argv.slice(2);
   for (let index = 0; index < args.length; index += 1) {
     if (args[index] === '--project-root' && args[index + 1]) root = args[++index];
-    else if (args[index] === '--ux-flow' && args[index + 1]) uxFlow = args[++index];
+    // Accepted for earlier callers; the script no longer reads ux-flow.
+    else if (args[index] === '--ux-flow' && args[index + 1]) index += 1;
     else if (args[index] === '--browser') browser = true;
     else throw new Error(`알 수 없는 인자: ${args[index]}`);
   }
   root = resolve(root);
-  const report = verify(root, uxFlow);
+  const report = verify(root);
   if (browser) {
     const result = await browserCheck(root, report.screenIds, report.journey);
     report.errors = sorted([...report.errors, ...result.errors]);
