@@ -10,6 +10,50 @@ _(다음 릴리즈 대기 항목 없음)_
 
 ---
 
+## v0.39.0 (2026-12-08)
+
+**커밋 범위**: `v0.38.0..v0.39.0` (머지 PR 15개 + 본 릴리즈 PR)
+**핵심 변경**: **프로토타입 작성 전에 확정 목업이 최신 앱 기준인지 확인·개정하는 절차를 두고, 프로토타입·보드·진단 도구에서 의미를 추측하던 검사를 지워 사실 대조만 남긴** minor 릴리즈. 화면 흐름 대조·문구 노출·마크업 복사 확인은 작성자(LLM) 보고로 옮김.
+
+### 무엇이 바뀌나
+
+1. **프로토타입 작성 전 확인** ([#1425](https://github.com/Daeguk-Sun/dcNess/pull/1425) [#1421](https://github.com/Daeguk-Sun/dcNess/issues/1421)·[#1422](https://github.com/Daeguk-Sun/dcNess/issues/1422), [#1440](https://github.com/Daeguk-Sun/dcNess/pull/1440) Closes [#1439](https://github.com/Daeguk-Sun/dcNess/issues/1439))
+   - 작성 전에 확정 목업을 앱 화면 코드·ux-flow·stories·설계·결정 문서와 내용으로 대조해 화면별 최신·오래됨·누락을 보고함
+   - 생김새·문구가 바뀌는 개정은 designer 후보 → 사용자 PICK, 생김새 불변 보강(엔진 참조·기기 틀·node-id·대표 변형)은 메인이 진행하고 목록 보고
+   - 확정 목업을 바꾸기 전에 앱 코드·테스트가 확정 목업의 id·문구·블록 경계를 읽는지 확인함. 기존 id 이름 변경은 사용자 확인
+   - 판정 기준이 갈리거나 열린 설계 PR 에 같은 화면 후보가 있으면 근거와 함께 사용자에게 확인함
+   - 호출처 없는 예전 보드 생성기와 "재생성" 안내를 정리 대상으로 보고함
+2. **프로토타입 연결 계약 보완** ([#1427](https://github.com/Daeguk-Sun/dcNess/pull/1427) Closes [#1423](https://github.com/Daeguk-Sun/dcNess/issues/1423))
+   - 대화상자 바깥 영역 id, 연결 단위 이력 비우기(`reset`), 같은 상태 연결(변화 없음), 화면 안 뒤로와 `back`, 여러 결과 표시(`choices`, 휴대폰 밖 선택 창)를 정의함. 새 필드는 없음
+3. **프로토타입·보드 검증 스크립트는 사실 대조만** ([#1426](https://github.com/Daeguk-Sun/dcNess/pull/1426) Closes [#1424](https://github.com/Daeguk-Sun/dcNess/issues/1424), [#1435](https://github.com/Daeguk-Sun/dcNess/pull/1435) Closes [#1432](https://github.com/Daeguk-Sun/dcNess/issues/1432))
+   - 지움: ux-flow 화면 흐름 해석, 미연결·도달 불가 계산, 화면 ID 문구 노출 판정, 80자 마크업 복사 판정, 직접 그린 목적지 등급 조정
+   - 남김: 화면·변형·node-id 실존, iframe 규칙, 해시, 중복 id, 식별 속성 복사, 브라우저 여정
+   - 출력 키는 `errors`·`warnings`·`drawn`·`browser`. `--ux-flow` 는 받기만 하고 읽지 않음
+   - 확정 목업 크기 보고 엔진이 가로 스크롤 변형 묶음의 실제 폭을 보고함(엔진 1.3.0)
+4. **진단 도구의 추측 판정 제거** ([#1433](https://github.com/Daeguk-Sun/dcNess/pull/1433) Closes [#1429](https://github.com/Daeguk-Sun/dcNess/issues/1429), [#1434](https://github.com/Daeguk-Sun/dcNess/pull/1434) Closes [#1430](https://github.com/Daeguk-Sun/dcNess/issues/1430), [#1436](https://github.com/Daeguk-Sun/dcNess/pull/1436) Closes [#1431](https://github.com/Daeguk-Sun/dcNess/issues/1431))
+   - cross-ref 옛 명칭 검사의 줄 키워드 문맥 면제, run-review 낭비 판정의 산문 키워드·유사도·임계값 패턴, efficiency 의 고정 가중치 점수·등급, CLAUDE.md 진단의 제목 일치·placeholder 키워드 판정을 지움
+5. **설계 단계 실행 단위·잠금 지도** ([#1438](https://github.com/Daeguk-Sun/dcNess/pull/1438) Closes [#1437](https://github.com/Daeguk-Sun/dcNess/issues/1437))
+   - epic architecture 양식에 실행 단위·잠금 지도 칸, architecture-validator 검사 추가
+6. **기타 수정**
+   - ux-architect 가 긴 ux-flow 를 Edit 로 부분 수정 ([#1414](https://github.com/Daeguk-Sun/dcNess/pull/1414) Closes [#1410](https://github.com/Daeguk-Sun/dcNess/issues/1410))
+   - node_modules 없는 프로젝트에서 전역 Playwright 로 브라우저 검사 안내 ([#1415](https://github.com/Daeguk-Sun/dcNess/pull/1415) Closes [#1411](https://github.com/Daeguk-Sun/dcNess/issues/1411))
+   - pr-finalize 가 호출 세션의 현재 worktree 를 지우지 않음 ([#1416](https://github.com/Daeguk-Sun/dcNess/pull/1416) Closes [#1413](https://github.com/Daeguk-Sun/dcNess/issues/1413))
+   - 백그라운드 구현 run 이 관계없는 Agent 호출을 순서 검사로 막지 않음 ([#1417](https://github.com/Daeguk-Sun/dcNess/pull/1417) Closes [#1412](https://github.com/Daeguk-Sun/dcNess/issues/1412))
+   - 살아 있는 메인의 pid 매핑을 SessionStart 청소가 지우지 않음 ([#1419](https://github.com/Daeguk-Sun/dcNess/pull/1419) Closes [#1418](https://github.com/Daeguk-Sun/dcNess/issues/1418))
+   - TDD guard 가 generator 본문의 바깥 이름을 쓰기 대상 미확정으로 처리 ([#1420](https://github.com/Daeguk-Sun/dcNess/pull/1420) Closes [#1337](https://github.com/Daeguk-Sun/dcNess/issues/1337))
+
+### 기존 활성 프로젝트
+
+- 플러그인 업데이트 후 `/init-dcness` 를 재실행하면 `.github/ci-checks/` 의 검증 스크립트 사본이 갱신됨
+- `_lib/` 엔진은 `/ux` 또는 canvas-design 을 한 번 거치면 배포본으로 교체됨
+- 검증 출력에서 `unconnected`·`unreachable` 키가 사라졌으므로, 이 키를 읽던 프로젝트 자체 스크립트가 있으면 작성자 보고로 바꿔야 함
+
+### 자기개선 점검
+
+- 소멸 후보 없음
+
+---
+
 ## v0.38.0 (2026-12-04)
 
 **커밋 범위**: `v0.37.0..v0.38.0` (머지 PR 14개 + 본 릴리즈 PR, [#1387](https://github.com/Daeguk-Sun/dcNess/pull/1387) · [#1392](https://github.com/Daeguk-Sun/dcNess/pull/1392) · [#1393](https://github.com/Daeguk-Sun/dcNess/pull/1393) · [#1394](https://github.com/Daeguk-Sun/dcNess/pull/1394) · [#1395](https://github.com/Daeguk-Sun/dcNess/pull/1395) · [#1396](https://github.com/Daeguk-Sun/dcNess/pull/1396) · [#1398](https://github.com/Daeguk-Sun/dcNess/pull/1398) · [#1399](https://github.com/Daeguk-Sun/dcNess/pull/1399) · [#1400](https://github.com/Daeguk-Sun/dcNess/pull/1400) · [#1401](https://github.com/Daeguk-Sun/dcNess/pull/1401) · [#1403](https://github.com/Daeguk-Sun/dcNess/pull/1403) · [#1404](https://github.com/Daeguk-Sun/dcNess/pull/1404) · [#1406](https://github.com/Daeguk-Sun/dcNess/pull/1406))
