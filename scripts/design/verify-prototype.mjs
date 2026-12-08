@@ -12,10 +12,6 @@ const escapeRE = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const base = value => value.startsWith('@') ? value.split(':')[0] : value.split('#')[0];
 const special = new Set(['back', 'undo', 'return']);
 
-function internalText(text, ids) {
-  return /\bOS_[\w-]+/.test(text) || ids.some(id => new RegExp(`(?<![\\p{L}\\p{N}_-])${escapeRE(id)}(?![\\p{L}\\p{N}_-])`, 'u').test(text));
-}
-
 // Duplicate ids in one file make hidden variants hijack references (SVG gradients).
 function duplicateIds(file, tree, errors) {
   const seen = new Set();
@@ -53,26 +49,15 @@ export function verify(projectRoot) {
   }
   const drawnNodes = nodes.filter(node => node.attrs?.['data-proto-drawn'] !== undefined);
   const drawn = sorted(drawnNodes.map(node => node.attrs['data-proto-drawn']));
-  const descriptiveDrawn = drawn.some(name => name.trim() && !name.startsWith('@'));
   if (drawn.some(name => !name.trim())) errors.push('data-proto-drawn: 설명 또는 @이름 필요');
-  const ids = [...screens.keys()];
-  for (const [id, screen] of screens) {
-    const framed = screen.tree.filter(node => node.text?.trim() && node.parents.some(parent => parent.attrs['data-device-frame'] !== undefined));
-    if (framed.some(node => internalText(node.text, ids))) warnings.push(`기기 틀 안 화면 ID·개발용 문구: screens/${id}.html`);
-  }
   const target = (value, context, allowSpecial = true) => {
     if (typeof value !== 'string' || !value.trim()) { errors.push(`${context}: 대상 문자열 필요`); return []; }
     return value.split('>').map(part => {
       part = part.trim();
       if (special.has(part) && allowSpecial) return part;
-      if (part.startsWith('@')) {
-        const kind = base(part);
-        if (!drawn.includes(kind)) {
-          if (descriptiveDrawn) warnings.push(`직접 그린 목적지 실행 확인 필요: ${kind}`);
-          else errors.push(`${context}: 직접 그린 대상 없음 ${part}`);
-        }
-        return part;
-      }
+      // The author reports which drawn element shows each `@name` state;
+      // a descriptive container may fill several states dynamically.
+      if (part.startsWith('@')) return part;
       const [id, variant, extra] = part.split('#');
       const screen = screens.get(id);
       if (!screen) errors.push(`${context}: 화면 없음 ${part}`);
@@ -166,27 +151,21 @@ export function verify(projectRoot) {
       const context = `iframe${node.attrs.id ? `#${node.attrs.id}` : ''}`;
       if (ref.error) errors.push(`iframe 규칙 위반: ${context} ${ref.error}`);
       else if (ref.warning) warnings.push(`동적 iframe 실행 확인 필요: ${context} ${ref.warning}`);
-      else target(`${ref.id}#${ref.variant}`, 'iframe', false);
+      // A static iframe opens a real file, so compare the extracted file and variant as they are.
+      else if (!screens.has(ref.id)) errors.push(`iframe: 화면 없음 ${ref.id}`);
+      else if (!screens.get(ref.id).variants.some(variant => variant.attrs['data-variant'] === ref.variant)) errors.push(`iframe: 변형 없음 ${ref.id}#${ref.variant}`);
     }
-    const hidden = [...node.parents, node].some(parent => parent.attrs && ('hidden' in parent.attrs || parent.tag === 'template' || /(?:display\s*:\s*none|visibility\s*:\s*hidden)/i.test(parent.attrs.style ?? '')));
-    const value = ['input', 'button'].includes(node.tag) && node.attrs.type !== 'hidden' ? node.attrs.value : null;
-    const labels = hidden ? [] : [node.text, value, node.attrs?.alt, node.attrs?.title, node.attrs?.placeholder, node.attrs?.['aria-label']].filter(Boolean);
-    if (labels.some(label => internalText(label, ids))) errors.push('내부 표현 노출: 화면 ID 또는 OS_ 별칭');
   }
-  const jsonLabels = [...Object.values(map.names ?? {}), ...list('links').flatMap(link => [link?.label, ...(Array.isArray(link?.choices) ? link.choices.map(choice => typeof choice === 'string' ? choice : choice?.label) : [])]), ...situations.map(item => item?.label ?? item?.name)];
-  if (jsonLabels.some(label => typeof label === 'string' && internalText(label, ids))) errors.push('내부 표현 노출: 연결 JSON 사람용 이름');
-  errors.push(...copiedMarkup(html, nodes, screens, node => [...node.parents, node].some(parent => parent.attrs['data-proto-drawn'])));
-  return { errors: sorted(errors), warnings: sorted(warnings), drawn, browser: '미실행 (기본 정적 검사)', screenIds: ids, journey };
+  errors.push(...copiedMarkup(nodes, node => [...node.parents, node].some(parent => parent.attrs['data-proto-drawn'])));
+  return { errors: sorted(errors), warnings: sorted(warnings), drawn, browser: '미실행 (기본 정적 검사)', journey };
 }
 
-export async function inspectPage(page, url, ids) {
+export async function inspectPage(page, url) {
   const errors = [];
   page.on('console', message => { if (message.type() === 'error') errors.push(`콘솔 오류: ${message.text()}`); });
   page.on('pageerror', error => errors.push(`콘솔 오류: ${error.message}`));
   await page.goto(url, { waitUntil: 'networkidle' });
   await page.waitForTimeout(200);
-  const text = await page.evaluate(() => document.body.innerText);
-  if (internalText(text, ids)) errors.push('내부 표현 노출: 브라우저 표시 문구');
   return errors;
 }
 
@@ -265,7 +244,7 @@ export async function journeyCheck(page, journey, press = pressNode) {
   return errors;
 }
 
-async function browserCheck(root, ids, journey) {
+async function browserCheck(root, journey) {
   let chromium;
   try {
     // Plugin scripts and deployed CI copies must see the project's installation.
@@ -297,7 +276,7 @@ async function browserCheck(root, ids, journey) {
     browser = await chromium.launch({ headless: true });
     const baseUrl = `http://127.0.0.1:${server.address().port}/docs/design-variants/`;
     const page = await browser.newPage();
-    const errors = await inspectPage(page, `${baseUrl}prototype.html`, ids);
+    const errors = await inspectPage(page, `${baseUrl}prototype.html`);
     const warnings = [];
     if (journey) errors.push(...await journeyCheck(page, journey));
     else warnings.push('핵심 여정 미선언: proto-map journey 가 없어 여정·뒤로 검사를 건너뜀');
@@ -321,12 +300,11 @@ async function main() {
   root = resolve(root);
   const report = verify(root);
   if (browser) {
-    const result = await browserCheck(root, report.screenIds, report.journey);
+    const result = await browserCheck(root, report.journey);
     report.errors = sorted([...report.errors, ...result.errors]);
     report.warnings = sorted([...report.warnings, ...result.warnings]);
     report.browser = result.status;
   }
-  delete report.screenIds;
   delete report.journey;
   console.log(JSON.stringify(report, null, 2));
   if (report.errors.length) { console.error(report.errors.join('\n')); process.exitCode = 1; }

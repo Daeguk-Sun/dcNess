@@ -46,17 +46,11 @@ export function iframeReference(node, pattern, { device = false, dynamic = false
   return { id: match[1], variant: params.get('only') };
 }
 
-export function copiedMarkup(html, nodes, screens, allowNode = () => false) {
+// Identity attributes belong to confirmed mockups; app screens appear only through iframes.
+export function copiedMarkup(nodes, allowNode = () => false) {
   const errors = [];
   for (const node of nodes) {
     if (node.attrs?.['data-variant'] !== undefined || (node.attrs?.['data-node-id'] !== undefined && !allowNode(node))) errors.push('마크업 복사 금지: 앱 화면은 iframe만 허용');
-  }
-  const normalize = text => text.replace(/\s+/g, ' ').trim();
-  const clean = value => normalize(value.replace(/\s+data-[\w-]+\s*=\s*(?:"[^"]*"|'[^']*')/g, ''));
-  for (const screen of screens.values()) {
-    for (const fragment of screen.source.match(/<(button|section|div)\b[^>]*>[\s\S]*?<\/\1>/gi) ?? []) {
-      if (clean(fragment).length >= 80 && clean(html).includes(clean(fragment))) errors.push('마크업 복사 금지: 확정본 fragment');
-    }
   }
   return errors;
 }

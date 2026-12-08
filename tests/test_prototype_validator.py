@@ -38,8 +38,8 @@ class PrototypeValidatorTests(unittest.TestCase):
         legacy = subprocess.run(['node', str(SCRIPT), '--project-root', str(self.root), '--ux-flow', 'docs/epics/missing/ux-flow.md'], capture_output=True, text=True, check=False)
         self.assertEqual((legacy.returncode, legacy.stdout), (first.returncode, first.stdout), legacy.stderr)
 
-    def test_invalid_node_variant_start_copy_and_visible_internal_text_fail(self):
-        for kind in ['node', 'variant', 'start', 'copy', 'text', 'entity', 'input', 'iframe']:
+    def test_invalid_node_variant_start_identity_copy_and_iframe_fail(self):
+        for kind in ['node', 'variant', 'start', 'copy', 'iframe']:
             with self.subTest(kind=kind):
                 original = json.loads(json.dumps(self.map))
                 self.extra = ''
@@ -51,12 +51,6 @@ class PrototypeValidatorTests(unittest.TestCase):
                     self.map['start'] = 'missing'
                 elif kind == 'copy':
                     self.extra = '<button data-node-id="A.open">열기</button>'
-                elif kind == 'text':
-                    self.extra = '<p>OS_call</p>'
-                elif kind == 'entity':
-                    self.extra = '<p>&#65;</p>'
-                elif kind == 'input':
-                    self.extra = '<input value=OS_call>'
                 else:
                     self.extra = '<iframe src="screens/B.html#only=ready"></iframe>'
                 result = self.run_check()
@@ -94,9 +88,42 @@ class PrototypeValidatorTests(unittest.TestCase):
         result = self.run_check()
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_unknown_drawn_destination_and_invalid_choices_fail(self):
+    def test_human_text_and_markup_copy_are_author_checks(self):
+        # 화면 ID 와 같은 일반 단어·OS_ 별칭·긴 동일 문구는 작성자가 확인하고 보고한다.
+        long_text = '계좌 확인 ' * 30
+        self.write_screen('home', f'<section data-variant="ready" data-device-frame><p>home OS_call</p></section><div class="account"><button>{long_text}</button></div>')
+        self.extra = f'<p>home</p><p>&#65;</p><input value=OS_call><div class="account"><button>{long_text}</button></div>'
+        self.map['names'] = {'A': 'home'}
+        self.map['links'][0]['label'] = 'OS_call'
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['warnings'], [])
+        self.run_module('''import { inspectPage } from %s;
+const page = {on: () => {}, goto: async () => {}, waitForTimeout: async () => {}, evaluate: async () => 'home OS_call'};
+const errors = await inspectPage(page, 'http://fixture');
+if (errors.length) { console.log(errors); process.exit(1); }
+''')
+
+    def test_drawn_destination_result_does_not_depend_on_descriptive_elements(self):
+        # @이름 목적지의 표시 요소 확인은 작성자 보고와 브라우저 여정이 맡는다.
         self.map['links'][0]['to'] = '@missing>B#ready'
-        self.assertIn('직접 그린 대상 없음', self.run_check().stderr)
+        self.map['names'] = {'@missing:incoming': '없는 전화'}
+        reports = []
+        for extra in ['', '<div data-proto-drawn="휴대폰 연출"></div>']:
+            self.extra = extra
+            result = self.run_check()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            reports.append((report['errors'], report['warnings']))
+        self.assertEqual(reports, [([], []), ([], [])])
+        # 정적 iframe 은 실제 파일을 열므로 @ 로 시작해도 화면 실존을 대조한다.
+        for src, message in [('screens/@missing.html#only=ready&device=1', '화면 없음 @missing'),
+                             ('screens/ A.html#only=ready&device=1', '화면 없음  A'),
+                             ('screens/A.html#only=ready%3EB%23ready&device=1', '변형 없음 A#ready>B#ready')]:
+            self.extra = f'<iframe src="{src}"></iframe>'
+            self.assertIn(message, self.run_check().stderr)
+
+    def test_invalid_choices_fail(self):
         self.map['links'][0].update({'to': ['B#ready'], 'choices': ['첫째', '둘째']})
         self.assertIn('같은 길이', self.run_check().stderr)
 
@@ -162,8 +189,6 @@ class PrototypeValidatorTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.map['links'][1]['node'] = 'missing'
         self.assertIn('node-id 없음', self.run_check().stderr)
-        self.map['names'] = {'@missing:incoming': '없는 전화'}
-        self.assertIn('직접 그린 대상 없음', self.run_check().stderr)
 
     def test_iframe_error_has_element_context(self):
         self.extra = '<iframe id="bad" srcdoc="copied"></iframe>'
@@ -201,7 +226,7 @@ const handlers = {};
 const page = {on: (key, fn) => handlers[key] = fn,
  goto: async () => { handlers.console({type:()=> 'error', text:()=> 'fixture console error'}); handlers.pageerror(new Error('fixture throw')); },
  waitForTimeout: async () => {}, evaluate: async () => ''};
-const errors = await inspectPage(page, 'http://fixture', []);
+const errors = await inspectPage(page, 'http://fixture');
 if (!errors.some(x=>x.includes('fixture console error')) || !errors.some(x=>x.includes('fixture throw'))) process.exit(1);
 ''' % json.dumps(SCRIPT.as_uri())
         result = subprocess.run(['node', '--input-type=module', '-e', program], capture_output=True, text=True, check=False)

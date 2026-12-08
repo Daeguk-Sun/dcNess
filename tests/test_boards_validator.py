@@ -137,7 +137,8 @@ class BoardsValidatorTests(unittest.TestCase):
                     self.assertIn('/init-dcness', result.stdout + result.stderr)
                     self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob('*') if p.is_file()})
 
-    def test_stripped_substantial_copy_fails(self):
+    def test_long_shared_text_is_an_author_check(self):
+        # 확정 목업과 같은 긴 문구는 길이로 판정하지 않고 작성자가 확인한다.
         fragment = '<div class="account"><button>' + '계좌 확인 ' * 30 + '</button></div>'
         screen = self.design / 'screens/home.html'
         screen.write_text(screen.read_text() + fragment)
@@ -145,7 +146,8 @@ class BoardsValidatorTests(unittest.TestCase):
         self.write_views()
         target = self.design / 'index.html'
         target.write_text(target.read_text() + fragment)
-        self.assertIn('마크업 복사', self.run_check().stderr)
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_deployment_uses_validators_and_packages_shared_module(self):
         manifest = json.loads((ROOT / 'scripts/release_artifact.json').read_text())
