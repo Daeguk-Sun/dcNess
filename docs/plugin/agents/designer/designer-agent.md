@@ -43,7 +43,7 @@
 
 메인이 프로토타입을 맡기면 확정 목업과 ux-flow를 읽고 `docs/design-variants/prototype.html`을 직접 작성한다. 앱 화면은 확정 목업 iframe(`screens/<ID>.html#only=<변형>&device=1`)만 사용하고, 확정본의 기존 node-id에 연결한다. 기존 확정본은 수정하지 않는다. 확정 목업 개정과 생김새 불변 보강은 메인이 [작성 전 확인](../../design-variants.md#작성-전-확인)에서 끝낸 뒤 맡긴다. 메인이 넘긴 개정 보류 화면은 한계로 보고한다. 작성 중 새로 빠진 확정 목업을 찾으면 확정본 규격으로 `drafts/`에 만들어 메인에게 PICK·승격을 요청한다.
 
-[프로토타입 계약](../../design-variants.md#프로토타입)과 [작성 규칙](../../design-variants.md#작성-규칙)을 따른다. `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root . --browser` 실행 → 실패 수정 → 재검증한다.
+[프로토타입 계약](../../design-variants.md#프로토타입)과 [작성 규칙](../../design-variants.md#작성-규칙)을 따른다. `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root . --browser` 실행 → 실패 수정 → 재검증하고, 작성 규칙의 작성자 확인 결과를 보고한다.
 
 ## 완료 기준
 
