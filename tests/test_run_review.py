@@ -768,20 +768,20 @@ class ContextAuditTests(unittest.TestCase):
                 "# Agent Rules\n별도 규칙을 여기에 적음\n",
             )
 
-    def test_context_audit_reports_missing_sections_and_anchor(self):
+    def test_context_audit_reports_anchor_without_heading_or_keyword_judgment(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             claude = tmp / "CLAUDE.md"
             agents = tmp / "AGENTS.md"
-            original = "# Project Notes\n\nGeneral prose only.\n"
+            original = "# Project Notes\n\nGeneral prose only.\n- TODO 예시\n[TBD]\n"
             claude.write_text(original, encoding="utf-8")
             agents.write_text("SSOT: [`CLAUDE.md`](CLAUDE.md)\n", encoding="utf-8")
 
             findings = audit_context_docs(tmp)
+            patterns = {f.pattern for f in findings}
 
-            self.assertTrue(
-                any(f.pattern == "CLAUDE_STRUCTURE_GAP" for f in findings)
-            )
+            self.assertNotIn("CLAUDE_STRUCTURE_GAP", patterns)
+            self.assertNotIn("CLAUDE_PLACEHOLDER_PRESENT", patterns)
             self.assertTrue(
                 any(f.pattern == "CLAUDE_COLD_START_ANCHOR_MISSING" for f in findings)
             )

@@ -357,7 +357,7 @@ class CollectExternalRepoTests(unittest.TestCase):
             self.assertIn("missing", by_key["codex_skills"]["detail"])
             self.assertIn("Core Step 5", by_key["codex_skills"]["fix"] or "")
 
-    def test_claude_context_missing_sections_is_info(self) -> None:
+    def test_claude_context_does_not_judge_heading_names(self) -> None:
         with TemporaryDirectory() as td:
             root = Path(td)
             plugin_root = root / "plugin"
@@ -394,13 +394,11 @@ class CollectExternalRepoTests(unittest.TestCase):
 
             by_key = {c["key"]: c for c in diag["checks"]}
             check = by_key["claude_context"]
-            self.assertEqual(check["status"], "INFO")
-            self.assertIn("권장 섹션 누락", check["detail"])
+            self.assertEqual(check["status"], "PASS")
+            self.assertNotIn("섹션", check["detail"])
 
     def test_claude_context_reports_deterministic_results_for_all_states(self) -> None:
-        from harness.context_docs import RECOMMENDED_SECTIONS
-
-        complete = "\n".join(f"## {section}" for section in RECOMMENDED_SECTIONS)
+        complete = "\n".join(f"## Notes {i}" for i in range(8))
         complete += "\n## dcNess Cold Start\n"
         cases = (
             (None, "WARN", "없음"),
