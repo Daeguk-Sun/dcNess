@@ -4,9 +4,9 @@
 
 ## 현재 공개 evidence snapshot
 
-<!-- public-evidence-snapshot {"plugin_version":"0.38.0","measured_at":"2026-12-04","unit_tests":{"passed":1713,"total":1713},"guard":{"passed":68,"total":68},"source_project_count":2} -->
+<!-- public-evidence-snapshot {"plugin_version":"0.39.0","measured_at":"2026-12-08","unit_tests":{"passed":1721,"total":1721},"guard":{"passed":68,"total":68},"source_project_count":2} -->
 
-현재 plugin version은 **v0.38.0**, 측정일은 **2026-12-04**이다. unit과 guard 수치는 dcNess source checkout의 기계적 계약 evidence이며 보안 증명이나 제품 성공률이 아니다.
+현재 plugin version은 **v0.39.0**, 측정일은 **2026-12-08**이다. unit과 guard 수치는 dcNess source checkout의 기계적 계약 evidence이며 보안 증명이나 제품 성공률이 아니다.
 
 | evidence | 관측값 | 재현 명령 | 한계 |
 |---|---:|---|---|
