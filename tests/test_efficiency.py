@@ -155,7 +155,23 @@ class IntegrationSmokeTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, msg=result.stderr)
                     data = json.loads(json_out.read_text(encoding="utf-8"))
                     self.assertGreaterEqual(len(data.get("sessions", [])), 1)
-                    self.assertGreater(data.get("totals", {}).get("cost_usd", 0), 0)
+                    totals = data.get("totals", {})
+                    self.assertGreater(totals.get("cost_usd", 0), 0)
+                    session = data["sessions"][0]
+                    # 사실 지표만 남기고 고정 가중치 점수·등급은 출력하지 않는다.
+                    self.assertNotIn("scores", session)
+                    self.assertNotRegex(
+                        json_out.read_text(encoding="utf-8"),
+                        r'"(grade|composite|[a-z]+_score)"',
+                    )
+                    for key in ("input_tokens", "output_tokens", "cache_read",
+                                "cache_hit_ratio", "redundant_reads", "cost_usd"):
+                        self.assertIn(key, session)
+                    self.assertIn("cache_hit_ratio", totals)
+                    # 경로 줄을 빼고 마지막 지표 요약 줄만 본다.
+                    summary_line = result.stdout.strip().splitlines()[-1]
+                    self.assertIn("cache hit", summary_line)
+                    self.assertNotRegex(summary_line, r"(?i)score|grade")
 
 
 if __name__ == "__main__":

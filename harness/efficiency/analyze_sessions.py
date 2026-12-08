@@ -7,8 +7,7 @@ Usage:
 
 The script finds the encoded session directory under ~/.claude/projects/,
 parses every .jsonl file, extracts per-session token usage from each
-assistant message's `usage` field, applies per-model pricing, and
-computes a 4-axis efficiency score.
+assistant message's `usage` field, and applies per-model pricing.
 """
 import argparse
 import glob
@@ -194,66 +193,6 @@ def analyze_session(path):
     return stats
 
 
-def score_session(s):
-    """4-axis 0–100 scoring. Weighted: cache 40 / density 20 / redundancy 20 / tool 20."""
-    # Cache utilization: cache_read / total_input, 85% = full marks.
-    cache_score = min(100, s["cache_hit_ratio"] / 0.85 * 100)
-
-    # Output density: sweet spot ~2%. Penalize too low (churn) and too high (monologue).
-    od = s["output_ratio"]
-    if od < 0.005:
-        density_score = od / 0.005 * 60
-    elif od < 0.02:
-        density_score = 60 + (od - 0.005) / 0.015 * 40
-    elif od < 0.05:
-        density_score = 100 - (od - 0.02) / 0.03 * 20
-    else:
-        density_score = max(40, 80 - (od - 0.05) * 200)
-
-    # Read redundancy: penalize per redundant read as share of total reads.
-    total_reads = s["total_file_reads"] or 1
-    redundancy_ratio = s["redundant_reads"] / total_reads
-    redundancy_score = max(0, 100 - redundancy_ratio * 200)
-
-    # Tool economy: healthy 2–10 tool calls per 1k output tokens. >20 = thrash.
-    out_k = max(1, s["output_tokens"] / 1000)
-    tpk = s["num_tool_calls"] / out_k
-    if tpk < 2:
-        tool_score = 70 + tpk * 15
-    elif tpk < 10:
-        tool_score = 100 - (tpk - 2) * 2
-    elif tpk < 20:
-        tool_score = 84 - (tpk - 10) * 4
-    else:
-        tool_score = max(0, 44 - (tpk - 20) * 2)
-
-    composite = (
-        cache_score * 0.40
-        + density_score * 0.20
-        + redundancy_score * 0.20
-        + tool_score * 0.20
-    )
-
-    return {
-        "cache_score": round(cache_score, 1),
-        "density_score": round(density_score, 1),
-        "redundancy_score": round(redundancy_score, 1),
-        "tool_score": round(tool_score, 1),
-        "composite": round(composite, 1),
-        "grade": grade_of(composite),
-    }
-
-
-def grade_of(score):
-    for threshold, grade in [
-        (90, "A+"), (85, "A"), (80, "A-"), (75, "B+"), (70, "B"),
-        (65, "B-"), (60, "C+"), (55, "C"), (50, "C-"), (40, "D"),
-    ]:
-        if score >= threshold:
-            return grade
-    return "F"
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", help="Repository path (default: cwd)")
@@ -286,7 +225,6 @@ def main():
         s = analyze_session(fp)
         if s["total_input_tokens"] == 0 and s["output_tokens"] == 0:
             continue
-        s["scores"] = score_session(s)
         results.append(s)
 
     if not results:
