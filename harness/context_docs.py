@@ -11,17 +11,6 @@ from typing import Optional
 
 
 
-RECOMMENDED_SECTIONS = (
-    "Commands",
-    "Architecture",
-    "Key Files",
-    "Code Style",
-    "Environment",
-    "Testing",
-    "Gotchas",
-    "Workflow",
-)
-
 COLD_START_SECTION_TITLE = "## dcNess Cold Start"
 
 _PLAIN_PATH_RE = re.compile(
@@ -66,7 +55,6 @@ class ClaudeAudit:
     path: Path
     exists: bool
     line_count: int
-    missing_sections: list[str] = field(default_factory=list)
     has_cold_start_anchor: bool = False
     broken_references: list[str] = field(default_factory=list)
     improvement_candidates: list[str] = field(default_factory=list)
@@ -172,10 +160,6 @@ def build_claude_seed(repo_path: Path) -> str:
     ])
 
 
-def _has_section(text: str, section: str) -> bool:
-    return bool(re.search(rf"(?im)^##\s+{re.escape(section)}\s*$", text))
-
-
 def _clean_candidate(value: str) -> str:
     out = value.strip().strip("'\"")
     out = re.sub(r"[),.;:!?]+$", "", out)
@@ -269,10 +253,8 @@ def _broken_references(repo_path: Path, text: str) -> list[str]:
 def audit_claude_text(text: str, repo_path: Path, path: Optional[Path] = None) -> ClaudeAudit:
     path = path or (repo_path / "CLAUDE.md")
     line_count = len(text.splitlines())
-    missing_sections = [section for section in RECOMMENDED_SECTIONS if not _has_section(text, section)]
     broken = _broken_references(repo_path, text)
     candidates = _improvement_candidates(
-        missing_sections=missing_sections,
         line_count=line_count,
         has_anchor=has_cold_start_anchor(text),
         broken_references=broken,
@@ -281,7 +263,6 @@ def audit_claude_text(text: str, repo_path: Path, path: Optional[Path] = None) -
         path=path,
         exists=True,
         line_count=line_count,
-        missing_sections=missing_sections,
         has_cold_start_anchor=has_cold_start_anchor(text),
         broken_references=broken,
         improvement_candidates=candidates,
@@ -290,14 +271,11 @@ def audit_claude_text(text: str, repo_path: Path, path: Optional[Path] = None) -
 
 def _improvement_candidates(
     *,
-    missing_sections: list[str],
     line_count: int,
     has_anchor: bool,
     broken_references: list[str],
 ) -> list[str]:
     candidates: list[str] = []
-    if missing_sections:
-        candidates.append("권장 섹션 추가 후보: " + ", ".join(missing_sections))
     if not has_anchor:
         candidates.append("dcNess Cold Start 앵커 additive append 후보")
     if line_count >= 200:
@@ -317,7 +295,6 @@ def audit_claude_md_file(repo_path: Path) -> ClaudeAudit:
             path=path,
             exists=False,
             line_count=0,
-            missing_sections=list(RECOMMENDED_SECTIONS),
             improvement_candidates=["CLAUDE.md 생성 후보"],
         )
     return audit_claude_text(text, repo_path, path)

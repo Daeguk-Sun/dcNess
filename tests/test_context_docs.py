@@ -96,18 +96,22 @@ class ContextDocsTests(unittest.TestCase):
                 self.assertNotIn("check_static_quality", seed)
                 self.assertIn(COMMANDS_PLACEHOLDER, seed)
 
-    def test_audit_reports_missing_sections_without_mutating_existing_doc(self) -> None:
+    def test_audit_does_not_judge_heading_names_or_mutate_existing_doc(self) -> None:
         from harness.context_docs import audit_claude_md_file
 
         with TemporaryDirectory() as td:
             root = Path(td)
             claude = root / "CLAUDE.md"
-            original = "# Project Notes\n\nGeneral prose only.\n"
+            original = "# Project Notes\n\nGeneral prose only.\n- TODO: 예시 문장\n"
             claude.write_text(original, encoding="utf-8")
 
             audit = audit_claude_md_file(root)
 
-            self.assertIn("Commands", audit.missing_sections)
+            self.assertFalse(hasattr(audit, "missing_sections"))
+            self.assertFalse(
+                any("섹션" in c for c in audit.improvement_candidates),
+                audit.improvement_candidates,
+            )
             self.assertFalse(audit.has_cold_start_anchor)
             self.assertEqual(claude.read_text(encoding="utf-8"), original)
 

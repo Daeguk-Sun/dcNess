@@ -384,14 +384,6 @@ def collect_status_diagnostics(
                     "INFO",
                     f"{claude_audit.line_count}줄; " + "; ".join(claude_audit.improvement_candidates),
                 )
-            elif claude_audit.missing_sections:
-                missing = ", ".join(claude_audit.missing_sections)
-                add(
-                    "claude_context",
-                    "CLAUDE.md context",
-                    "INFO",
-                    f"권장 섹션 누락: {missing}; {claude_audit.line_count}줄",
-                )
             else:
                 add(
                     "claude_context",

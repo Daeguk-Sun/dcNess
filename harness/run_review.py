@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
@@ -272,14 +271,6 @@ def _read_context_doc(repo_path: Path, name: str) -> tuple[Path, str, bool]:
         return path, "", False
 
 
-def _doc_has_placeholder(text: str) -> bool:
-    return bool(re.search(
-        r"(?im)^\s*(?:[-*]\s*)?(?:TODO|TBD)\b|"
-        r"\[(?:TODO|TBD|미기록|미결)\]|<TODO>|<TBD>|NotImplementedError",
-        text,
-    ))
-
-
 def audit_context_docs(
     repo_path: Path,
     *,
@@ -293,7 +284,7 @@ def audit_context_docs(
     repo_path = repo_path.resolve()
     findings: list[ContextAuditFinding] = []
 
-    claude_path, claude_text, has_claude = _read_context_doc(repo_path, "CLAUDE.md")
+    claude_path, _, has_claude = _read_context_doc(repo_path, "CLAUDE.md")
     agents_path, agents_text, has_agents = _read_context_doc(repo_path, "AGENTS.md")
 
     if not has_claude:
@@ -304,24 +295,8 @@ def audit_context_docs(
             detail="프로젝트 루트에 CLAUDE.md 가 없어 세션 규칙 SSOT 를 찾을 수 없습니다.",
             suggestion="/init-dcness 가 공식 구조 기반 CLAUDE.md seed 를 생성할 수 있습니다.",
         ))
-    elif _doc_has_placeholder(claude_text):
-        findings.append(ContextAuditFinding(
-            pattern="CLAUDE_PLACEHOLDER_PRESENT",
-            severity="CANDIDATE",
-            source="CLAUDE.md",
-            detail="CLAUDE.md 안에 TODO/TBD/미기록 계열 placeholder 가 남아 있습니다.",
-            suggestion="placeholder 가 현재 프로젝트 규칙 공백이면 사용자 승인 후 구체 규칙으로 바꾸는 docs PR 후보입니다.",
-        ))
     if has_claude:
         claude_audit = audit_claude_md_file(repo_path)
-        if claude_audit.missing_sections:
-            findings.append(ContextAuditFinding(
-                pattern="CLAUDE_STRUCTURE_GAP",
-                severity="CANDIDATE",
-                source="CLAUDE.md",
-                detail="공식 권장 섹션 누락: " + ", ".join(claude_audit.missing_sections),
-                suggestion="Commands / Architecture / Key Files / Code Style / Environment / Testing / Gotchas / Workflow 중 프로젝트에 필요한 섹션을 보강합니다.",
-            ))
         if not claude_audit.has_cold_start_anchor:
             findings.append(ContextAuditFinding(
                 pattern="CLAUDE_COLD_START_ANCHOR_MISSING",
