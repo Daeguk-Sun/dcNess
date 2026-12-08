@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, BinaryIO, Optional
+from typing import Any, BinaryIO, Callable, Optional
 
 
 EVIDENCE_ROOT_REL = Path(".dcness-work/product-journey")
@@ -1053,9 +1053,18 @@ def _derive_ac_results(
 
 
 def _scenario_run_ok(
-    boundary: object, app_started: object, commands: dict[str, Any], source: object
+    boundary: object,
+    app_started: object,
+    commands: dict[str, Any],
+    source: object,
+    *,
+    cleanup_ran: bool = True,
 ) -> bool:
-    """Run-level conditions every scenario AC depends on, whatever its own exit."""
+    """Run-level conditions every scenario AC depends on, whatever its own exit.
+
+    A receipt written while scenarios still run has no cleanup yet; that is not
+    a cleanup failure, so `cleanup_ran=False` leaves cleanup out of the check.
+    """
 
     def _passed(phase: str) -> bool:
         result = commands.get(phase)
@@ -1066,7 +1075,7 @@ def _scenario_run_ok(
         and boundary != "mock"
         and app_started is True
         and _passed("health")
-        and _passed("cleanup")
+        and (_passed("cleanup") or not cleanup_ran)
         and source == "journey_exit"
     )
 
@@ -1092,8 +1101,13 @@ def _run_scenarios(
     root: Path,
     env: dict[str, str],
     run_dir: Path,
+    on_finished: Callable[[list[dict[str, Any]]], None],
 ) -> list[dict[str, Any]]:
-    """Run the selected scenarios in declared order, continuing past failures."""
+    """Run the selected scenarios in declared order, continuing past failures.
+
+    `on_finished` sees the results after every scenario, so a run stopped in
+    the middle still leaves what the finished scenarios observed.
+    """
     results: list[dict[str, Any]] = []
     for scenario in declared:
         scenario_id = str(scenario["scenario_id"]).strip()
@@ -1102,6 +1116,7 @@ def _run_scenarios(
                 scenario, root, env, run_dir / f"scenario-{scenario_id}.log"
             )
             results.append({"scenario_id": scenario_id, **result})
+            on_finished(results)
     return results
 
 
@@ -1225,6 +1240,155 @@ def run_from_config(
         )
         app_started = command_results["start"]["exit_code"] == 0
 
+    def assemble(
+        results: list[dict[str, Any]],
+        run_failures: list[str],
+        judged: set[str],
+        run_partial: bool,
+        completed: bool,
+        assertion_ok: bool,
+    ) -> tuple[str, dict[str, Any]]:
+        """The receipt of what has run so far.
+
+        Called once at the end of the run and, for a scenario manifest, after
+        every scenario with `completed=False`, so a stopped run still leaves
+        a partial receipt of the scenarios it finished.
+        """
+        ui_evidence: dict[str, Any] | None = None
+        ui_evidence_types: set[str] = set()
+        ux_integrity: dict[str, Any] | None = None
+        if config["boundary"] == "ui":
+            ui_config = _ui_config_for(config, judged, run_partial)
+            ui_evidence, ui_complete, ui_evidence_types = _collect_ui_evidence(
+                ui_config, run_dir, root
+            )
+            if not ui_complete:
+                _append_once(run_failures, "ui_evidence_missing")
+            ux_integrity, ux_integrity_reasons = _evaluate_ux_integrity(
+                ui_config, run_dir, root
+            )
+            for reason in ux_integrity_reasons:
+                _append_once(run_failures, reason)
+
+        target_ac = [str(item).strip() for item in config["target_ac"]]
+        scenario_entries: list[dict[str, Any]] = []
+        ac_results: dict[str, str] = {}
+        if declared_scenarios is not None:
+            scenario_entries = _scenario_entries(declared_scenarios, results, root)
+            ac_results = _derive_ac_results(
+                target_ac,
+                scenario_entries,
+                _scenario_run_ok(
+                    config["boundary"],
+                    app_started,
+                    command_results,
+                    config["assertion"]["source"],
+                    cleanup_ran=completed,
+                ),
+                ui_evidence,
+                ux_integrity,
+            )
+
+        if declared_scenarios is None:
+            outcome = (
+                "PASS"
+                if not run_failures
+                and app_started
+                and journey_executed
+                and assertion_evaluated
+                and assertion_ok
+                else "FAIL"
+            )
+            passed_ac = len(target_ac) if outcome == "PASS" else 0
+        else:
+            passed_ac = sum(1 for verdict in ac_results.values() if verdict == "PASS")
+            if run_partial:
+                # A re-run judges only what it ran; ACs it skipped stay NOT_RUN.
+                outcome = (
+                    "PASS"
+                    if assertion_ok and "FAIL" not in ac_results.values()
+                    else "FAIL"
+                )
+            else:
+                outcome = (
+                    "PASS"
+                    if not run_failures and passed_ac == len(target_ac)
+                    else "FAIL"
+                )
+        evidence_paths = {
+            phase: _relative(path, root)
+            for phase, path in log_paths.items()
+            if path.is_file()
+        }
+        evidence_paths["receipt"] = _relative(receipt_path, root)
+        evidence_sha256 = {
+            phase: _sha256_file(path)
+            for phase, path in log_paths.items()
+            if path.is_file()
+        }
+        receipt = {
+            "schema_version": SCHEMA_VERSION,
+            "receipt_type": RECEIPT_TYPE,
+            "run_id": selected_run_id,
+            "journey_id": config["journey_id"],
+            "config_path": _relative(resolved_config, root),
+            "measured_at": selected_measured_at,
+            "finished_at": _now_iso(),
+            "code_revision": code_revision,
+            "uncommitted_changes": uncommitted_changes,
+            "outcome": outcome,
+            "completed": completed,
+            "boundary": config["boundary"],
+            "target_ac": target_ac,
+            "product_ac": {
+                "passed": passed_ac,
+                "total": len(target_ac),
+            },
+            "human_intervention_count": config.get("human_intervention_count", 0),
+            "evidence_types": sorted(
+                {"command", config["boundary"], "log", *ui_evidence_types}
+            ),
+            "evidence_paths": evidence_paths,
+            "evidence_sha256": evidence_sha256,
+            "app_started": app_started,
+            "journey_executed": journey_executed,
+            "assertion": {
+                "description": config["assertion"]["description"],
+                "source": config["assertion"]["source"],
+                "evaluated": assertion_evaluated,
+                "passed": assertion_ok,
+            },
+            "commands": command_results,
+            "failure_reasons": run_failures,
+            "timeout_warnings": _timeout_warnings(
+                {
+                    **command_results,
+                    **{
+                        f"scenario:{entry['scenario_id']}": entry
+                        for entry in scenario_entries
+                        if entry["executed"]
+                    },
+                }
+            ),
+        }
+        if declared_scenarios is not None:
+            receipt["scenarios"] = scenario_entries
+            receipt["ac_results"] = ac_results
+            receipt["partial"] = run_partial
+            receipt["selected_scenarios"] = [
+                entry["scenario_id"]
+                for entry in scenario_entries
+                if entry["scenario_id"] in selected
+            ]
+        epic_scope = _validated_epic_scope(config)
+        if epic_scope is not None:
+            receipt["epic_scope"] = {**epic_scope, "code_revision": code_revision}
+        if ui_evidence is not None:
+            receipt["ui_evidence"] = ui_evidence
+        if ux_integrity is not None:
+            receipt["ux_integrity"] = ux_integrity
+        return outcome, receipt
+
     journey_executed = False
     assertion_evaluated = False
     assertion_passed = False
@@ -1241,12 +1405,34 @@ def run_from_config(
             _append_once(failures, "journey_not_executed")
             _append_once(failures, "assertion_not_evaluated")
         elif declared_scenarios is not None:
-            scenario_results = _run_scenarios(
-                declared_scenarios, selected, root, env, run_dir
-            )
             journey_executed = True
-            if config["assertion"]["source"] == "journey_exit":
-                assertion_evaluated = True
+            assertion_evaluated = config["assertion"]["source"] == "journey_exit"
+
+            def checkpoint(results: list[dict[str, Any]]) -> None:
+                ok = all(item["exit_code"] == 0 for item in results)
+                interim = list(failures)
+                if not assertion_evaluated:
+                    _append_once(interim, "assertion_not_evaluated")
+                elif not ok:
+                    _append_once(interim, "journey_failed")
+                ran = {item["scenario_id"] for item in results}
+                try:
+                    _, interim_receipt = assemble(
+                        results, interim, ran, True, False, assertion_evaluated and ok
+                    )
+                    _write_receipt(receipt_path, interim_receipt)
+                except Exception as exc:  # noqa: BLE001
+                    # Saving progress must not stop the remaining scenarios or
+                    # cleanup; the final receipt is still written.
+                    print(
+                        f"[product-journey] mid-run receipt not saved: {exc}",
+                        file=sys.stderr,
+                    )
+
+            scenario_results = _run_scenarios(
+                declared_scenarios, selected, root, env, run_dir, checkpoint
+            )
+            if assertion_evaluated:
                 assertion_passed = all(
                     item["exit_code"] == 0 for item in scenario_results
                 )
@@ -1275,137 +1461,9 @@ def run_from_config(
     if service is not None:
         _stop_service(service, command_results["start"])
 
-    ui_evidence: dict[str, Any] | None = None
-    ui_evidence_types: set[str] = set()
-    ux_integrity: dict[str, Any] | None = None
-    if config["boundary"] == "ui":
-        ui_config = _ui_config_for(config, selected, partial)
-        ui_evidence, ui_complete, ui_evidence_types = _collect_ui_evidence(
-            ui_config, run_dir, root
-        )
-        if not ui_complete:
-            _append_once(failures, "ui_evidence_missing")
-        ux_integrity, ux_integrity_reasons = _evaluate_ux_integrity(
-            ui_config, run_dir, root
-        )
-        for reason in ux_integrity_reasons:
-            _append_once(failures, reason)
-
-    target_ac = [str(item).strip() for item in config["target_ac"]]
-    scenario_entries: list[dict[str, Any]] = []
-    ac_results: dict[str, str] = {}
-    if declared_scenarios is not None:
-        scenario_entries = _scenario_entries(declared_scenarios, scenario_results, root)
-        ac_results = _derive_ac_results(
-            target_ac,
-            scenario_entries,
-            _scenario_run_ok(
-                config["boundary"],
-                app_started,
-                command_results,
-                config["assertion"]["source"],
-            ),
-            ui_evidence,
-            ux_integrity,
-        )
-
-    if declared_scenarios is None:
-        outcome = (
-            "PASS"
-            if not failures
-            and app_started
-            and journey_executed
-            and assertion_evaluated
-            and assertion_passed
-            else "FAIL"
-        )
-        passed_ac = len(target_ac) if outcome == "PASS" else 0
-    else:
-        passed_ac = sum(1 for verdict in ac_results.values() if verdict == "PASS")
-        if partial:
-            # A re-run judges only what it ran; ACs it skipped stay NOT_RUN.
-            outcome = (
-                "PASS"
-                if assertion_passed and "FAIL" not in ac_results.values()
-                else "FAIL"
-            )
-        else:
-            outcome = (
-                "PASS"
-                if not failures and passed_ac == len(target_ac)
-                else "FAIL"
-            )
-    evidence_paths = {
-        phase: _relative(path, root)
-        for phase, path in log_paths.items()
-        if path.is_file()
-    }
-    evidence_paths["receipt"] = _relative(receipt_path, root)
-    evidence_sha256 = {
-        phase: _sha256_file(path)
-        for phase, path in log_paths.items()
-        if path.is_file()
-    }
-    receipt = {
-        "schema_version": SCHEMA_VERSION,
-        "receipt_type": RECEIPT_TYPE,
-        "run_id": selected_run_id,
-        "journey_id": config["journey_id"],
-        "config_path": _relative(resolved_config, root),
-        "measured_at": selected_measured_at,
-        "finished_at": _now_iso(),
-        "code_revision": code_revision,
-        "uncommitted_changes": uncommitted_changes,
-        "outcome": outcome,
-        "boundary": config["boundary"],
-        "target_ac": target_ac,
-        "product_ac": {
-            "passed": passed_ac,
-            "total": len(target_ac),
-        },
-        "human_intervention_count": config.get("human_intervention_count", 0),
-        "evidence_types": sorted(
-            {"command", config["boundary"], "log", *ui_evidence_types}
-        ),
-        "evidence_paths": evidence_paths,
-        "evidence_sha256": evidence_sha256,
-        "app_started": app_started,
-        "journey_executed": journey_executed,
-        "assertion": {
-            "description": config["assertion"]["description"],
-            "source": config["assertion"]["source"],
-            "evaluated": assertion_evaluated,
-            "passed": assertion_passed,
-        },
-        "commands": command_results,
-        "failure_reasons": failures,
-        "timeout_warnings": _timeout_warnings(
-            {
-                **command_results,
-                **{
-                    f"scenario:{entry['scenario_id']}": entry
-                    for entry in scenario_entries
-                    if entry["executed"]
-                },
-            }
-        ),
-    }
-    if declared_scenarios is not None:
-        receipt["scenarios"] = scenario_entries
-        receipt["ac_results"] = ac_results
-        receipt["partial"] = partial
-        receipt["selected_scenarios"] = [
-            entry["scenario_id"]
-            for entry in scenario_entries
-            if entry["scenario_id"] in selected
-        ]
-    epic_scope = _validated_epic_scope(config)
-    if epic_scope is not None:
-        receipt["epic_scope"] = {**epic_scope, "code_revision": code_revision}
-    if ui_evidence is not None:
-        receipt["ui_evidence"] = ui_evidence
-    if ux_integrity is not None:
-        receipt["ux_integrity"] = ux_integrity
+    outcome, receipt = assemble(
+        scenario_results, failures, selected, partial, True, assertion_passed
+    )
     _write_receipt(receipt_path, receipt)
     return JourneyRunResult(0 if outcome == "PASS" else 1, receipt_path, receipt)
 
@@ -1553,6 +1611,10 @@ def _valid_revision_fields(payload: dict[str, Any]) -> bool:
 
 
 def _scenario_flags_consistent(payload: dict[str, Any]) -> bool:
+    # A receipt written mid-run (or left by a stopped run) never counts;
+    # receipts written before this field existed were always final.
+    if payload.get("completed", True) is not True:
+        return False
     if "scenarios" not in payload:
         return not any(key in payload for key in _SCENARIO_RECEIPT_KEYS)
     # A partial re-run (or a malformed flag) is fix-loop output, never evidence.
