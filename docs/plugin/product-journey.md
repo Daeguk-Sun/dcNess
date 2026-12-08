@@ -324,6 +324,21 @@ receipt에 적힌 판정값은 근거를 대신하지 않는다. scorecard가 re
 - 대상 AC의 passed/total denominator, 사람 개입, 실행 증거 종류.
 - log별 sha256과 failure reason.
 - `code_revision`: 실행을 시작할 때의 tracked HEAD 커밋 식별자. git 저장소가 아니거나 읽지 못하면 `unknown`이다. `uncommitted_changes`는 그 시점에 커밋되지 않은 변경이 있었는지(`true`/`false`, 알 수 없으면 `null`)다. 이 두 필드가 없는 과거 receipt도 그대로 읽힌다.
+- `completed`: 실행이 끝까지 진행돼 마지막으로 쓴 receipt이면 `true`, 실행 도중에 쓴 receipt이면 `false`다. 이 필드가 없는 과거 receipt는 끝까지 진행된 것으로 읽는다.
+
+### 도중에 중단된 실행
+
+시나리오 매니페스트이면 helper는 시나리오가 하나 끝날 때마다 `receipt.json`을 다시 쓴다. 실행이 도중에 중단되면 마지막으로 끝난 시나리오까지의 receipt가 남는다.
+
+- 이 receipt는 `completed=false`, `partial=true`다. 끝난 시나리오는 `executed=true`이고, 중단된 시나리오와 시작하지 못한 시나리오는 `executed=false`다. 중단된 시나리오의 log 파일은 run directory에 남지만 receipt에는 연결하지 않는다.
+- AC 판정은 끝난 시나리오만으로 계산한다. 정리 명령은 아직 실행되지 않았으므로 정리 실패로 세지 않는다. UI 경계이면 끝난 시나리오의 화면 단계만 판정한다.
+- 실행 도중 receipt를 만들거나 쓰지 못해도(디스크 부족, 읽을 수 없는 증거 등) 실행은 멈추지 않는다. stderr에 경고를 남기고 남은 시나리오와 정리 명령을 그대로 진행한다.
+- 그래서 남은 receipt는 마지막으로 저장에 성공한 시점까지의 관찰이다. 그 뒤에 끝난 시나리오는 `executed=false`로 남을 수 있고, 첫 저장부터 실패했으면 receipt가 없다. 시나리오 log와 stderr 경고로 실제 실행 여부를 확인할 수 있다.
+- `completed=false` receipt는 실행이 아직 진행 중일 때도 보인다. `finished_at`은 그 receipt를 마지막으로 쓴 시각이다.
+- 중단되면 helper는 정리 명령과 서비스 종료를 실행하지 않는다. 실행 도중 receipt는 정리 명령 전에 쓰이므로 `commands`에 `cleanup`이 없다. 정리 명령 도중이나 직후에 중단돼도 같으므로, `cleanup`이 없다는 사실은 정리 명령이 실행되지 않았다는 증거가 아니다.
+- 이 receipt는 부분 실행 receipt와 같이 Epic 결과 요약과 outcome scorecard가 읽지 않는다. `completed`가 `true`가 아닌 receipt는 `partial` 값과 무관하게 집계에서 버린다.
+- 이 receipt는 실행 이력에 들어가므로 누적 실행 횟수·시간에 포함되고, `skip --basis-run`으로 지목할 수 있다. 이어서 무엇을 실행할지는 agent가 [재실행 판단 기준](agents/_shared/rerun-judgment.md)으로 정한다.
+- 시작 명령이나 준비 확인 도중에 중단되면 끝난 시나리오가 없으므로 receipt가 남지 않는다. 시나리오가 없는 매니페스트도 실행이 끝나야 receipt가 남는다.
 
 ### 다시 실행할지 판단하는 재료
 
