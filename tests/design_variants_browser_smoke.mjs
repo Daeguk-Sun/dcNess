@@ -108,12 +108,47 @@ ${block('second')}
 `;
 }
 
+// 변형 묶음 자체가 가로 스크롤 영역인 확정본. 변형 안 캐러셀은 계속 자기 경계만 센다.
+function galleryScreenHtml(variantCss = 'width: 390px;') {
+  const block = id => `<div class="variant-block">
+  <h2 class="variant-title">${id} 제목</h2>
+  <section data-variant="${id}" data-variant-values="state=${id}">${id}
+    <div class="carousel"><div class="track"></div></div>
+  </section>
+</div>`;
+  return `<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>gallery</title>
+  <style>
+    html, body { margin: 0; padding: 0; font: 16px system-ui, sans-serif; }
+    .state-gallery { display: flex; gap: 40px; padding: 40px; overflow-x: auto; align-items: flex-start; }
+    [data-variant] { display: flex; box-sizing: border-box; ${variantCss} height: 120px; }
+    .variant-title { margin: 0; }
+    .carousel { overflow: hidden; width: 300px; }
+    .track { width: 1170px; height: 10px; }
+  </style>
+</head>
+<body>
+<div class="state-gallery">
+${block('first')}
+${block('second')}
+</div>
+<script defer src="../_lib/only-variant.js"></script>
+<script defer src="../_lib/report-size.js"></script>
+<script defer src="../_lib/show-ids.js"></script>
+</body>
+</html>
+`;
+}
+
 // 좁은 iframe 에 확정본을 열고 보고된 크기와 숨김 상태를 기록하는 host 페이지.
-function paddedProbeHtml() {
+function paddedProbeHtml(src = 'padded.html#only=second') {
   return `<!doctype html>
 <html><body>
 <iframe id="frame" style="width: 300px; height: 200px; border: 0"
-  src="padded.html#only=second"></iframe>
+  src="${src}"></iframe>
 <script>
   // 보드처럼 보고된 크기를 iframe 에 다시 적용해 크기가 수렴하는지 본다.
   let report = null;
@@ -653,6 +688,33 @@ async function main() {
     assert.equal(padded.report?.width, 24 + 390 + 24, `frame width lost padding: ${JSON.stringify(padded)}`);
     assert.equal(padded.scrollbarWidth, 'none', JSON.stringify(padded));
     assert.ok(padded.reports <= 3, `frame size did not converge: ${JSON.stringify(padded)}`);
+
+    await writeFile(path.join(fixtures, 'gallery.html'), galleryScreenHtml());
+    for (const [hash, width] of [['#only=second', 40 + 390 + 40], ['', 40 + 390 + 40 + 390 + 40]]) {
+      const probe = `gallery-probe${hash ? '-only' : ''}.html`;
+      await writeFile(path.join(fixtures, probe), paddedProbeHtml(`gallery.html${hash}`));
+      const gallery = smokeData(await dumpDom(
+        chrome,
+        profile,
+        `${base}/docs/design-variants/fixtures/${probe}`,
+      ));
+      assert.equal(gallery.report?.width, width, `scrolling variant group width (${hash || 'all'}): ${JSON.stringify(gallery)}`);
+      assert.ok(gallery.reports <= 3, `frame size did not converge: ${JSON.stringify(gallery)}`);
+    }
+    // 부모 폭을 따르는 변형 블록도 보고 폭이 칸 폭을 따라 계속 커지지 않는다.
+    await writeFile(path.join(fixtures, 'gallery-fluid.html'), galleryScreenHtml('flex: 0 0 100%;')
+      .replace('.variant-block {', '.unused {').replace('<div class="state-gallery">', '<div class="state-gallery fluid">')
+      .replace('.state-gallery {', '.state-gallery > .variant-block { flex: 0 0 100%; }\n    .state-gallery {'));
+    for (const hash of ['#only=second', '']) {
+      const probe = `gallery-fluid-probe${hash ? '-only' : ''}.html`;
+      await writeFile(path.join(fixtures, probe), paddedProbeHtml(`gallery-fluid.html${hash}`));
+      const fluid = smokeData(await dumpDom(
+        chrome,
+        profile,
+        `${base}/docs/design-variants/fixtures/${probe}`,
+      ));
+      assert.ok(fluid.reports <= 3 && fluid.report?.width < 1500, `fluid variant group did not converge (${hash || 'all'}): ${JSON.stringify(fluid)}`);
+    }
 
     // LLM-authored shell fixture: nested click IDs are reported inner-to-outer.
     await writeFile(path.join(screens, 'click.html'), `<!doctype html>
