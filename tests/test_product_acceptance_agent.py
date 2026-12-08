@@ -7,11 +7,7 @@ from pathlib import Path
 from harness.agent_boundary import ALLOW_MATRIX
 from harness.agent_routing import ROUTABLE_VALIDATION_AGENTS
 from harness.ledger import infer_next_action, infer_phase
-from harness.run_review import (
-    DCNESS_AGENT_NAMES,
-    EXPECTED_AGENT_BUDGETS,
-    READONLY_AGENTS,
-)
+from harness.run_review import DCNESS_AGENT_NAMES
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -257,9 +253,7 @@ class ProductAcceptanceAgentContractTests(unittest.TestCase):
         self.assertIn("`product-acceptance`", positioning)
 
     def test_harness_review_and_ledger_track_product_acceptance(self) -> None:
-        self.assertIn("product-acceptance", EXPECTED_AGENT_BUDGETS)
         self.assertIn("product-acceptance", DCNESS_AGENT_NAMES)
-        self.assertNotIn("product-acceptance", READONLY_AGENTS)
         self.assertEqual(
             infer_phase("acceptance", "product-acceptance", "STORY_ACCEPTANCE"),
             "acceptance",

@@ -24,7 +24,7 @@ from harness.run_review import (  # noqa: E402
     audit_context_docs,
 )
 # issue #392 — detect_goods 폐기
-# issue #394 — detect_notes 신규 (TOOL_USE_OVERFLOW / THINKING_LOOP)
+# issue #394 — detect_notes 신규 (TOOL_USE_OVERFLOW)
 
 
 class ParseStepsTests(unittest.TestCase):
@@ -176,104 +176,26 @@ class WasteDetectionTests(unittest.TestCase):
         self.assertNotIn("RETRY_SAME_FAIL", kinds,
                          "다른 task / 다른 prose = 다른 invocation, retry 아님")
 
-    def test_stray_dir_leak_detected(self):
-        """이슈 #321 C STRAY_DIR_LEAK — `.claire` 같은 .claude typo 검출."""
+    def test_prose_wording_alone_produces_no_waste(self):
+        """issue #1430 — 결과 글에 인프라 경로·bash·디렉터리 비슷한 이름이 나와도
+        글만 보고 위반을 추측하지 않는다. 판단은 복기를 읽는 LLM 이 한다."""
+        prose = (
+            "검증 명령은 `bash` 로 실행했다. Bash tool 사용.\n"
+            "```bash\npython3 -m unittest\n```\n"
+            "참고 경로 /repo/.claude/harness-state/.sessions/x/runs/y/z.md\n"
+            "harness-memory.md, harness.config.json 언급.\n"
+            "작업 위치 .claire/worktrees/foo/\n"
+            "결론: PASS\nMUST FIX: 0\n"
+        )
         steps = [
-            StepRecord(idx=0, ts="t", agent="engineer", mode="IMPL",
-                       enum="IMPL_DONE", must_fix=False,
-                       prose_excerpt="x",
-                       prose_full="작업 위치 .claire/worktrees/foo/ 시작 — 검증 완료"),
+            StepRecord(idx=0, ts="t", agent=agent, mode=None,
+                       enum="PASS", must_fix=False, prose_excerpt=prose,
+                       prose_full=prose)
+            for agent in ("impl-validator", "architecture-validator")
         ]
-        wastes = detect_wastes(steps)
-        leak = [w for w in wastes if w.pattern == "STRAY_DIR_LEAK"]
-        self.assertEqual(len(leak), 1)
-        self.assertIn(".claire", leak[0].detail)
-        self.assertIn(".claude", leak[0].detail)
-
-    def test_stray_dir_leak_correct_dir_skipped(self):
-        """정확 `.claude` 는 typo 아님 — 검출 X."""
-        steps = [
-            StepRecord(idx=0, ts="t", agent="engineer", mode="IMPL",
-                       enum="IMPL_DONE", must_fix=False,
-                       prose_excerpt="x",
-                       prose_full="작업 위치 .claude/worktrees/foo/ 시작 — 검증 완료"),
-        ]
-        wastes = detect_wastes(steps)
-        kinds = {w.pattern for w in wastes}
-        self.assertNotIn("STRAY_DIR_LEAK", kinds)
-
-    def test_stray_dir_leak_unrelated_dir_skipped(self):
-        """완전 다른 디렉토리 (`.vscode` 같은) 는 fuzzy match 안 됨 — 검출 X."""
-        steps = [
-            StepRecord(idx=0, ts="t", agent="engineer", mode="IMPL",
-                       enum="IMPL_DONE", must_fix=False,
-                       prose_excerpt="x",
-                       prose_full="설정 파일 .vscode/settings.json 갱신"),
-        ]
-        wastes = detect_wastes(steps)
-        kinds = {w.pattern for w in wastes}
-        self.assertNotIn("STRAY_DIR_LEAK", kinds)
+        self.assertEqual(detect_wastes(steps), [])
 
     # issue #392 — test_placeholder_leak 폐기 (PLACEHOLDER_LEAK 패턴 폐기 정합).
-
-    def test_infra_read_self_rundir_bookkeeping_skipped(self):
-        """issue #543 — build-worker 가 자기 run_dir 의 phase prose 경로를
-        메인 ls 검증용으로 나열한 것은 인프라 탐색이 아니라 자기-bookkeeping →
-        INFRA_READ 오탐 X."""
-        rid = "run-abc123"
-        run_dir = Path(f"/repo/.claude/harness-state/.sessions/sid1/runs/{rid}")
-        prose = (
-            "phase 1/2/3 GREEN 확인 완료.\n"
-            "phase prose 파일 (메인 ls 검증용):\n"
-            f"- /repo/.claude/harness-state/.sessions/sid1/runs/{rid}/build-test.md\n"
-            f"- /repo/.claude/harness-state/.sessions/sid1/runs/{rid}/build-impl.md\n"
-            f"- /repo/.claude/harness-state/.sessions/sid1/runs/{rid}/build-validate.md\n"
-            "PASS"
-        )
-        steps = [
-            StepRecord(idx=0, ts="t", agent="build-worker", mode="",
-                       enum="PASS", must_fix=False, prose_excerpt='x\n결론: PASS\nMUST FIX: 0\n',
-                       prose_full=prose),
-        ]
-        wastes = detect_wastes(steps, run_dir=run_dir)
-        self.assertNotIn("INFRA_READ", {w.pattern for w in wastes})
-
-    def test_infra_read_other_run_path_detected(self):
-        """다른 run 의 harness-state 경로 참조는 자기-bookkeeping 아님 →
-        INFRA_READ 검출 유지."""
-        run_dir = Path("/repo/.claude/harness-state/.sessions/sid1/runs/run-abc123")
-        prose = (
-            '타 세션 산출물 확인:\n/repo/.claude/harness-state/.sessions/sid1/runs/run-OTHER999/build-test.md\n\n결론: PASS\nMUST FIX: 0\n'
-        )
-        steps = [
-            StepRecord(idx=0, ts="t", agent="engineer", mode="IMPL",
-                       enum="IMPL_DONE", must_fix=False, prose_excerpt="x",
-                       prose_full=prose),
-        ]
-        wastes = detect_wastes(steps, run_dir=run_dir)
-        infra = [w for w in wastes if w.pattern == "INFRA_READ"]
-        self.assertEqual(len(infra), 1)
-
-    def test_infra_read_harness_memory_detected_with_rundir(self):
-        """run_dir 가 있어도 harness-memory.md 등 self marker 무관 leak 은 검출 유지."""
-        run_dir = Path("/repo/.claude/harness-state/.sessions/sid1/runs/run-abc123")
-        steps = [
-            StepRecord(idx=0, ts="t", agent="engineer", mode="IMPL",
-                       enum="IMPL_DONE", must_fix=False, prose_excerpt="x",
-                       prose_full="설정 갱신 harness-memory.md 읽음"),
-        ]
-        wastes = detect_wastes(steps, run_dir=run_dir)
-        self.assertIn("INFRA_READ", {w.pattern for w in wastes})
-
-    def test_infra_read_no_rundir_falls_back_to_substring(self):
-        """run_dir 미전달 시 (None) self marker 필터 없이 기존 substring 검출 유지."""
-        steps = [
-            StepRecord(idx=0, ts="t", agent="engineer", mode="IMPL",
-                       enum="IMPL_DONE", must_fix=False, prose_excerpt="x",
-                       prose_full="경로 /repo/.claude/harness-state/.sessions/x/runs/y/z.md"),
-        ]
-        wastes = detect_wastes(steps)  # run_dir 미전달
-        self.assertIn("INFRA_READ", {w.pattern for w in wastes})
 
     def test_must_fix_ghost_gate_pass_with_must_fix(self):
         # #770 — 게이트(reviewer)가 PASS 결론인데 must_fix 남김 = 진짜 모순 → GHOST.
@@ -1061,43 +983,19 @@ class AssignInvocationsTests(unittest.TestCase):
         self.assertFalse(steps[0].matched_invocation)
 
 
-class ThinkingLoopDetectionTests(unittest.TestCase):
-    """issue #394 — THINKING_LOOP 는 detect_notes 로 이동 (severity 없는 알림)."""
+class NoteThresholdGuessTests(unittest.TestCase):
+    """issue #1430 — agent 별 고정 예산과 시간·출력 토큰 임계값으로 정체를 추측하지 않는다.
+    시간·토큰 값은 단계별 상세 표에 사실로만 남는다."""
 
-    def test_thinking_loop_high_duration_low_output(self):
+    def test_long_duration_low_output_produces_no_note(self):
         s = StepRecord(idx=0, ts="t", agent="module-architect", mode=None,
                         enum="PASS", must_fix=False,
-                        prose_excerpt='line1\nline2\nline3\nline4\nline5\nline6\n결론: PASS\nMUST FIX: 0\n')
+                        prose_excerpt='line1\n결론: PASS\nMUST FIX: 0\n')
         s.matched_invocation = True
-        s.duration_ms = 360000  # 6분
-        s.output_tokens = 624
-        s.total_tokens = 1000
-        notes = detect_notes([s])
-        kinds = {n.pattern for n in notes}
-        self.assertIn("THINKING_LOOP", kinds)
-
-    def test_no_thinking_loop_when_healthy(self):
-        # 정상 — 60s + 5000 tokens
-        s = StepRecord(idx=0, ts="t", agent="module-architect", mode=None,
-                        enum="PASS", must_fix=False,
-                        prose_excerpt='line1\nline2\nline3\nline4\nline5\nline6\n결론: PASS\nMUST FIX: 0\n')
-        s.matched_invocation = True
-        s.duration_ms = 60000
-        s.output_tokens = 5000
-        s.total_tokens = 30000
-        notes = detect_notes([s])
-        self.assertFalse(any(n.pattern == "THINKING_LOOP" for n in notes))
-
-    def test_no_thinking_loop_when_unmatched(self):
-        # matched_invocation=False 면 detection skip
-        s = StepRecord(idx=0, ts="t", agent="architect", mode="MODULE_PLAN",
-                        enum="PASS", must_fix=False,
-                        prose_excerpt='line1\nline2\nline3\nline4\nline5\nline6\n결론: PASS\nMUST FIX: 0\n')
-        s.matched_invocation = False
-        s.duration_ms = 0
-        s.output_tokens = 0
-        notes = detect_notes([s])
-        self.assertFalse(any(n.pattern == "THINKING_LOOP" for n in notes))
+        s.duration_ms = 3_600_000  # 60분
+        s.output_tokens = 10
+        s.total_tokens = 20
+        self.assertEqual(detect_notes([s]), [])
 
 
 class RegressionPatternsTests(unittest.TestCase):
