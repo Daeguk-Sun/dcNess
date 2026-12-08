@@ -43,7 +43,7 @@ export function verify(projectRoot, uxFlow = null) {
     for (const source of Object.keys(recorded)) if (!sources.has(source)) fail(`재작성 필요: 삭제된 진본 또는 진본 범위 밖 ${source}`);
     const nodes = elements(html);
     const boardNode = node => node.attrs?.class?.split(/\s+/).includes('screen-node') && screens.has(node.attrs['data-node-id']);
-    errors.push(...copiedMarkup(html, nodes, screens, boardNode).map(message => `${file}: ${message}`));
+    errors.push(...copiedMarkup(nodes, boardNode).map(message => `${file}: ${message}`));
     const checkScreen = id => { if (!screens.has(id)) fail(`화면 없음: ${id}`); };
     const localLink = value => {
       if (/^(?:https?:|mailto:|tel:|\/\/)/i.test(value)) return;
