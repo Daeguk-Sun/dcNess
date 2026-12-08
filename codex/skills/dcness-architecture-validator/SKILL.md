@@ -72,6 +72,7 @@ Claude-side `architecture-validator` prompt를 복제하지 않는다. 같은 �
 - Story 완료 시 실제로 검증되는 동작, 각 task 또는 task 묶음이 연결하는 제품 경계(UI/API/CLI/worker entrypoint/통합 wiring), 첫 동작 증거 지점이 impl 산출물에 남았는가.
 - epic architecture 의 Story/모듈 구현 순서가 의존만이 아니라 첫 제품 경계 동작 증거를 앞당기는가. PRD 유저 시나리오·Story AC·epic 완료 기준에서 핵심 제품 약속과 최종 사용자 가치 경계를 먼저 식별하고, 그 약속의 첫 end-to-end 동작 검증이 어느 Story에서 닫히는지와 그 경계를 실제 통과하는 최초 Story를 별도로 추적한다. 앞 Story가 일부 하위 동작을 내거나 의존 순서가 기술적으로 합리적이라는 이유만으로 순서 결함을 철회하지 않는다. 첫 Story가 최소 기능으로 최종 사용자 가치 경계까지 실제 도달하면 이후 기능 풍부화는 정상 walking skeleton이며, 기능 완성도 부족을 제품 경계 미도달로 바꾸어 해석하지 않는다. 후속 기능의 누락은 별도 coverage gap으로 평가하고 최초 경계 도달 위치를 뒤로 옮기는 근거로 쓰지 않는다. 핵심 약속의 최종 경계가 Story 2 이후에서 처음 닫히면 명세에 기록된 불가능 사유가 없는 한 순서 결함이며, 후속 기능 풍부화 Story가 남아 있어도 달라지지 않는다. final epic 검증에서는 Story별 첫 제품 경계 동작 증거와 Story -> 모듈 매핑을 함께 보고, 부품-먼저 순서면 epic architecture 의 `Story -> 모듈 매핑` 또는 stories.md epic 완료 기준 근처에 사유와 경고가 남았는지 확인한다. 핵심 약속이 뒤 Story로 밀렸는데 더 이른 얇은 end-to-end 골격이 불가능한 이유가 명시된 경우에만 finding 대신 warning 으로 보고한다. epic 구현 순서가 사유 없이 부품-먼저로 남은 상태는 `SYSTEM_BOUNDARY` 다.
 - Agent Operability evidence가 남았는가: module responsibility / public interface 와 impl 문서의 owner/entrypoint 요약이 edit target, state owner, validation path 를 복구할 수 있게 연결되는가.
+- 실행 단위·잠금 지도: epic `architecture.md` 의 실행 단위·잠금 지도(잠금·직렬 실행기·큐·단일 소비자 스트림마다 보호 대상, 묶인 작업, 올라탄 사용자 체감 경로)와 사용자 체감 시점이 있는 동작의 지나는 실행 단위·기다릴 수 있는 작업 목록을 읽고 다음 원칙 위반을 찾는다. (1) 잠금이 보호할 데이터 단위보다 넓게 잡혔는가. (2) 네트워크 호출이 잠금 안에 있는가. (3) 관계없는 작업이 한 실행 단위에 묶였는가. (4) 사용자 체감 경로가 백그라운드 작업과 실행 단위를 공유해 관계없는 작업을 기다리거나 Story AC 의 동작·시간 계약을 어기는가. 같은 데이터의 일관성을 지키려는 짧은 대기이고 경합 중에도 AC 를 지키면 위반이 아니며, 공유 자체는 조사 신호로만 본다. 지도 누락(지도 칸도 같은 내용의 동등한 서술도 없음, 양식의 칸만 있고 실행 단위나 `해당 없음` 사유가 채워지지 않음, `해당 없음` 에 사유가 없음, 실행 단위를 쓰는 설계인데 `해당 없음` 으로 둠)과 원칙 위반은 보통 `TASK_LOCAL` Must finding 이며 FAIL 이다. 기존 설계의 revision 에서는 개정이 실행 단위나 사용자 체감 경로에 닿을 때만 지도 누락을 finding 으로 본다. 잠금 방식이나 타이밍 수치를 새 완료 조건으로 요구하지 않는다. 지도에서 백그라운드 작업과 실행 단위를 공유하는 시간 기준 Story AC 의 REQ 에 경합 상황(그 작업 진행 중) 검증 조건이 없으면 함께 지적한다. 공유하는 작업이 없으면 경합 검증을 요구하지 않는다. Story AC 가 시간 기준의 적용 조건을 스스로 한정했으면(예: 백그라운드 작업이 없을 때) 그 조건 밖의 경합 검증은 요구하지 않는다.
 - 병렬 독립성이나 파일 경계를 맞추기 위해 Story 동작을 레이어별 부품 task로 찢어 실제 제품 경계 동작 책임이 비어 있지 않은가.
 - 첫 제품 경계 동작이 Story 마지막 task까지 밀렸는데 이유와 후속 검증이 없지 않은가.
 - impl 문서의 `### 수정 허용` 이 wave-plan 파서가 읽을 수 있는 경로 목록인가. 호출자가 `dcness-helper normalize-scope <impl dir>` 후 `wave-plan` 결과의 `unresolved_slugs` 또는 `format_unnormalized_slugs` 를 전달했으면 그 slug 를 우선 확인한다.
@@ -125,6 +126,7 @@ retry 또는 재검증 호출이어도 Codex validator 는 재시도를 계속�
 - final epic 검증이면 `domain-model.md` 작성 또는 생략 판단 근거가 impl 계약과 모순되지 않는지 검토했다.
 - 적용 가능한 경우 계약 표면 코드 SSOT 대조 증거를 검토했다. 저장·동기화·상태 전이를 바꾸는 epic 이면 상태성 코드 SSOT 표면까지 대조했다.
 - 고위험 상태 계약 위험 신호가 있으면 적용 가능한 전이 추적과 Story 간 공유 상태 소비를 검토했고, PASS 보고가 검토한 고위험 계약과 핵심 상태 전이 근거를 설명한다. 고정 표나 JSON 은 요구하지 않는다.
+- final epic 검증이면 실행 단위·잠금 지도의 존재와 4개 원칙 위반을 검토했고, 지도 누락이 남으면 PASS하지 않았다. revision 에서는 개정이 닿는 범위만 이 기준을 적용했다.
 - Story AC ↔ REQ coverage report와 실제 산출물을 대조해 미커버 AC, 무출처 REQ, 마지막 task 종합 검증 누락을 확인했다.
 - 구현 방향을 바꿀 근거 없는 가정과 중요한 미결정을 검토했고, 남아 있으면 PASS하지 않았다. 고정 표 부재만으로 finding을 만들지 않았다.
 - 수용 기준의 실행 명령 또는 `(AGENT READ)` 관찰 증거를 검토했다.
