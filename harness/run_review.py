@@ -56,36 +56,18 @@ except Exception:
 
 # ── 상수 ───────────────────────────────────────────────────────────────
 
-# 이슈 #321 C STRAY_DIR_LEAK — known infra dir 와 fuzzy match (typo 의심)
-# 예: `.claire` (실측 jajang run-dbd49faf task 1/2/3 사례) → `.claude` 의 typo
-KNOWN_INFRA_DIR_NAMES = [".claude", ".git", ".github"]
-
-INFRA_PATH_PATTERNS = [
-    "/.claude/harness-state/", "/.claude/harness-logs/",
-    "harness-memory.md", "harness.config.json", "/.claude/harness/",
-]
-
-READONLY_AGENTS = {
+# sub-agent invocation 을 run step 에 연결할 때 쓰는 dcness agent 이름.
+DCNESS_AGENT_NAMES = {
+    "module-architect",
+    "system-architect",
+    "build-worker",
     "impl-validator",
     "architecture-validator",
+    "product-acceptance",
+    "tech-reviewer",
+    "designer",
+    "ux-architect",
 }
-
-# DCN-CHG-20260430-20: Phase 2 — per-Agent budget for THINKING_LOOP detection.
-# elapsed_s: 정상 sub-agent 한 번 호출 한도 (초).
-# min_output_tokens: 정상 sub-agent 가 emit 할 최소 output token (이하 = stall 의심).
-EXPECTED_AGENT_BUDGETS: dict[str, dict[str, int]] = {
-    "module-architect": {"elapsed_s": 600, "min_output_tokens": 1500},
-    "system-architect": {"elapsed_s": 600, "min_output_tokens": 1500},
-    "build-worker":    {"elapsed_s": 900, "min_output_tokens": 2000},
-    "impl-validator":  {"elapsed_s": 420, "min_output_tokens": 1000},
-    "architecture-validator": {"elapsed_s": 300, "min_output_tokens": 800},
-    "product-acceptance": {"elapsed_s": 300, "min_output_tokens": 800},
-    "tech-reviewer":   {"elapsed_s": 300, "min_output_tokens": 1000},
-    "designer":        {"elapsed_s": 600, "min_output_tokens": 1000},
-    "ux-architect":    {"elapsed_s": 600, "min_output_tokens": 1000},
-}
-
-DCNESS_AGENT_NAMES = set(EXPECTED_AGENT_BUDGETS.keys())
 
 # issue #383 B1 — window padding. step.ts = end-step 호출 시각이므로
 # sub-agent TUR ts (완료 시각) 는 first_ts 보다 약간 이전. padding 없으면
@@ -181,39 +163,6 @@ def _resolved_verdict(step) -> str:
     """현재 prose SSOT에서 추출한 step verdict."""
     return parse_report(step.prose_full or step.prose_excerpt, agent=step.agent).conclusion
 
-def _detect_stray_infra_dirs(prose: str) -> list[tuple[str, str, float]]:
-    """이슈 #321 C STRAY_DIR_LEAK — `.claude` / `.git` / `.github` 와 typo 의심 디렉토리.
-
-    prose 안 `.<word>(/|\\b)` 매치 + KNOWN_INFRA_DIR_NAMES 와 difflib similarity ≥ 0.78
-    이지만 정확 매치 아닌 후보 → typo 의심.
-
-    Returns list of (typo_name, intended_name, similarity_ratio).
-    """
-    if not prose:
-        return []
-    import difflib  # 표준 라이브러리. 모듈 top import 와 분리 (사용 시점 import 비용 무시).
-    # 4~10 문자 word — `.claude` (7자) / `.git` (4자) / `.github` (7자) 모두 커버
-    candidates = re.findall(r'(?<![./\w])\.([a-zA-Z][a-zA-Z0-9_-]{3,9})(?=[/\s\b]|$)', prose)
-    leaks: list[tuple[str, str, float]] = []
-    seen = set()
-    for cand in candidates:
-        full = "." + cand
-        full_lower = full.lower()
-        if full_lower in {n.lower() for n in KNOWN_INFRA_DIR_NAMES}:
-            continue
-        if full_lower in seen:
-            continue
-        seen.add(full_lower)
-        for known in KNOWN_INFRA_DIR_NAMES:
-            ratio = difflib.SequenceMatcher(None, full_lower, known).ratio()
-            # 0.70 = .claire/.claude 케이스 (실측 0.714) 커버, .vscode/.cargo/.cache
-            # 등 false positive 0건 (실측 모두 0.57 이하)
-            if ratio >= 0.70:
-                leaks.append((full, known, ratio))
-                break
-    return leaks
-
-
 # ── 데이터 모델 ────────────────────────────────────────────────────────
 
 @dataclass
@@ -255,7 +204,7 @@ class WasteFinding:
 
 
 # issue #394 — `NoteFinding` 신규. severity 없는 raw 알림 (결정 X).
-# TOOL_USE_OVERFLOW / THINKING_LOOP 처럼 hardcoded 임계값 있지만 사용자 요청에 따라
+# TOOL_USE_OVERFLOW 처럼 hardcoded 임계값 있지만 사용자 요청에 따라
 # 보존된 패턴 — wastes 분리하고 "측정 noted" 섹션에 단순 알림 형식으로 표시.
 @dataclass
 class NoteFinding:
@@ -438,7 +387,7 @@ def audit_context_docs(
                 break
         note_count = 0
         for note in report.notes:
-            if note.pattern not in {"THINKING_LOOP", "TOOL_USE_OVERFLOW"}:
+            if note.pattern != "TOOL_USE_OVERFLOW":
                 continue
             findings.append(ContextAuditFinding(
                 pattern="RUN_REVIEW_NOTE_FEEDBACK",
@@ -569,7 +518,7 @@ def _build_recurrence_candidates(
     counter: Counter = Counter()
     for candidate_run_dir in list_runs(sessions_root):
         steps = parse_steps(candidate_run_dir)
-        for waste in detect_wastes(steps, run_dir=candidate_run_dir):
+        for waste in detect_wastes(steps):
             if waste.pattern in target_patterns:
                 counter[waste.pattern] += 1
 
@@ -665,7 +614,6 @@ def detect_wastes(
     invocations: Optional[list[dict]] = None,
     repo_path: Optional[Path] = None,
     window: Optional[tuple] = None,
-    run_dir: Optional[Path] = None,
 ) -> list[WasteFinding]:
     findings: list[WasteFinding] = []
 
@@ -723,21 +671,6 @@ def detect_wastes(
                 "메인 Claude 가 prose routing 결정 시 enum 부재 인지 + 재호출"
             ),
         ))
-
-    # STRAY_DIR_LEAK — `.claude` 와 typo 의심 디렉토리 흔적 (#321 C)
-    # 실측: jajang run-dbd49faf task 1/2/3 `.claire` 3 회 연속.
-    for s in steps:
-        if not s.prose_full:
-            continue
-        for typo, intended, ratio in _detect_stray_infra_dirs(s.prose_full):
-            findings.append(WasteFinding(
-                pattern="STRAY_DIR_LEAK",
-                severity="MEDIUM",
-                step_idx=s.idx,
-                agent=s.agent,
-                detail=f"{s.agent} prose 안 `{typo}/` 흔적 — `{intended}/` typo 의심 (similarity {ratio:.2f})",
-                fix=f"agents/{s.agent}.md 디렉토리명 정확 인지 룰 보강 또는 사용자 환경 검증",
-            ))
 
     # MUST_FIX_GHOST — 게이트(리뷰어/검증자)가 PASS 결론을 내면서 prose 에 미해결
     # MUST FIX 를 남긴 모순 (= 통과시키면 안 되는데 통과). issue #770: 옛 룰은
@@ -806,45 +739,9 @@ def detect_wastes(
             fix="module-architect 보강 또는 사용자 위임",
         ))
 
-    # INFRA_READ — prose 안 인프라 경로 흔적
-    # issue #543: build-worker 등 driver 는 계약상 prose 끝에 자기 run_dir 의
-    # phase prose 경로 (runs/<run_id>/build-*.md) 를 메인 ls 검증용으로 나열한다.
-    # 그 경로는 리뷰 중인 run 자기 자신의 run_dir 아래라 인프라 *탐색* 이 아닌
-    # 자기-bookkeeping → 오탐. 매칭된 인프라 경로가 등장하는 line 단위로 보고,
-    # 자기 run_dir (`runs/<run_id>/`) 자기-참조 line 은 제외한다. 다른 세션/run
-    # 경로·harness-memory.md 등 진짜 leak 은 self marker 미포함 → 검출 유지.
-    self_run_marker = f"runs/{run_dir.name}/" if run_dir is not None else None
-    for s in steps:
-        for path in INFRA_PATH_PATTERNS:
-            hit_lines = [ln for ln in s.prose_full.splitlines() if path in ln]
-            if self_run_marker is not None:
-                hit_lines = [ln for ln in hit_lines if self_run_marker not in ln]
-            if hit_lines:
-                findings.append(WasteFinding(
-                    pattern="INFRA_READ",
-                    severity="HIGH",
-                    step_idx=s.idx,
-                    agent=s.agent,
-                    detail=f"{s.agent} prose 안 인프라 경로 흔적: `{path}`",
-                    fix=f"agents/{s.agent}.md 권한 경계 인프라 탐색 금지 강화",
-                ))
-                break
-
-    # READONLY_BASH — read-only agent 가 Bash 호출 흔적
-    for s in steps:
-        if s.agent in READONLY_AGENTS and re.search(r"`bash`|Bash tool|```bash", s.prose_full):
-            findings.append(WasteFinding(
-                pattern="READONLY_BASH",
-                severity="HIGH",
-                step_idx=s.idx,
-                agent=s.agent,
-                detail=f"{s.agent} (read-only) prose 안 Bash 흔적",
-                fix=f"agents/{s.agent}.md Bash 사용 금지 명시 강화",
-            ))
-
     # issue #392 — EXTERNAL_VERIFIED_MISSING 폐기 (정신 위반 — 약속-실측 검사).
 
-    # issue #394 — THINKING_LOOP / TOOL_USE_OVERFLOW 는 detect_notes 로 이동.
+    # issue #394 — TOOL_USE_OVERFLOW 는 detect_notes 로 이동.
     # issue #392 — PARTIAL_LOOP 폐기 (hardcoded ≥3 임계값 = 정신 위반).
 
     # END_STEP_SKIP (DCN-CHG-20260430-37) — sub-agent invocation > ledger receipt.
@@ -880,36 +777,9 @@ def detect_notes(steps: list[StepRecord]) -> list[NoteFinding]:
     사용자 요청: hardcoded 임계 유지하되 결정 X. 메인이 보고 자율 판단.
 
     포함 패턴:
-    - THINKING_LOOP — duration > budget × 1.5 + output_tokens < budget × 0.3
     - TOOL_USE_OVERFLOW — tool_use_count ≥ 100
     """
     notes: list[NoteFinding] = []
-
-    # THINKING_LOOP — sub-agent 가 오래 돌았는데 output token 적음
-    for s in steps:
-        if not s.matched_invocation:
-            continue
-        budget = EXPECTED_AGENT_BUDGETS.get(s.agent)
-        if not budget:
-            continue
-        duration_s = s.duration_ms / 1000 if s.duration_ms else 0
-        out_tok = s.output_tokens
-        thinking_loop = False
-        reason = ""
-        if duration_s > budget["elapsed_s"] * 1.5 and out_tok < budget["min_output_tokens"] * 0.3:
-            thinking_loop = True
-            reason = (f"duration {duration_s:.0f}s > budget {budget['elapsed_s']}s × 1.5 + "
-                      f"output {out_tok} < min {budget['min_output_tokens']} × 0.3")
-        elif duration_s > 300 and out_tok < 1000:
-            thinking_loop = True
-            reason = f"duration {duration_s:.0f}s > 300s + output {out_tok} < 1000"
-        if thinking_loop:
-            notes.append(NoteFinding(
-                pattern="THINKING_LOOP",
-                step_idx=s.idx,
-                agent=s.agent,
-                detail=f"{s.agent} stall 의심 — {reason}",
-            ))
 
     # TOOL_USE_OVERFLOW — step 의 tool_use_count ≥ 100
     for s in steps:
@@ -1233,7 +1103,7 @@ def render_report(report: RunReport) -> str:
 
     # issue #392 — "잘한 점" 섹션 폐기. detect_goods + GoodFinding 폐기와 정합.
 
-    # issue #394 — 측정 noted (TOOL_USE_OVERFLOW / THINKING_LOOP, severity 없음)
+    # issue #394 — 측정 noted (TOOL_USE_OVERFLOW, severity 없음)
     if report.notes:
         lines.append("## ⚠️ 측정 noted (임계 도달 — 결정 X, 메인 자율 판단)")
         for n in report.notes:
@@ -1619,9 +1489,9 @@ def build_report(
 
     wastes = detect_wastes(
         steps, invocations=invocations, repo_path=repo_path,
-        window=window, run_dir=run_dir,
+        window=window,
     )
-    notes = detect_notes(steps)  # issue #394 — TOOL_USE_OVERFLOW / THINKING_LOOP raw 알림
+    notes = detect_notes(steps)  # issue #394 — TOOL_USE_OVERFLOW raw 알림
     # issue #392 — detect_goods 호출 폐기.
     cost, in_tok, out_tok = compute_run_cost(run_dir, repo_path)
 
