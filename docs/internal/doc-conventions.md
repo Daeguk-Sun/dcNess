@@ -53,8 +53,6 @@ GitHub 방식 (cross-ref CI의 `slugify`와 동일):
 ## 예외 (변환·검증 제외)
 
 - **코드펜스/인라인코드 안의 `§`** — sample 명령어·코드 주석. cross-ref CI가 코드블록을 검증 제외.
-- **historical 문맥** — "옛/폐기/deprecated/legacy"가 같은 줄에 있는 `§`(과거 기록 인용).
-  DENY_LIST의 `HISTORICAL_CTX_RE` 예외.
 
 ## 적용 범위
 
@@ -68,4 +66,4 @@ GitHub 방식 (cross-ref CI의 `slugify`와 동일):
 
 `scripts/check_cross_refs.mjs` DENY_LIST에 prose 위치번호 `§N` 패턴(`/§\d/`)이
 등록되어 새 위치번호 참조를 CI(`cross-ref-validation.yml`)에서 차단한다.
-- **예외 자동 적용**: 코드펜스/인라인코드 안 `§`(`codeExempt`) · historical(`옛/폐기/...`) 라인.
+- **예외 자동 적용**: 코드펜스/인라인코드 안 `§`(`codeExempt`). 같은 줄의 키워드로 면제하지 않는다.

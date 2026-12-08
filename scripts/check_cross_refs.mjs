@@ -12,7 +12,7 @@
  * 검증 B — 옛 명칭 deny-list (외부 배포 영역 한정)
  *   - 폐기 명령어 / 옛 loop 명 / 옛 SSOT 파일명
  *   - 위치번호 §N 참조 금지 (doc-conventions.md 규약) — `§3.2` 류 prose 위치번호.
- *     예외: 코드펜스/인라인코드 · historical(옛/폐기/...) 라인.
+ *     예외: 코드펜스/인라인코드.
  *   - 외부 배포 영역: docs/plugin/, commands/, agents/, hooks/, .claude-plugin/
  *   - 예외 파일: commands/smart-compact.md (sample 코드블록 안 historical 인용 — M1/N 동일 사유)
  *
@@ -51,9 +51,8 @@ const ORPHAN_ALLOWLIST = new Set([]);
 // ⊂ `conveyor-design.md`)·changelog full-path name-drop·자기참조·untracked 로컬 md 는 제외.
 
 // ─── 옛 명칭 deny-list ────────────────────────────────────────
-// historical annotation (navigation hint) 은 통과:
-//   keyword "옛|폐기|history|deprecated|legacy" 가 동일 라인에 있으면 valid context
-const HISTORICAL_CTX_RE = /(옛|폐기|history|deprecated|legacy)/i;
+// 줄 안의 키워드로 문맥을 추측해 면제하지 않는다. 예외는 §N 패턴의 코드펜스/인라인코드
+// (codeExempt)와 DENY_EXCLUDE 파일뿐이다.
 
 const DENY_LIST = [
   {
@@ -90,7 +89,7 @@ const DENY_LIST = [
     // codeExempt: 코드펜스/인라인코드 안 § 는 검사 제외 (sample·런타임 에러 메시지).
     pattern: /§\d/,
     codeExempt: true,
-    label: '위치번호 §N 참조 — 제목 anchor 링크로 전환 (doc-conventions.md). 코드펜스/인라인코드·historical 은 예외.',
+    label: '위치번호 §N 참조 — 제목 anchor 링크로 전환 (doc-conventions.md). 코드펜스/인라인코드는 예외.',
   },
 ];
 
@@ -346,8 +345,6 @@ function validateDenyList(filePath) {
       inCodeBlock = !inCodeBlock;
       continue;
     }
-    // historical annotation 은 통과 (옛/폐기/history 키워드 동반)
-    if (HISTORICAL_CTX_RE.test(line)) continue;
     // codeExempt 패턴(§N)용 — 인라인 코드(백틱) 제거판
     const codeStripped = line.replace(/`[^`]*`/g, '');
     for (const { pattern, label, codeExempt } of DENY_LIST) {
