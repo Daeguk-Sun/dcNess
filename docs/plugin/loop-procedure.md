@@ -545,7 +545,7 @@ step 로그는 `ledger.jsonl` 의 `step_completed` event 로 단일화됐다. ru
 
 - 각 loop skill 의 `<skill>-routing.md` — 분기 규칙 / retry / escalate ([`impl-routing.md`](../../skills/impl/impl-routing.md) / [`design-routing.md`](../../skills/design/design-routing.md) / [`impl-loop-routing.md`](../../skills/impl-loop/impl-loop-routing.md) / [`ux-routing.md`](../../skills/ux/ux-routing.md) / [`tech-review-routing.md`](../../skills/tech-review/tech-review-routing.md)) · loop 진입 spec = 각 skill 의 `## Loop` contract
 - [`hooks.md`](hooks.md) — hook 시점·차단·우회 SSOT
-- 본 문서 [표준 1 step 시퀀스](#표준-1-step-시퀀스-per-agent-의무) + [Step 8 — review 결과 인지](#step-8-review-결과-인지) — echo / 자가점검 / REDO 분류 / 개선점 코멘트 (옛 dcness-rules §3/§4 흡수)
+- 본 문서 [표준 1 step 시퀀스](#표준-1-step-시퀀스-per-agent-의무) + [Step 8 — review 결과 인지](#step-8-review-결과-인지) — echo / 자가점검 / REDO 분류 / 개선점 코멘트
 - `harness/session_state.py` — helper CLI (`begin-run` / `end-run` / `begin-step` / `end-step` / `finalize-run` / `run-dir` / `auto-resolve`)
 - `harness/run_review.py` — review 엔진 (`--auto-review` 호출 대상)
 - workflow skill 진입점 (input 정형화 + Loop 추천) — `skills/<skill>/SKILL.md` (예: impl-loop / design). 운영 보조 command 는 `commands/<command>.md`.
