@@ -167,6 +167,7 @@ def record_eval_case_result(
     failure_stage: str = "",
     failure_detail: str = "",
     token_estimate_basis: str = "",
+    usage: Optional[Dict[str, Any]] = None,
     cwd: Optional[Path] = None,
     base_dir: Optional[Path] = None,
 ) -> None:
@@ -198,7 +199,50 @@ def record_eval_case_result(
     ):
         if numeric_value is not None:
             event[key] = max(int(numeric_value), 0)
+    if usage:
+        event["usage"] = usage
     append_event(event, cwd=cwd, base_dir=base_dir)
+
+
+_USAGE_TOKEN_KEYS = (
+    "input_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+    "output_tokens",
+)
+
+
+def sum_usage_files(paths: list[str]) -> Optional[Dict[str, Any]]:
+    """`claude -p --output-format json` 호출별 usage 파일을 합산한다. 읽을 수 없거나 usage 가 없는 파일은 건너뛴다."""
+    total: Dict[str, Any] = {"calls": 0, **{key: 0 for key in _USAGE_TOKEN_KEYS}}
+    cost = 0.0
+    turns = 0
+    for path in paths:
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        usage = data.get("usage")
+        if not isinstance(usage, dict):
+            continue
+        for key in _USAGE_TOKEN_KEYS:
+            value = usage.get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                total[key] += max(value, 0)
+        value = data.get("total_cost_usd")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            cost += max(float(value), 0.0)
+        value = data.get("num_turns")
+        if isinstance(value, int) and not isinstance(value, bool):
+            turns += max(value, 0)
+        total["calls"] += 1
+    if not total["calls"]:
+        return None
+    total["total_cost_usd"] = round(cost, 8)
+    total["num_turns"] = turns
+    return total
 
 
 def _candidate_log_paths(cwd: Optional[Path], base_dir: Optional[Path]) -> list[Path]:
@@ -273,6 +317,7 @@ def _build_parser() -> argparse.ArgumentParser:
         evaluation.add_argument(f"--{name}", type=int, default=None)
     for name in ("report-file", "judge-file", "model", "failure-stage", "failure-detail", "token-estimate-basis", "cwd", "base-dir"):
         evaluation.add_argument(f"--{name}", default="")
+    evaluation.add_argument("--usage-file", action="append", default=[])
     return parser
 
 
@@ -307,6 +352,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             failure_stage=args.failure_stage,
             failure_detail=args.failure_detail,
             token_estimate_basis=args.token_estimate_basis,
+            usage=sum_usage_files(args.usage_file),
             cwd=cwd,
             base_dir=base_dir,
         )

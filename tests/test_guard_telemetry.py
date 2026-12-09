@@ -10,6 +10,7 @@ from pathlib import Path
 
 from harness.guard_telemetry import (
     TELEMETRY_NAME,
+    main as guard_telemetry_main,
     read_events,
     record_eval_case_result,
     record_guard_hit,
@@ -73,6 +74,84 @@ class ReceiptContractTests(unittest.TestCase):
             self.assertEqual(len(event["failure_stage"]), 80)
             self.assertEqual(event["llm_turns"], 2)
             self.assertEqual(event["failure_detail"], "failed cleanly")
+
+    def test_record_eval_cli_sums_actual_usage_files(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = root / "report.usage.json"
+            second = root / "judge.usage.json"
+            broken = root / "broken.usage.json"
+            first.write_text(
+                json.dumps(
+                    {
+                        "usage": {
+                            "input_tokens": 2,
+                            "cache_creation_input_tokens": 100,
+                            "cache_read_input_tokens": 50,
+                            "output_tokens": 30,
+                        },
+                        "total_cost_usd": 0.125,
+                        "num_turns": 3,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            second.write_text(
+                json.dumps(
+                    {
+                        "usage": {"input_tokens": 1, "output_tokens": 4},
+                        "total_cost_usd": 0.25,
+                        "num_turns": 1,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            broken.write_text("not json", encoding="utf-8")
+            no_usage = root / "no-usage.usage.json"
+            no_usage.write_text(json.dumps({"total_cost_usd": 9.0}), encoding="utf-8")
+
+            guard_telemetry_main(
+                [
+                    "record-eval",
+                    "--case",
+                    "case-a",
+                    "--passed",
+                    "--usage-file",
+                    str(first),
+                    "--usage-file",
+                    str(second),
+                    "--usage-file",
+                    str(broken),
+                    "--usage-file",
+                    str(no_usage),
+                    "--usage-file",
+                    str(root / "missing.usage.json"),
+                    "--base-dir",
+                    str(root),
+                ]
+            )
+
+            event = read_events(base_dir=root)[-1]
+            self.assertEqual(
+                event["usage"],
+                {
+                    "calls": 2,
+                    "input_tokens": 3,
+                    "cache_creation_input_tokens": 100,
+                    "cache_read_input_tokens": 50,
+                    "output_tokens": 34,
+                    "total_cost_usd": 0.375,
+                    "num_turns": 4,
+                },
+            )
+
+    def test_record_eval_without_usage_files_omits_usage(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            guard_telemetry_main(
+                ["record-eval", "--case", "case-a", "--failed", "--base-dir", str(root)]
+            )
+            self.assertNotIn("usage", read_events(base_dir=root)[-1])
 
     def test_reader_tolerates_invalid_rows_and_applies_window_and_limit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
