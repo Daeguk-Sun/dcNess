@@ -10,6 +10,8 @@ import tempfile
 import textwrap
 import unittest
 
+from tests.claude_stream_stub import write_claude_text_stub
+
 
 ROOT = Path(__file__).resolve().parents[1]
 CHAIN = ROOT / "scripts" / "dcness-implementation-chain"
@@ -61,7 +63,7 @@ class DirectHeadlessImplTests(unittest.TestCase):
     def _provider_bin(self, base: Path) -> Path:
         bin_dir = base / "bin"
         bin_dir.mkdir(exist_ok=True)
-        _write_executable(
+        write_claude_text_stub(
             bin_dir / "claude",
             """\
             #!/bin/sh

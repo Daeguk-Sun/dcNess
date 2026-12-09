@@ -163,12 +163,17 @@ class ValidatorTimeoutContractTests(unittest.TestCase):
         final_output = (
             "printf 'Validator prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > \"$out\"\n"
             if provider == "codex"
-            else "printf 'Validator prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'\n"
+            else "printf '%s\\n' '{\"type\":\"result\",\"result\":\"Validator prose\\n\\n결론: PASS\\nMUST FIX: 0\"}'\n"
+        )
+        progress_line = (
+            "  printf 'progress %s\\n' \"$i\"\n"
+            if provider == "codex"
+            else "  printf '{\"type\":\"assistant\",\"n\":%s}\\n' \"$i\"\n"
         )
         return (
             "i=0\n"
             "while [ \"$i\" -lt 6 ]; do\n"
-            "  printf 'progress %s\\n' \"$i\"\n"
+            + progress_line +
             "  sleep 0.25\n"
             "  i=$((i + 1))\n"
             "done\n"

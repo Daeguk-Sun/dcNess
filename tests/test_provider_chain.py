@@ -12,6 +12,7 @@ from pathlib import Path
 from harness import ledger
 from harness.prev_tasks import append as append_previous_task
 from harness.session_state import transition
+from tests.claude_stream_stub import write_claude_text_stub
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,7 +102,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
                 exec "$REAL_PYTHON" "$@"
                 """,
             )
-            _write_executable(
+            write_claude_text_stub(
                 bin_dir / "claude",
                 """\
                 #!/bin/sh
@@ -185,7 +186,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
 
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
-            _write_executable(
+            write_claude_text_stub(
                 bin_dir / "claude",
                 """\
                 #!/bin/sh
@@ -366,7 +367,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
 
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
-            _write_executable(
+            write_claude_text_stub(
                 bin_dir / "claude",
                 """\
                 #!/bin/sh
@@ -526,7 +527,8 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
 
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
-            _write_executable(bin_dir / binary_name, binary_script)
+            write_stub = write_claude_text_stub if binary_name == "claude" else _write_executable
+            write_stub(bin_dir / binary_name, binary_script)
 
             env = os.environ.copy()
             env.update(
@@ -596,7 +598,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
 
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
-            _write_executable(
+            write_claude_text_stub(
                 bin_dir / "claude",
                 """\
                 #!/bin/sh
@@ -713,7 +715,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
 
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
-            _write_executable(
+            write_claude_text_stub(
                 bin_dir / "claude",
                 """\
                 #!/bin/sh
@@ -772,7 +774,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
 
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
-            _write_executable(
+            write_claude_text_stub(
                 bin_dir / "claude",
                 """\
                 #!/bin/sh
@@ -847,7 +849,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
 
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
-            _write_executable(
+            write_claude_text_stub(
                 bin_dir / "claude",
                 """\
                 #!/bin/sh
@@ -922,7 +924,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
 
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
-            _write_executable(
+            write_claude_text_stub(
                 bin_dir / "claude",
                 """\
                 #!/bin/sh
@@ -1103,7 +1105,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
 
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
-            _write_executable(
+            write_claude_text_stub(
                 bin_dir / "claude",
                 """\
                 #!/bin/sh
@@ -1221,7 +1223,8 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
 
         bin_dir = tmp / "bin"
         bin_dir.mkdir()
-        _write_executable(bin_dir / binary_name, binary_script)
+        write_stub = write_claude_text_stub if binary_name == "claude" else _write_executable
+        write_stub(bin_dir / binary_name, binary_script)
 
         env = os.environ.copy()
         env.update(
@@ -1453,14 +1456,13 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
 
         bin_dir = tmp / "bin"
         bin_dir.mkdir()
-        (bin_dir / "claude").write_text(
+        write_claude_text_stub(
+            bin_dir / "claude",
             "#!/bin/sh\n"
             "cat >/dev/null\n"
             f"{mutation}\n"
             "printf 'Claude validator prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'\n",
-            encoding="utf-8",
         )
-        (bin_dir / "claude").chmod(0o755)
         helper = tmp / "dcness-helper"
         _write_helper(helper, helper_args, prose_capture)
 
@@ -1562,7 +1564,7 @@ class ClaudeValidatorStepLifecycleTests(unittest.TestCase):
             prompt_file.write_text("Review this implementation.\n", encoding="utf-8")
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
-            _write_executable(
+            write_claude_text_stub(
                 bin_dir / "claude",
                 """\
                 #!/bin/sh
@@ -1631,7 +1633,7 @@ class ImplementationChainTests(unittest.TestCase):
 
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
-            _write_executable(
+            write_claude_text_stub(
                 bin_dir / "claude",
                 """\
                 #!/bin/sh
@@ -1730,7 +1732,7 @@ class ImplementationChainTests(unittest.TestCase):
 
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
-            _write_executable(
+            write_claude_text_stub(
                 bin_dir / "claude",
                 """\
                 #!/bin/sh
@@ -1823,7 +1825,7 @@ class ImplementationChainTests(unittest.TestCase):
                 exit 42
                 """,
             )
-            _write_executable(
+            write_claude_text_stub(
                 bin_dir / "claude",
                 """\
                 #!/bin/sh
@@ -2513,7 +2515,7 @@ class ImplementationChainTests(unittest.TestCase):
 
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
-            _write_executable(
+            write_claude_text_stub(
                 bin_dir / "claude",
                 """\
                 #!/bin/sh
@@ -2572,7 +2574,7 @@ class ChainWorkerConclusionTests(unittest.TestCase):
 
         bin_dir = tmp / "bin"
         bin_dir.mkdir()
-        _write_executable(
+        write_claude_text_stub(
             bin_dir / "claude",
             f"""\
             #!/bin/sh
@@ -2728,7 +2730,7 @@ class ChainWorkerConclusionTests(unittest.TestCase):
                 printf 'env probe failed before any source edit\\n\\n결론: IMPLEMENTATION_ESCALATE\\nMUST FIX: 0\\n' > "$out"
                 """,
             )
-            _write_executable(
+            write_claude_text_stub(
                 bin_dir / "claude",
                 """\
                 #!/bin/sh
