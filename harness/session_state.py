@@ -1685,6 +1685,75 @@ def _active_worktree_root_for_prompt(*, cwd: Optional[Path] = None) -> Optional[
     return str(root_path) if _is_dcness_worktree_path(root_path) else None
 
 
+def _step_keys(steps: list) -> list:
+    """step 식별 키 목록. ts 는 초 단위라 같은 agent·mode·ts 가 겹치면 ledger 순서 번호로 구분한다."""
+    seen: Dict[tuple, int] = {}
+    keys = []
+    for agent, mode, ts in steps:
+        base = (agent, mode, ts)
+        keys.append(base + (seen.get(base, 0),))
+        seen[base] = seen.get(base, 0) + 1
+    return keys
+
+
+def _recorded_conclusions(
+    session_id: str, run_id: str, *, base_dir: Optional[Path] = None
+) -> Dict[tuple, str]:
+    """같은 run 의 앞선 요약 기록에 남은 step 결론 (step 식별 키 → 마지막 비어 있지 않은 결론)."""
+    path = _resolve_base(base_dir) / RUN_SUMMARIES_FILENAME
+    found: Dict[tuple, str] = {}
+    if not path.is_file():
+        return found
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(record, dict) or (
+            record.get("session_id"), record.get("run_id")
+        ) != (session_id, run_id):
+            continue
+        steps = [step for step in record.get("steps") or [] if isinstance(step, dict)]
+        keys = _step_keys([(st.get("agent"), st.get("mode"), st.get("ts")) for st in steps])
+        for key, step in zip(keys, steps):
+            if step.get("conclusion"):
+                found[key] = step["conclusion"]
+    return found
+
+
+def _summary_steps(
+    session_id: str, run_id: str, steps: list, *, base_dir: Optional[Path] = None
+) -> list:
+    """요약 기록용 step 목록.
+
+    결론은 step 이 끝날 때의 결론 줄 계약으로 읽혀야 한다. 7일 청소 직전 재기록이 지금의
+    계약으로 같은 보고를 다시 읽지 못하면, 같은 run 의 앞선 기록에 남은 결론을 그대로 쓴다.
+    앞선 기록도 없으면 빈 결론과 함께 판정 불가 사유를 남긴다. 사유는 보고 본문이 요약에
+    남지 않도록 공통 판정 오류 문구의 `:` 앞부분만 쓴다.
+    """
+    recorded: Optional[Dict[tuple, str]] = None
+    keys = _step_keys([(step.agent, step.mode, step.ts) for step in steps])
+    out = []
+    for key, step in zip(keys, steps):
+        item = {
+            "agent": step.agent,
+            "mode": step.mode,
+            "conclusion": step.conclusion_enum,
+            "ts": step.ts,
+        }
+        if not step.conclusion_enum:
+            if recorded is None:
+                recorded = _recorded_conclusions(session_id, run_id, base_dir=base_dir)
+            previous = recorded.get(key)
+            if previous:
+                item["conclusion"] = previous
+            else:
+                reason = (step.conclusion_error or "결론 줄 없음").split(":", 1)[0]
+                item["conclusion_error"] = reason.strip()
+        out.append(item)
+    return out
+
+
 def record_run_summary(
     session_id: str, run_id: str, *, base_dir: Optional[Path] = None
 ) -> bool:
@@ -1712,15 +1781,9 @@ def record_run_summary(
             "entry_point": started.get("entry_point") or started.get("mode"),
             "started_at": started.get("ts"),
             "finished_at": finished[-1].get("ts") if finished else None,
-            "steps": [
-                {
-                    "agent": step.agent,
-                    "mode": step.mode,
-                    "conclusion": step.conclusion_enum,
-                    "ts": step.ts,
-                }
-                for step in run_review.parse_steps(rdir)
-            ],
+            "steps": _summary_steps(
+                session_id, run_id, run_review.parse_steps(rdir), base_dir=base_dir
+            ),
             "events": [
                 {
                     key: event[key]
