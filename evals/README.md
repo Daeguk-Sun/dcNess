@@ -48,6 +48,12 @@ python3 evals/calibrate_judge.py /tmp/dcness-evals --golden /tmp/dcness-evals/ju
 python3 evals/calibrate_judge.py evals/calibration/core-incidents-v1 --golden evals/golden/core-incidents-v1.json --expect-golden-version core-incidents-v1-human-v1 --expect-subset-version core-incidents-v1
 ```
 
+검수·채점 기본 모델은 sonnet 이다. 행동 eval 은 릴리즈 전뿐 아니라 `agents/**`·`skills/**`
+지침을 고치는 PR 마다 머지 전에 돌므로 실행 횟수가 많다. 운영 모델(Opus 계열)로 돌리면 token
+비용이 크게 늘고, headless quota 도 메인 세션과 공유하므로 빨리 닳는다. 운영 모델 기준 판정이
+필요하면 `EVAL_MODEL=opus` 로 따로 돌린다. `evals/agent_effectiveness_measure.py` 의 `--model`
+기본값이 sonnet 인 것도 같은 이유다.
+
 `run.sh` 는 `(case, run)` 셀이 서로 독립인 점을 이용해 셀 단위로 병렬 실행한다. 셀 내부의
 report→judge 순서만 유지하고, 동시 셀 상한은 `EVAL_PARALLEL`(기본 4)로 조절한다.
 `EVAL_PARALLEL=1` 은 셀을 하나씩 도는 직렬 실행이며 병렬화 회귀가 의심될 때의 안전판이다.
