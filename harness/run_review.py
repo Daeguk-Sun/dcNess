@@ -188,6 +188,8 @@ class StepRecord:
     # 결론 줄 값만 표시하며 구형 보고는 판정 불가로 표시한다.
     # 을 표시 단계에서 추출. 부재 시 빈 문자열 (= sentinel 그대로 표시 fallback).
     conclusion_enum: str = ""
+    # 결론 줄을 읽지 못한 사유 (결론 줄 공통 판정의 오류 문구). 읽었으면 빈 문자열.
+    conclusion_error: str = ""
     # 같은 run finding의 재발 판정 근거로 ledger prose_file 경로를 보존한다.
     prose_file: str = ""
 
@@ -570,6 +572,7 @@ def parse_steps(
             prose_excerpt=rec.get("prose_excerpt", ""),
             prose_full=prose_full,
             conclusion_enum=result.conclusion,
+            conclusion_error=result.error,
             prose_file=str(prose_file or ""),
         ))
 

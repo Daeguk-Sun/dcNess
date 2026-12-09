@@ -12,9 +12,11 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from harness import session_state as state
 from harness.outcome_scorecard import build_scorecard
+from harness.report_conclusion import ReportConclusion
 
 SID = "11111111-2222-4333-8444-555555555555"
 RID = "run-aaaa0001"
@@ -124,6 +126,74 @@ class RunSummaryRetentionTests(unittest.TestCase):
         waste = self._process()["waste_signals"]
         self.assertEqual(waste["denominator"], 0)
         self.assertEqual(waste["status"], "측정 불가")
+
+    def test_cleanup_rerecord_keeps_conclusion_read_at_run_end(self) -> None:
+        # 재현 조건: run 종료 때 읽힌 결론을 7일 청소 직전 재기록이 다시 읽지 못하면
+        # (예: 결론 줄 계약이 바뀐 뒤 옛 보고) 마지막 기록의 결론이 빈 값으로 덮였다.
+        run_dir = self._run()
+        self.assertEqual(self._summaries()[-1]["steps"][0]["conclusion"], "FAIL")
+
+        unreadable = ReportConclusion("", None, "결론 줄 없음")
+        self._expire(run_dir)
+        with mock.patch("harness.run_review.parse_report", return_value=unreadable):
+            self.assertEqual(state.cleanup_stale_run_dirs(base_dir=self.base), 1)
+
+        last = self._summaries()[-1]["steps"][0]
+        self.assertEqual(last["conclusion"], "FAIL")
+        self.assertNotIn("conclusion_error", last)
+
+    def test_unreadable_conclusion_records_reason_instead_of_empty(self) -> None:
+        # 앞선 기록이 없는 run 의 결론을 지금 읽을 수 없으면 빈 결론 대신 판정 불가 사유를 남긴다.
+        self._run("run-aaaa0004")
+        (self.base / "run-summaries.jsonl").unlink()
+
+        unreadable = ReportConclusion("", None, "결론 줄 없음")
+        with mock.patch("harness.run_review.parse_report", return_value=unreadable):
+            self.assertTrue(state.record_run_summary(SID, "run-aaaa0004", base_dir=self.base))
+
+        step = self._summaries()[-1]["steps"][0]
+        self.assertEqual(step["conclusion"], "")
+        self.assertEqual(step["conclusion_error"], "결론 줄 없음")
+
+    def test_same_second_steps_keep_their_own_conclusions(self) -> None:
+        # ts 는 초 단위라 같은 agent·mode·ts 가 겹칠 수 있다. 앞선 결론은 ledger 순서대로 짝지어야 한다.
+        rid = "run-aaaa0005"
+        with mock.patch.object(state, "_now_iso", return_value="2026-12-01T00:00:00+00:00"):
+            state.transition(SID, "run_started", run_id=rid, base_dir=self.base, entry_point="impl")
+            run_dir = state.run_dir(SID, rid, base_dir=self.base, create=True)
+            for name, verdict, count in (("a.md", "FAIL", 1), ("b.md", "PASS", 0)):
+                prose = f"검토\n결론: {verdict}\nMUST FIX: {count}\n"
+                prose_path = run_dir / name
+                prose_path.write_text(prose, encoding="utf-8")
+                state.transition(
+                    SID, "step_completed", run_id=rid, base_dir=self.base,
+                    agent="impl-validator", mode=None, enum="PROSE_LOGGED",
+                    prose=prose, prose_path=prose_path,
+                )
+            state.transition(SID, "run_completed", run_id=rid, base_dir=self.base)
+        steps = self._summaries()[-1]["steps"]
+        self.assertEqual([step["conclusion"] for step in steps], ["FAIL", "PASS"])
+        self.assertEqual(steps[0]["ts"], steps[1]["ts"])
+
+        unreadable = ReportConclusion("", None, "결론 줄 없음")
+        with mock.patch("harness.run_review.parse_report", return_value=unreadable):
+            self.assertTrue(state.record_run_summary(SID, rid, base_dir=self.base))
+        self.assertEqual(
+            [step["conclusion"] for step in self._summaries()[-1]["steps"]], ["FAIL", "PASS"]
+        )
+
+    def test_unreadable_reason_does_not_keep_report_text(self) -> None:
+        # 공통 판정의 형식 오류 문구는 거부된 줄 전체를 담는다. 요약에는 사유만 남긴다.
+        self._run("run-aaaa0006")
+        (self.base / "run-summaries.jsonl").unlink()
+
+        malformed = ReportConclusion("", None, f"결론 줄 형식 오류: 결론: PASS {self.project}/x.md")
+        with mock.patch("harness.run_review.parse_report", return_value=malformed):
+            self.assertTrue(state.record_run_summary(SID, "run-aaaa0006", base_dir=self.base))
+
+        step = self._summaries()[-1]["steps"][0]
+        self.assertEqual(step["conclusion_error"], "결론 줄 형식 오류")
+        self.assertNotIn(str(self.project), json.dumps(self._summaries(), ensure_ascii=False))
 
     def test_summary_write_failure_does_not_block_run_completion(self) -> None:
         (self.base / "run-summaries.jsonl").mkdir(parents=True)
