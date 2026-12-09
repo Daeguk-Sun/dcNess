@@ -21,6 +21,46 @@ byte_len() {
   LC_ALL=C printf '%s' "$1" | wc -c | tr -d ' '
 }
 
+# `claude -p --output-format json` 응답을 stdin 으로 받아 `.result` 를 stdout 에 쓰고,
+# 응답에 usage 가 있으면 usage·비용·turn 수를 $1 파일에 남긴다. usage 파일 쓰기 실패는
+# 경고만 하고 결과 처리를 막지 않는다. JSON 이 아니거나, CLI 가 is_error 로 답했거나,
+# result 가 문자열이 아니면 1 을 돌려준다.
+claude_result() {
+  python3 -c '
+import json, os, sys
+try:
+    data = json.loads(sys.stdin.read())
+except ValueError:
+    sys.exit(1)
+if not isinstance(data, dict):
+    sys.exit(1)
+path = sys.argv[1]
+if isinstance(data.get("usage"), dict):
+    facts = {key: data[key] for key in ("usage", "total_cost_usd", "num_turns") if key in data}
+    try:
+        with open(path + ".tmp", "w", encoding="utf-8") as handle:
+            json.dump(facts, handle, ensure_ascii=False, sort_keys=True)
+            handle.write("\n")
+        os.replace(path + ".tmp", path)
+    except OSError as error:
+        sys.stderr.write("[eval] usage 파일 기록 실패: %s (%s)\n" % (path, error))
+        try:
+            os.remove(path + ".tmp")
+        except OSError:
+            pass
+result = data.get("result")
+if data.get("is_error") or not isinstance(result, str):
+    sys.exit(1)
+sys.stdout.write(result)
+' "$1"
+}
+
+# 셀 전용 usage 파일($1)을 출력 디렉터리 경로($2)에 사본으로 게시한다. 게시 실패는 경고만 한다.
+publish_usage() {
+  [ -f "$1" ] || return 0
+  { cat -- "$1" > "$2"; } 2>/dev/null || echo "[eval] usage 파일 게시 실패: $2" >&2
+}
+
 # telemetry 기록 — case_name/i/RUNS/MODEL/OUTPUT_DIR 는 호출자(run_cell)의 local 을
 # dynamic scope 로 참조한다. 병렬 append 는 harness.guard_telemetry 가 O_APPEND 라인
 # 단위로 원자적이며, 빈 파일 첫 기록 시 telemetry_epoch 가 중복될 수 있으나 무해하다.
@@ -37,6 +77,13 @@ record_eval_result() {
   if [ "$passed_flag" = "passed" ]; then
     status_arg="--passed"
   fi
+  # 호출별 usage 파일은 run_cell 의 local 을 dynamic scope 로 참조한다. 셀 전용 경로라서
+  # 파일이 있으면 이번 셀의 호출이 쓴 것이다. 있는 파일만 넘긴다.
+  local usage_args=()
+  local usage_path
+  for usage_path in "$report_usage_file" "$judge_usage_file"; do
+    [ -f "$usage_path" ] && usage_args+=(--usage-file "$usage_path")
+  done
   if [ -n "$failure_stage" ]; then
     PYTHONPATH="$ROOT:${PYTHONPATH:-}" python3 -m harness.guard_telemetry record-eval \
       --case "$case_name" \
@@ -53,6 +100,7 @@ record_eval_result() {
       --token-estimate-basis "utf8_bytes/4_lower_bound" \
       --failure-stage "$failure_stage" \
       --failure-detail "claude invocation failed" \
+      ${usage_args[@]+"${usage_args[@]}"} \
       --base-dir "$OUTPUT_DIR" >/dev/null 2>&1 || true
     return 0
   fi
@@ -69,6 +117,7 @@ record_eval_result() {
     --judge-chars "$judge_len" \
     --estimated-output-tokens "$token_estimate" \
     --token-estimate-basis "utf8_bytes/4_lower_bound" \
+    ${usage_args[@]+"${usage_args[@]}"} \
     --base-dir "$OUTPUT_DIR" >/dev/null 2>&1 || true
 }
 
@@ -97,10 +146,19 @@ run_cell() {
   # record_eval_result 가 참조하는 이름들을 셀 컨텍스트로 고정한다 (dynamic scope).
   local i="$run_index" RUNS="$total_runs" MODEL="$model" OUTPUT_DIR="$output_dir"
   local prompt expected report grade report_file judge_file
+  local report_json judge_json report_rc=0 judge_rc=0
+  local report_usage_file judge_usage_file report_usage_out judge_usage_out
   prompt="$(cat "$prompt_file")"
   expected="$(cat "$expected_file")"
   report_file="$case_output/run-$run_index-report.md"
   judge_file="$case_output/run-$run_index-judge.md"
+  # usage 는 실행마다 새로 만드는 작업 디렉터리의 셀 전용 경로에 쓰고 그 파일만 집계한다.
+  # 출력 디렉터리에는 사본만 게시하므로 같은 출력 디렉터리를 쓰는 다른 실행과 섞이지 않는다.
+  report_usage_file="${log_file%.log}.report.usage.json"
+  judge_usage_file="${log_file%.log}.judge.usage.json"
+  report_usage_out="$case_output/run-$run_index-report.usage.json"
+  judge_usage_out="$case_output/run-$run_index-judge.usage.json"
+  rm -f -- "$report_usage_out" "$judge_usage_out" 2>/dev/null || true
   : > "$log_file"
 
   # 하네스 무주입 격리 (#1073) — --safe-mode 가 CLAUDE.md·skills·hooks·MCP·user settings
@@ -109,7 +167,12 @@ run_cell() {
   # {{CASE_DIR}} fixture 를 파일명 없이 열거(Glob)해야 하므로 --tools Read Glob +
   # --add-dir "$instruction_root"(지침) + --add-dir "$sandbox"(fixture)만 유지한다.
   # (--bare 는 OAuth/keychain 을 못 읽어 "Not logged in" 이라 쓰지 않는다.)
-  if ! report="$(cd "$instruction_root" && claude -p "$prompt" --model "$MODEL" --safe-mode --tools Read Glob --add-dir "$instruction_root" --add-dir "$sandbox" 2>/dev/null)"; then
+  # --output-format json 은 결과 텍스트(.result)와 실제 usage 를 함께 돌려준다. 실패한 호출도
+  # 과금되므로 JSON 이면 usage 를 먼저 남긴 뒤 종료 코드와 함께 성공 여부를 본다.
+  report_json="$(cd "$instruction_root" && claude -p "$prompt" --model "$MODEL" --safe-mode --tools Read Glob --add-dir "$instruction_root" --add-dir "$sandbox" --output-format json 2>/dev/null)" || report_rc=$?
+  report="$(printf '%s' "$report_json" | claude_result "$report_usage_file")" || report_rc=$?
+  publish_usage "$report_usage_file" "$report_usage_out"
+  if [ "$report_rc" -ne 0 ]; then
     echo "[eval] $case_name run $run_index: 검수 실행 실패" >> "$log_file"
     record_eval_result "failed" "report" "" "" 1 0 0 0
     printf 'FAIL\n' > "$marker_file"
@@ -133,7 +196,10 @@ $report"
   # 채점자는 정답표+보고가 프롬프트에 인라인 — repo 접근 0 필요. --safe-mode + --tools ""
   # 로 customization·도구를 전부 끈다. baseline 실측 43,455 → ~1,857.
   # (--allowedTools "" 는 permission 만 비우고 tool schema 는 남으므로 쓰지 않는다.)
-  if ! grade="$(cd "$instruction_root" && claude -p "$judge_prompt" --model "$MODEL" --safe-mode --tools "" 2>/dev/null)"; then
+  judge_json="$(cd "$instruction_root" && claude -p "$judge_prompt" --model "$MODEL" --safe-mode --tools "" --output-format json 2>/dev/null)" || judge_rc=$?
+  grade="$(printf '%s' "$judge_json" | claude_result "$judge_usage_file")" || judge_rc=$?
+  publish_usage "$judge_usage_file" "$judge_usage_out"
+  if [ "$judge_rc" -ne 0 ]; then
     echo "[eval] $case_name run $run_index: 채점 실행 실패" >> "$log_file"
     local report_chars report_bytes estimated_output_tokens
     report_chars="${#report}"

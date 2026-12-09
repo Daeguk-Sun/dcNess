@@ -20,6 +20,61 @@ ROOT = Path(__file__).resolve().parents[1]
 EVALS = ROOT / "evals"
 
 
+# claude -p --output-format json 응답을 흉내 내는 wrapper. 각 테스트의 텍스트 fake
+# (`claude-text`)가 낸 출력을 `.result` 에 담고, 호출마다 고정 usage 를 붙인다.
+# run.sh 가 `--output-format json` 없이 부르면 64 로 실패해 회귀를 드러낸다.
+FAKE_USAGE = {
+    "input_tokens": 3,
+    "cache_creation_input_tokens": 5,
+    "cache_read_input_tokens": 7,
+    "output_tokens": 11,
+}
+FAKE_COST_USD = 0.25
+
+
+def _install_json_wrapper(bin_dir: Path) -> None:
+    emitter = bin_dir / "emit-claude-json.py"
+    emitter.write_text(
+        "\n".join(
+            [
+                "import json, sys",
+                "rc = int(sys.argv[2])",
+                "print(json.dumps({",
+                "    'type': 'result',",
+                "    'is_error': rc != 0,",
+                "    'result': sys.argv[1],",
+                "    'num_turns': 1,",
+                f"    'total_cost_usd': {FAKE_COST_USD!r},",
+                f"    'usage': {FAKE_USAGE!r},",
+                "}))",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    wrapper = bin_dir / "claude"
+    wrapper.write_text(
+        "\n".join(
+            [
+                "#!/usr/bin/env bash",
+                'dir="$(cd "$(dirname "$0")" && pwd)"',
+                "json=0",
+                "prev=''",
+                'for arg in "$@"; do',
+                '  if [ "$prev" = "--output-format" ] && [ "$arg" = "json" ]; then json=1; fi',
+                '  prev="$arg"',
+                "done",
+                '[ "$json" -eq 1 ] || exit 64',
+                'out="$("$dir/claude-text" "$@")"',
+                "rc=$?",
+                'python3 "$dir/emit-claude-json.py" "$out" "$rc"',
+                'exit "$rc"',
+            ]
+        ),
+        encoding="utf-8",
+    )
+    wrapper.chmod(wrapper.stat().st_mode | stat.S_IEXEC)
+
+
 class EvalsHarnessContractTests(unittest.TestCase):
     def test_runner_exists_and_parses(self) -> None:
         for name in ("run.sh", "run-core.sh"):
@@ -74,7 +129,7 @@ class EvalsHarnessContractTests(unittest.TestCase):
             bin_dir = tmp / "bin"
             out_dir = tmp / "output"
             bin_dir.mkdir()
-            fake_claude = bin_dir / "claude"
+            fake_claude = bin_dir / "claude-text"
             fake_claude.write_text(
                 "\n".join(
                     [
@@ -97,6 +152,7 @@ class EvalsHarnessContractTests(unittest.TestCase):
                 encoding="utf-8",
             )
             fake_claude.chmod(fake_claude.stat().st_mode | stat.S_IEXEC)
+            _install_json_wrapper(bin_dir)
             env = os.environ.copy()
             env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
             env["EVAL_CASES"] = "headless-prose-quality"
@@ -253,7 +309,7 @@ class EvalsHarnessContractTests(unittest.TestCase):
             bin_dir = tmp / "bin"
             out_dir = tmp / "eval-output"
             bin_dir.mkdir()
-            fake_claude = bin_dir / "claude"
+            fake_claude = bin_dir / "claude-text"
             fake_claude.write_text(
                 "\n".join(
                     [
@@ -276,6 +332,7 @@ class EvalsHarnessContractTests(unittest.TestCase):
                 encoding="utf-8",
             )
             fake_claude.chmod(fake_claude.stat().st_mode | stat.S_IEXEC)
+            _install_json_wrapper(bin_dir)
 
             env = os.environ.copy()
             env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
@@ -316,7 +373,7 @@ class EvalsHarnessContractTests(unittest.TestCase):
             bin_dir = tmp / "bin"
             out_dir = tmp / "eval-output"
             bin_dir.mkdir()
-            fake_claude = bin_dir / "claude"
+            fake_claude = bin_dir / "claude-text"
             fake_claude.write_text(
                 "\n".join(
                     [
@@ -339,6 +396,7 @@ class EvalsHarnessContractTests(unittest.TestCase):
                 encoding="utf-8",
             )
             fake_claude.chmod(fake_claude.stat().st_mode | stat.S_IEXEC)
+            _install_json_wrapper(bin_dir)
 
             env = os.environ.copy()
             env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
@@ -375,7 +433,7 @@ class EvalsHarnessContractTests(unittest.TestCase):
             bin_dir = tmp / "bin"
             out_dir = tmp / "eval-output"
             bin_dir.mkdir()
-            fake_claude = bin_dir / "claude"
+            fake_claude = bin_dir / "claude-text"
             fake_claude.write_text(
                 "\n".join(
                     [
@@ -387,6 +445,7 @@ class EvalsHarnessContractTests(unittest.TestCase):
                 encoding="utf-8",
             )
             fake_claude.chmod(fake_claude.stat().st_mode | stat.S_IEXEC)
+            _install_json_wrapper(bin_dir)
 
             env = os.environ.copy()
             env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
@@ -417,7 +476,7 @@ class EvalsHarnessContractTests(unittest.TestCase):
             bin_dir = tmp / "bin"
             out_dir = tmp / "eval-output"
             bin_dir.mkdir()
-            fake_claude = bin_dir / "claude"
+            fake_claude = bin_dir / "claude-text"
             fake_claude.write_text(
                 "\n".join(
                     [
@@ -440,6 +499,7 @@ class EvalsHarnessContractTests(unittest.TestCase):
                 encoding="utf-8",
             )
             fake_claude.chmod(fake_claude.stat().st_mode | stat.S_IEXEC)
+            _install_json_wrapper(bin_dir)
 
             env = os.environ.copy()
             env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
@@ -461,7 +521,230 @@ class EvalsHarnessContractTests(unittest.TestCase):
             text = telemetry[0].read_text(encoding="utf-8")
             self.assertIn('"failure_stage":"judge"', text)
             self.assertIn('"llm_turns":2', text)
+            self.assertIn('"calls":2', text)
             self.assertIn('"token_estimate_basis":"utf8_bytes/4_lower_bound"', text)
+
+    def test_runner_records_actual_usage_from_json_output(self) -> None:
+        """claude -p JSON 의 실제 usage·비용을 호출별 파일과 telemetry 에 남긴다."""
+        with TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir = tmp / "bin"
+            out_dir = tmp / "eval-output"
+            bin_dir.mkdir()
+            self._write_fake_claude(bin_dir, self._verdict_fake("PASS"))
+            result = self._run_eval(
+                {
+                    "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                    "EVAL_OUTPUT_DIR": str(out_dir),
+                    "EVAL_CASES": "headless-prose-quality",
+                },
+                timeout=30,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            case_dir = out_dir / "headless-prose-quality"
+            report = (case_dir / "run-1-report.md").read_text(encoding="utf-8")
+            self.assertEqual(report, "blind report with concrete evidence\n")
+            judge = (case_dir / "run-1-judge.md").read_text(encoding="utf-8")
+            self.assertIn("RESULT: PASS", judge)
+            for stage in ("report", "judge"):
+                with self.subTest(stage=stage):
+                    usage = json.loads(
+                        (case_dir / f"run-1-{stage}.usage.json").read_text(encoding="utf-8")
+                    )
+                    self.assertEqual(usage["usage"], FAKE_USAGE)
+                    self.assertEqual(usage["total_cost_usd"], FAKE_COST_USD)
+                    self.assertEqual(usage["num_turns"], 1)
+
+            events = [
+                json.loads(line)
+                for line in (out_dir / "guard-telemetry.jsonl").read_text(encoding="utf-8").splitlines()
+            ]
+            event = [row for row in events if row.get("kind") == "eval_case_result"][-1]
+            self.assertEqual(
+                event["usage"],
+                {
+                    "calls": 2,
+                    "input_tokens": 6,
+                    "cache_creation_input_tokens": 10,
+                    "cache_read_input_tokens": 14,
+                    "output_tokens": 22,
+                    "total_cost_usd": 0.5,
+                    "num_turns": 2,
+                },
+            )
+            self.assertIn("estimated_output_tokens", event)
+
+    def test_runner_treats_non_json_output_as_report_failure(self) -> None:
+        """JSON 이 아닌 응답은 결과 텍스트로 쓰지 않고 검수 실행 실패로 기록한다."""
+        with TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir = tmp / "bin"
+            out_dir = tmp / "eval-output"
+            bin_dir.mkdir()
+            fake_claude = bin_dir / "claude"
+            fake_claude.write_text(
+                "#!/usr/bin/env bash\nprintf 'plain text, not json\\n'\n",
+                encoding="utf-8",
+            )
+            fake_claude.chmod(fake_claude.stat().st_mode | stat.S_IEXEC)
+            result = self._run_eval(
+                {
+                    "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                    "EVAL_OUTPUT_DIR": str(out_dir),
+                    "EVAL_CASES": "headless-prose-quality",
+                },
+                timeout=30,
+            )
+
+            self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+            case_dir = out_dir / "headless-prose-quality"
+            self.assertFalse((case_dir / "run-1-report.md").exists())
+            self.assertFalse((case_dir / "run-1-report.usage.json").exists())
+            text = (out_dir / "guard-telemetry.jsonl").read_text(encoding="utf-8")
+            self.assertIn('"failure_stage":"report"', text)
+            self.assertNotIn('"usage"', text)
+
+    def _last_eval_event(self, out_dir: Path) -> dict:
+        events = [
+            json.loads(line)
+            for line in (out_dir / "guard-telemetry.jsonl").read_text(encoding="utf-8").splitlines()
+        ]
+        return [row for row in events if row.get("kind") == "eval_case_result"][-1]
+
+    def test_rerun_in_same_output_dir_does_not_reuse_previous_usage(self) -> None:
+        """같은 출력 디렉터리 재실행에서 이전 호출의 usage 파일을 새 결과에 합산하지 않는다."""
+        with TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir = tmp / "bin"
+            out_dir = tmp / "eval-output"
+            bin_dir.mkdir()
+            env = {
+                "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                "EVAL_OUTPUT_DIR": str(out_dir),
+                "EVAL_CASES": "headless-prose-quality",
+            }
+            self._write_fake_claude(bin_dir, self._verdict_fake("PASS"))
+            first = self._run_eval(env, timeout=30)
+            self.assertEqual(first.returncode, 0, first.stderr + first.stdout)
+            self.assertIn("usage", self._last_eval_event(out_dir))
+
+            (bin_dir / "claude").write_text(
+                "#!/usr/bin/env bash\nprintf 'plain text, not json\\n'\n",
+                encoding="utf-8",
+            )
+            second = self._run_eval(env, timeout=30)
+
+            self.assertEqual(second.returncode, 1, second.stderr + second.stdout)
+            event = self._last_eval_event(out_dir)
+            self.assertEqual(event["failure_stage"], "report")
+            self.assertNotIn("usage", event)
+            case_dir = out_dir / "headless-prose-quality"
+            self.assertFalse((case_dir / "run-1-report.usage.json").exists())
+            self.assertFalse((case_dir / "run-1-judge.usage.json").exists())
+
+    def test_undeletable_previous_usage_is_not_counted(self) -> None:
+        """이전 usage 파일을 지우지 못하면 그 파일을 이번 결과에 합산하지 않는다."""
+        with TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir = tmp / "bin"
+            out_dir = tmp / "eval-output"
+            bin_dir.mkdir()
+            env = {
+                "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                "EVAL_OUTPUT_DIR": str(out_dir),
+                "EVAL_CASES": "headless-prose-quality",
+            }
+            self._write_fake_claude(bin_dir, self._verdict_fake("PASS"))
+            first = self._run_eval(env, timeout=30)
+            self.assertEqual(first.returncode, 0, first.stderr + first.stdout)
+
+            (bin_dir / "claude").write_text(
+                "#!/usr/bin/env bash\nprintf 'plain text, not json\\n'\n",
+                encoding="utf-8",
+            )
+            case_dir = out_dir / "headless-prose-quality"
+            case_dir.chmod(0o555)
+            try:
+                second = self._run_eval(env, timeout=30)
+            finally:
+                case_dir.chmod(0o755)
+
+            self.assertEqual(second.returncode, 1, second.stderr + second.stdout)
+            event = self._last_eval_event(out_dir)
+            self.assertEqual(event["failure_stage"], "report")
+            self.assertNotIn("usage", event)
+
+    def test_unwritable_usage_path_keeps_eval_verdict(self) -> None:
+        """출력 디렉터리에 usage 사본을 쓰지 못해도 판정과 telemetry usage 는 그대로 남는다."""
+        with TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir = tmp / "bin"
+            out_dir = tmp / "eval-output"
+            bin_dir.mkdir()
+            case_dir = out_dir / "headless-prose-quality"
+            (case_dir / "run-1-report.usage.json").mkdir(parents=True)
+            (case_dir / "run-1-judge.usage.json").mkdir()
+            self._write_fake_claude(bin_dir, self._verdict_fake("PASS"))
+            result = self._run_eval(
+                {
+                    "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                    "EVAL_OUTPUT_DIR": str(out_dir),
+                    "EVAL_CASES": "headless-prose-quality",
+                },
+                timeout=30,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            report = (case_dir / "run-1-report.md").read_text(encoding="utf-8")
+            self.assertEqual(report, "blind report with concrete evidence\n")
+            event = self._last_eval_event(out_dir)
+            self.assertTrue(event["passed"])
+            self.assertEqual(event["usage"]["calls"], 2)
+            self.assertIn("usage 파일 게시 실패", result.stderr)
+            self.assertEqual(sorted(case_dir.glob("*.tmp")), [])
+
+    def test_json_without_usage_is_not_counted_as_measured_call(self) -> None:
+        """usage 가 없는 JSON 응답은 결과로 쓰되 0 비용 실측 호출로 세지 않는다."""
+        with TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir = tmp / "bin"
+            out_dir = tmp / "eval-output"
+            bin_dir.mkdir()
+            fake_claude = bin_dir / "claude"
+            fake_claude.write_text(
+                "\n".join(
+                    [
+                        "#!/usr/bin/env bash",
+                        "prompt=''",
+                        'while [ "$#" -gt 0 ]; do',
+                        '  case "$1" in -p) shift; prompt="$1" ;; esac',
+                        "  shift || true",
+                        "done",
+                        "if [[ \"$prompt\" == *'[정답표]'* ]]; then",
+                        "  printf '{\"type\":\"result\",\"result\":\"RESULT: PASS\"}'",
+                        "else",
+                        "  printf '{\"type\":\"result\",\"result\":\"blind report\"}'",
+                        "fi",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            fake_claude.chmod(fake_claude.stat().st_mode | stat.S_IEXEC)
+            result = self._run_eval(
+                {
+                    "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                    "EVAL_OUTPUT_DIR": str(out_dir),
+                    "EVAL_CASES": "headless-prose-quality",
+                },
+                timeout=30,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            case_dir = out_dir / "headless-prose-quality"
+            self.assertFalse((case_dir / "run-1-report.usage.json").exists())
+            self.assertFalse((case_dir / "run-1-judge.usage.json").exists())
+            self.assertNotIn("usage", self._last_eval_event(out_dir))
 
     def test_judge_prompt_distinguishes_minimum_enum_from_rigid_schema(self) -> None:
         """#906 — HPQ-5 must not mistake branch conclusion enum for schema demand."""
@@ -480,9 +763,10 @@ class EvalsHarnessContractTests(unittest.TestCase):
 
     @staticmethod
     def _write_fake_claude(bin_dir: Path, body_lines: list[str]) -> Path:
-        fake_claude = bin_dir / "claude"
+        fake_claude = bin_dir / "claude-text"
         fake_claude.write_text("\n".join(body_lines), encoding="utf-8")
         fake_claude.chmod(fake_claude.stat().st_mode | stat.S_IEXEC)
+        _install_json_wrapper(bin_dir)
         return fake_claude
 
     @staticmethod

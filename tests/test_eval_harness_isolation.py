@@ -61,6 +61,7 @@ class EvalHarnessIsolationTest(unittest.TestCase):
         self.assertNotIn('--add-dir "$ROOT"', r, "golden을 포함한 repo 전체 접근 금지")
         self.assertNotIn("--allowedTools", r, "permission-only 플래그로 schema 못 줄임")
         self.assertNotIn("--bare", r, "구독 인증 유지")
+        self.assertIn("--output-format json", r, "실제 usage 기록")
 
     def test_interrupts_exit_through_cleanup(self):
         self.assertIn("trap cleanup EXIT", self.src)
@@ -75,6 +76,7 @@ class EvalHarnessIsolationTest(unittest.TestCase):
         self.assertNotIn("--add-dir", j, "채점자는 repo 접근 불필요")
         self.assertNotIn("--allowedTools", j)
         self.assertNotIn("--bare", j)
+        self.assertIn("--output-format json", j, "실제 usage 기록")
 
 
 if __name__ == "__main__":

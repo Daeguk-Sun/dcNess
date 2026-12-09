@@ -77,12 +77,17 @@ Verify 슬롯을 사람이 도는 릴리즈 전 권고다.
 
 실행 산출물은 기본적으로 `.metrics/evals/run-<timestamp>-<pid>/`에 저장된다. 각 케이스
 디렉터리 아래 `run-<N>-report.md`는 블라인드 검수 보고, `run-<N>-judge.md`는 judge 채점
-출력이다. MISS가 나면 두 파일을 대조해 agent 결함인지 judge 결함인지 분리한다. 이 파일은
+출력이다. `run-<N>-report.usage.json`·`run-<N>-judge.usage.json`은 `claude -p --output-format json`
+응답의 실제 `usage`(입력·캐시 생성·캐시 읽기·출력 token), `total_cost_usd`, `num_turns`다.
+MISS가 나면 report와 judge 두 파일을 대조해 agent 결함인지 judge 결함인지 분리한다. 이 파일은
 [#875](https://github.com/alruminum/dcNess/issues/875)의 추세 집계와
 [#894](https://github.com/alruminum/dcNess/issues/894)의 judge 보정 입력으로 소비된다.
 동시에 `guard-telemetry.jsonl` 에 케이스별 `eval_case_result` 이벤트를 append 한다.
 이 이벤트에는 pass/fail 뿐 아니라 블라인드 검수와 judge 호출 2회를 기준으로 한
-`llm_turns`, 보고서/judge 출력 길이, 추정 출력 token 이 함께 기록된다.
+`llm_turns`, 보고서/judge 출력 길이, 추정 출력 token 이 함께 기록된다. 호출별 usage 파일이
+있으면 두 호출의 합계를 `usage`(`calls`, token 4종, `total_cost_usd`, `num_turns`)로 함께 남긴다.
+모델·effort 비교는 추정치가 아니라 이 `usage` 값으로 한다. 응답이 JSON 이 아니면 그 호출은 실행
+실패로 기록한다.
 dcNess source checkout의 repo-only `scripts/loop_diagnose.py`는 기본
 `.metrics/evals/**` receipt를 읽어 장기간 만점인 케이스를 **노후 후보**, 일부만 통과한
 케이스를 **flaky 후보**로 표시한다. 설치 runtime과 `/run-review`는 이 집계를 import하지
