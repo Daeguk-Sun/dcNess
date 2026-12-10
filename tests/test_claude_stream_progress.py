@@ -42,11 +42,18 @@ def _stub(body: str) -> str:
 
 
 def _progressing_body(result_text: str) -> str:
-    # 6 events 0.4s apart = ~2.4s total, longer than the 1s idle timeout.
+    # One content block streamed as 6 token deltas 0.4s apart (~2.4s), longer
+    # than the 1s idle timeout, before the block completes.
     body = _printf_line({"type": "system", "subtype": "init"})
     body += "i=0\nwhile [ \"$i\" -lt 6 ]; do\n  sleep 0.4\n"
-    body += "  " + _printf_line({"type": "assistant", "message": {"content": []}})
+    body += "  " + _printf_line(
+        {
+            "type": "stream_event",
+            "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "x"}},
+        }
+    )
     body += "  i=$((i + 1))\ndone\n"
+    body += _printf_line({"type": "assistant", "message": {"content": []}})
     body += _printf_line(
         {"type": "result", "subtype": "success", "is_error": False, "result": result_text}
     )
@@ -130,6 +137,10 @@ class ClaudeStreamProgressTests(unittest.TestCase):
                 else None,
                 "args": claude_args.read_text(encoding="utf-8") if claude_args.exists() else "",
                 "log": "\n".join(p.read_text(encoding="utf-8") for p in logs),
+                "event_modes": [
+                    p.stat().st_mode & 0o777
+                    for p in (project / ".dcness-work" / "headless-logs").rglob("*.events.jsonl")
+                ],
             }
 
     def test_stream_events_keep_long_run_alive_and_record_result_prose(self) -> None:
@@ -140,7 +151,9 @@ class ClaudeStreamProgressTests(unittest.TestCase):
                 self.assertEqual(out["prose"], FINAL_PROSE + "\n")
                 self.assertIn("--output-format stream-json", out["args"])
                 self.assertIn("--verbose", out["args"])
+                self.assertIn("--include-partial-messages", out["args"])
                 self.assertNotIn("idle timeout", out["log"])
+                self.assertEqual(out["event_modes"], [0o600])
 
     def test_no_events_no_output_still_stops_at_idle_timeout(self) -> None:
         for wrapper in (CLAUDE_WORKER, CLAUDE_VALIDATOR):
@@ -153,6 +166,19 @@ class ClaudeStreamProgressTests(unittest.TestCase):
     def test_empty_result_keeps_empty_prose_failure(self) -> None:
         body = _printf_line({"type": "system", "subtype": "init"}) + _printf_line(
             {"type": "result", "subtype": "success", "is_error": False, "result": ""}
+        )
+        for wrapper in (CLAUDE_WORKER, CLAUDE_VALIDATOR):
+            with self.subTest(wrapper=wrapper.name):
+                out = self._run(wrapper, body)
+                self.assertEqual(out["rc"], 1, out["stderr"])
+                self.assertIn("produced empty prose", out["stderr"])
+                self.assertIsNone(out["prose"])
+
+    def test_last_result_event_without_result_text_overrides_earlier_prose(self) -> None:
+        body = (
+            _printf_line({"type": "system", "subtype": "init"})
+            + _printf_line({"type": "result", "subtype": "success", "result": FINAL_PROSE})
+            + _printf_line({"type": "result", "subtype": "error_during_execution", "is_error": True})
         )
         for wrapper in (CLAUDE_WORKER, CLAUDE_VALIDATOR):
             with self.subTest(wrapper=wrapper.name):

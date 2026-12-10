@@ -25,7 +25,7 @@ Environment:
   DCNESS_CLAUDE_IDLE_TIMEOUT  Seconds without stdout/stderr progress. Default: 900.
 
 The wrapper runs Claude Code in print mode with hooks/plugins enabled:
-  claude -p --permission-mode dontAsk --allowedTools Read,Grep,Glob --output-format stream-json --verbose
+  claude -p --permission-mode dontAsk --allowedTools Read,Grep,Glob --output-format stream-json --verbose --include-partial-messages
 
 Each stream-json event counts as progress for DCNESS_CLAUDE_IDLE_TIMEOUT. The
 events are kept next to the raw log (*.events.jsonl); the final result text
@@ -229,6 +229,7 @@ CLAUDE_CMD=(
   --allowedTools Read,Grep,Glob
   --output-format stream-json
   --verbose
+  --include-partial-messages
 )
 
 run_claude_once() {
@@ -284,8 +285,9 @@ def child_env_without_nested_session_markers():
     return env, sorted(removed)
 
 def write_final_prose(events_path, output_path):
-    # stream-json ends with one {"type":"result"} event whose "result" field
-    # holds the same final text that --output-format text prints.
+    # The last {"type":"result"} event holds, in its "result" field, the same
+    # final text that --output-format text prints. A last result event without
+    # a string "result" leaves the prose empty.
     result = ""
     try:
         with open(events_path, encoding="utf-8", errors="replace") as stream:
@@ -294,12 +296,9 @@ def write_final_prose(events_path, output_path):
                     event = json.loads(line)
                 except ValueError:
                     continue
-                if (
-                    isinstance(event, dict)
-                    and event.get("type") == "result"
-                    and isinstance(event.get("result"), str)
-                ):
-                    result = event["result"]
+                if isinstance(event, dict) and event.get("type") == "result":
+                    value = event.get("result")
+                    result = value if isinstance(value, str) else ""
     except OSError:
         pass
     if result and not result.endswith("\n"):
@@ -328,7 +327,7 @@ def terminate(exit_code):
         proc.wait()
     sys.exit(exit_code)
 
-with open(prompt, "rb") as stdin, open(events, "wb") as stdout, open(log, "ab") as raw:
+with open(prompt, "rb") as stdin, os.fdopen(os.open(events, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as stdout, open(log, "ab") as raw:
     raw.write(("COMMAND: " + " ".join(cmd) + "\n").encode("utf-8", "replace"))
     raw.write(("EVENTS_LOG: " + events + "\n").encode("utf-8", "replace"))
     child_env, removed_env = child_env_without_nested_session_markers()
