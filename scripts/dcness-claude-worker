@@ -25,7 +25,11 @@ Environment:
                          before early kill. Default: 900.
 
 The wrapper runs Claude Code in print mode with hooks/plugins enabled:
-  claude -p --permission-mode acceptEdits --output-format text
+  claude -p --permission-mode acceptEdits --output-format stream-json --verbose --include-partial-messages
+
+Each stream-json event counts as progress for DCNESS_CLAUDE_IDLE_TIMEOUT. The
+events are kept next to the raw log (*.events.jsonl); the final result text
+is the prose.
 
 On success it validates changed paths against dcNess agent_boundary, reuses
 tdd-guard matching-test enforcement for Claude-changed implementation files,
@@ -197,6 +201,7 @@ TMP_PROSE="$(mktemp "${TMPDIR:-/tmp}/dcness-claude-worker-${AGENT}.XXXXXX")"
 TMP_PROMPT="$(mktemp "${TMPDIR:-/tmp}/dcness-claude-worker-prompt-${AGENT}.XXXXXX")"
 TMP_FAILURE_CAUSE="$(mktemp "${TMPDIR:-/tmp}/dcness-claude-worker-failure-${AGENT}.XXXXXX")"
 RAW_LOG="$RAW_LOG_DIR/claude-headless-${AGENT}${MODE:+-$MODE}-$$.log"
+EVENTS_LOG="${RAW_LOG%.log}.events.jsonl"
 dcness_write_headless_context_header "dcness-claude-worker" "$RAW_LOG"
 trap 'rm -f "$TMP_PROSE" "$TMP_PROMPT" "$TMP_FAILURE_CAUSE"' EXIT
 
@@ -293,13 +298,14 @@ fi
   fi
 } > "$TMP_PROMPT"
 
-CLAUDE_CMD=(claude -p --permission-mode acceptEdits --output-format text)
+CLAUDE_CMD=(claude -p --permission-mode acceptEdits --output-format stream-json --verbose --include-partial-messages)
 if [ -n "$CANONICAL_RUN_DIR" ]; then
   CLAUDE_CMD+=(--add-dir "$CANONICAL_RUN_DIR")
 fi
 
 run_claude_once() {
   python3 -c '
+import json
 import os
 import signal
 import subprocess
@@ -314,7 +320,8 @@ prompt = sys.argv[4]
 output = sys.argv[5]
 log = sys.argv[6]
 failure_cause = sys.argv[7]
-cmd = sys.argv[8:]
+events = sys.argv[8]
+cmd = sys.argv[9:]
 
 def child_env_without_nested_session_markers():
     env = os.environ.copy()
@@ -375,6 +382,28 @@ def git_status():
         )
     )
 
+def write_final_prose(events_path, output_path):
+    # The last {"type":"result"} event holds, in its "result" field, the same
+    # final text that --output-format text prints. A last result event without
+    # a string "result" leaves the prose empty.
+    result = ""
+    try:
+        with open(events_path, encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(event, dict) and event.get("type") == "result":
+                    value = event.get("result")
+                    result = value if isinstance(value, str) else ""
+    except OSError:
+        pass
+    if result and not result.endswith("\n"):
+        result += "\n"
+    with open(output_path, "w", encoding="utf-8") as out:
+        out.write(result)
+
 def file_size(path):
     try:
         return os.path.getsize(path)
@@ -396,8 +425,9 @@ def terminate(exit_code):
         proc.wait()
     sys.exit(exit_code)
 
-with open(prompt, "rb") as stdin, open(output, "wb") as stdout, open(log, "ab") as raw:
+with open(prompt, "rb") as stdin, os.fdopen(os.open(events, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as stdout, open(log, "ab") as raw:
     raw.write(("COMMAND: " + " ".join(cmd) + "\n").encode("utf-8", "replace"))
+    raw.write(("EVENTS_LOG: " + events + "\n").encode("utf-8", "replace"))
     child_env, removed_env = child_env_without_nested_session_markers()
     if removed_env:
         raw.write(("ENV_CLEARED: " + ",".join(removed_env) + "\n").encode("utf-8", "replace"))
@@ -419,17 +449,18 @@ with open(prompt, "rb") as stdin, open(output, "wb") as stdout, open(log, "ab") 
     started = time.monotonic()
     deadline = started + timeout
     last_progress = started
-    last_output_size = file_size(output)
+    last_output_size = file_size(events)
     last_log_size = file_size(log)
     last_status = git_status()
 
     while True:
         rc = proc.poll()
         if rc is not None:
+            write_final_prose(events, output)
             sys.exit(rc)
 
         now = time.monotonic()
-        output_size = file_size(output)
+        output_size = file_size(events)
         log_size = file_size(log)
         status = git_status()
         if (
@@ -459,7 +490,7 @@ with open(prompt, "rb") as stdin, open(output, "wb") as stdout, open(log, "ab") 
             terminate(124)
         sleep_for = min(1.0, max(0.05, deadline - now), max(0.05, idle_timeout - (now - last_progress)))
         time.sleep(sleep_for)
-' "$CLAUDE_TIMEOUT" "$CLAUDE_IDLE_TIMEOUT" "$PROJECT_ROOT" "$TMP_PROMPT" "$TMP_PROSE" "$RAW_LOG" "$TMP_FAILURE_CAUSE" "${CLAUDE_CMD[@]}"
+' "$CLAUDE_TIMEOUT" "$CLAUDE_IDLE_TIMEOUT" "$PROJECT_ROOT" "$TMP_PROMPT" "$TMP_PROSE" "$RAW_LOG" "$TMP_FAILURE_CAUSE" "$EVENTS_LOG" "${CLAUDE_CMD[@]}"
 }
 
 workspace_changed() {

@@ -13,6 +13,7 @@ import textwrap
 import unittest
 
 from harness import session_state
+from tests.claude_stream_stub import write_claude_text_stub
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -129,7 +130,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
         prompt_capture = base / "provider-prompt.md"
         bin_dir = base / "bin"
         bin_dir.mkdir(exist_ok=True)
-        _write_executable(
+        write_claude_text_stub(
             bin_dir / "claude",
             """\
             #!/bin/sh

@@ -17,6 +17,7 @@ from harness.provider_failure_cache import (
     emit_failure,
     record_failure,
 )
+from tests.claude_stream_stub import write_claude_text_stub
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -229,7 +230,7 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
             esac
             """,
         )
-        _write_executable(
+        write_claude_text_stub(
             bin_dir / "claude",
             """\
             #!/bin/sh
