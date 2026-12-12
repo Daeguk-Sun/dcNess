@@ -194,9 +194,8 @@ class BashPipelineSmokeTests(unittest.TestCase):
                 f"slim inject 에 '{forbidden}' 잔존 — 문서 선독 지시 회귀 (#596)",
             )
 
-    def test_session_start_injects_response_style(self) -> None:
-        """활성 프로젝트의 메인 Claude 대화 응답에 ASD-STE100 기반 간결 문체 지시를 주입한다.
-        적용 대상은 사용자 대화 응답으로 한정하고, 사용자 언어 유지와 지침 우선을 명시한다."""
+    def test_session_start_omits_response_style(self) -> None:
+        """활성 프로젝트에도 응답 문체 지시를 주입하지 않는다. 말투는 사용자 전역 지침에서만 정한다."""
         result = _run_bash_hook(
             "session-start.sh",
             {"sessionId": "smoke-ses-style"},
@@ -205,40 +204,10 @@ class BashPipelineSmokeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         ctx = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
 
-        self.assertIn("## 응답 문체", ctx)
-        self.assertIn("ASD-STE100", ctx)
-        for rule in (
-            "개조식 명사형 종결",
-            "결론 1줄 → 사용자 할 일·결정 → 근거",
-            "항목 하나에는 내용 하나만",
-            "근거는 하위 불릿",
-            "제목은 명사형",
-            "시퀀스 다이어그램",
-            "같은 대상은 처음부터 끝까지 같은 단어로",
-            "관용 표현과 비유",
-            "핵심 판단이나 결정 요청만 굵게",
-        ):
-            self.assertIn(rule, ctx, f"응답 문체 규칙 누락: {rule}")
-        # 금지 표현 5종 (#1317)
-        for forbidden in (
-            "질문형·말 거는 제목",
-            "작업 경위 문장",
-            "축약 표기",
-            "독자가 볼 수 없는 내부 번호",
-            "맞장구",
-        ):
-            self.assertIn(forbidden, ctx, f"금지 표현 누락: {forbidden}")
-        self.assertIn("나쁜 예", ctx)
-        self.assertIn("좋은 예", ctx)
-        # 적용 범위·우선순위 계약
-        self.assertIn("사용자에게 보내는 대화 응답", ctx)
-        self.assertIn("공유 문서", ctx)
-        self.assertIn("서브에이전트", ctx)
-        self.assertIn("commit/PR 본문", ctx)
-        self.assertIn("응답 언어는 바꾸지 않는다", ctx)
-        self.assertIn("사용자가 쓰는 언어", ctx)
-        self.assertIn("다른 언어는 그 언어의 간결한 bullet 형식", ctx)
-        self.assertIn("그 지침이 우선", ctx)
+        self.assertNotIn("응답 문체", ctx)
+        self.assertNotIn("ASD-STE100", ctx)
+        self.assertNotIn("개조식 명사형 종결", ctx)
+        self.assertIn("## 머지된 설계의 제품 동작 정정", ctx)
 
     def test_session_start_injects_merged_design_correction(self) -> None:
         """머지된 설계의 제품 동작을 정정할 때 영향 문서 목록 → 수정 뒤 점검 → 범위가 크면
@@ -262,7 +231,7 @@ class BashPipelineSmokeTests(unittest.TestCase):
             self.assertIn(rule, ctx, f"설계 정정 절차 누락: {rule}")
 
     def test_session_start_inactive_project_injects_nothing(self) -> None:
-        """비활성 프로젝트는 응답 문체 지시를 포함해 아무것도 주입하지 않는다."""
+        """비활성 프로젝트는 아무것도 주입하지 않는다."""
         whitelist = self.cwd / "empty-projects.json"
         whitelist.write_text('{"projects": []}')
         env = {
@@ -282,7 +251,6 @@ class BashPipelineSmokeTests(unittest.TestCase):
             timeout=10,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("응답 문체", result.stdout)
         self.assertEqual(result.stdout.strip(), "")
 
     def test_session_start_uses_index_pointer_when_section_exists(self) -> None:
