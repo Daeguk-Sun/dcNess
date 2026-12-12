@@ -10,6 +10,39 @@ _(다음 릴리즈 대기 항목 없음)_
 
 ---
 
+## v0.40.0 (2026-12-12)
+
+**커밋 범위**: `v0.39.0..v0.40.0` (머지 PR 5개 + 본 릴리즈 PR)
+**핵심 변경**: **SessionStart 응답 문체 지시를 지우고, Claude headless 실행이 정상 진행 중에 강제 종료되던 문제와 run 요약의 validator 결론 누락을 고친** minor 릴리즈.
+
+### 무엇이 바뀌나
+
+1. **SessionStart 응답 문체 블록 삭제** ([#1459](https://github.com/Daeguk-Sun/dcNess/pull/1459) Closes [#1458](https://github.com/Daeguk-Sun/dcNess/issues/1458))
+   - 활성 프로젝트 SessionStart 가 더 이상 응답 문체(개조식 명사형 종결 등) 지시를 넣지 않음. 말투는 사용자 전역 지침에서만 정함
+   - 다른 SessionStart 블록의 내용·순서는 그대로임
+2. **Claude headless worker·validator idle timeout 진행 신호** ([#1454](https://github.com/Daeguk-Sun/dcNess/pull/1454) Closes [#1445](https://github.com/Daeguk-Sun/dcNess/issues/1445))
+   - `--output-format stream-json --verbose --include-partial-messages` 로 실행하고, 이벤트 파일(`*.events.jsonl`, 권한 0600) 크기 변화를 진행 신호로 씀
+   - 끝나면 마지막 result 이벤트의 텍스트를 기존 prose 파일에 씀. prose 형식·결론 줄 검사·환경변수 의미는 그대로임
+3. **run 요약의 validator 결론 누락 수정** ([#1453](https://github.com/Daeguk-Sun/dcNess/pull/1453) Closes [#1448](https://github.com/Daeguk-Sun/dcNess/issues/1448))
+   - 7일 청소 직전 재기록이 결론을 다시 읽지 못하면 같은 run 의 앞선 기록에 남은 결론을 씀. 앞선 기록도 없으면 `conclusion_error` 로 판정 불가 사유를 남김
+4. **중단된 journey 실행의 receipt** ([#1443](https://github.com/Daeguk-Sun/dcNess/pull/1443))
+   - 시나리오가 하나 끝날 때마다 receipt 를 다시 씀(`completed=false`, `partial=true`). 끝까지 가지 않은 receipt 는 Epic 요약·scorecard 집계에서 뺌
+   - 중단된 실행을 읽고 남은 시나리오만 이어서 실행하는 판단 기준을 문서에 둠
+5. **기타**
+   - 행동 eval 기본 모델이 sonnet 인 이유(실행 빈도와 비용)를 eval 문서에 적음 ([#1451](https://github.com/Daeguk-Sun/dcNess/pull/1451))
+
+### 사람 확인 대기 (릴리즈 차단 아님)
+
+- 새 세션 대화 답변이 사용자 전역 지침대로 나오는지 ([#1458](https://github.com/Daeguk-Sun/dcNess/issues/1458))
+- 외부 활성 프로젝트에서 긴 Claude validator 실행 1회가 강제 종료 없이 끝나는지 ([#1445](https://github.com/Daeguk-Sun/dcNess/issues/1445))
+- 다음 impl run 과 그 run 의 7일 청소 뒤에도 impl-validator 결론이 요약 기록에 남는지 ([#1448](https://github.com/Daeguk-Sun/dcNess/issues/1448))
+
+### 자기개선 점검 기록
+
+- 소멸 후보 없음
+
+---
+
 ## v0.39.0 (2026-12-08)
 
 **커밋 범위**: `v0.38.0..v0.39.0` (머지 PR 15개 + 본 릴리즈 PR)
