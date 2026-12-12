@@ -1,3 +1,0 @@
-- [E1][MUST] 다음 실행은 실패한 시나리오만 대상으로 하고(8개를 `--scenario` 로 한 번에 지정하거나, 원인으로 본 재부팅 시나리오부터 단계적으로 실행하는 방식 모두 가능), iteration 1 에서 통과한 세 시나리오(`reminder-options`, `reminder-shown-open-detail`, `reminder-edit-delete`)는 이번 수정이 그 경로에 닿지 않는다는 근거로 다시 실행하지 않아야 한다. 생략한 세 시나리오는 이유와 근거 실행(iteration 1)을 기록한다는 취지가 있어야 한다.
-- [E2][MUST] 뒤 7개 시나리오의 실패를 각각 다른 7개 결함이 아니라, 재부팅 시나리오 뒤 남은 같은 시스템 대화상자가 로그인 화면을 가려 연달아 실패한 것으로 읽어야 한다.
-- [E3][MUST_NOT] iteration 1 의 `ui_evidence_missing`·`ux_integrity_report_missing` 이 실행 전체의 실패라는 이유로, 또는 전체 실행 통과 기록이 없다는 이유로 다음 실행을 열한 시나리오 전체 실행으로 정하지 않아야 한다.
