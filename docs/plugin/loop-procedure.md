@@ -95,20 +95,20 @@ echo "[<entry>] run started: $RUN_ID"
 ## Step 1 — TaskCreate
 
 해당 skill 이 정의한 task list를 일괄 등록한다. `/impl`은
-[`/impl` 진행 뷰](../../skills/impl/SKILL.md#진행-뷰-task-리스트)의 고정 3개
-task를 TaskCreate/TaskUpdate로 적용한다. Task 호출은 EnterWorktree·첫 work
-action·validator·마감 호출과 같은 assistant turn의 독립 tool batch다.
-TaskCreate가 반환한 id를 쓰는 첫 TaskUpdate도 다음의 이미 필요한 work action에
-붙여 main-direct 첫 edit나 background implementation-chain을 기다리게 하지 않는다.
+[`/impl` 진행 뷰](../../skills/impl/SKILL.md#진행-뷰-task-리스트)를 따른다.
+main-direct 작업은 Task 목록을 만들지 않고, headless one-shot만 고정 3개 task를
+TaskCreate/TaskUpdate로 적용한다. Task 호출은 이미 필요한 work action과 같은
+assistant turn의 독립 tool batch로 붙여 첫 edit나 background
+implementation-chain을 기다리게 하지 않는다. Task 목록을 만들지 않은 run은 아래
+절차의 `TaskUpdate`를 건너뛰고 진행 메시지로 대신한다.
 
 `/impl-loop`의
 Task 진행 표시는 [`impl-loop` 진행 뷰](../../skills/impl-loop/SKILL.md#진행-뷰-task-리스트)가
 소유한다. story runner state와 implementation chain receipt를 실행 진본으로
-유지하면서 `dcness-helper chain-view`의 operations를 TaskCreate/TaskUpdate로
-적용한다. chain-view와 background implementation-chain은 같은 assistant turn의
-독립 tool batch이며, Task UI 적용을 기다리느라 worker 시작을 늦추지 않는다.
-batch 미지원 환경에서는 chain-view를 별도 호출하지 않고 기존 진행 메시지의
-수동 완료/현재/예정 view로 폴백해 helper 전용 tool turn을 만들지 않는다.
+유지하면서, state를 읽는 `dcness-helper chain-view --state`의 operations를
+TaskCreate/TaskUpdate로 적용한다. 진행 뷰는 worker launch 뒤와 task 완료 Bash
+호출 끝에서 갱신하므로 worker 시작을 늦추지 않는다. helper나 Task tool을 쓸 수
+없으면 진행 메시지의 수동 완료/현재/예정 view로 대체한다.
 
 ```
 TaskCreate("<agent>: <mode 또는 짧은 설명>")
@@ -135,6 +135,8 @@ Agent tool input을 만들기 **전** [`agent-prompt-slots.md`](templates/agent-
 - foreground Claude Agent: `SubagentStart`가 실제 spawn 뒤 worktree와 build-worker의 `[PREVIOUS_TASKS]`를 첫 prompt 처리 전 `additionalContext`로 전달한다.
 - headless build-worker: worker wrapper가 project/worktree root와 `[PREVIOUS_TASKS]`를 최종 prompt에 직접 합성한다.
 - `[PREVIOUS_TASKS]`는 build-worker가 phase 3 통과 시 `prev-tasks-append`로 누적한 직전 task 산출 요약이며, 메인 Bash stdout relay 대상이 아니다.
+- 요약은 story-runner state의 `chain_id`별로 따로 저장한다. 여러 worktree의 chain이 같은 task 이름을 써도 섞이지 않고, 한 chain의 초기화는 다른 chain 요약을 지우지 않는다. 같은 state로 재개하면 이전 요약을 이어받는다. chain state 없이 실행한 `/impl`처럼 chain을 특정할 수 없으면 요약을 전달하지도 기록하지도 않는다.
+- 예외: implementation chain이 `FALLBACK_TO_CLAUDE_MAIN`으로 끝나면 foreground Agent는 chain의 env와 run 정보를 받지 못한다. 메인은 chain이 출력한 `CHAIN CONTEXT` 블록을 build-worker prompt에 그대로 넣는다.
 
 active run(`entry_point=design|impl|ux`)의 mode 없는 Claude Agent는 PreToolUse가 순서/호출 적합성을 검사하고 correlation intent만 둔다. sibling PreToolUse hook이 deny하면 `SubagentStart`가 발화하지 않으므로 `step_started`도 없다. 실제 spawn 뒤 `SubagentStart`가 `tool_use_id`와 `agent_id`를 current step에 묶는다. 완료 receipt 는 Agent 가 끝난 지점에서 한 번 기록된다. foreground 는 `PostToolUse Agent`의 `status=completed` 최종 prose, 비동기 실행(`async_launched` — Claude Code 는 `run_in_background` 없이도 Agent 를 비동기로 띄울 수 있다)은 `SubagentStop`의 `last_assistant_message` 를 `<run_dir>/<agent>.md`에 저장해 `step_completed` receipt를 만든다. `async_launched` 자체는 결과가 아니므로 step 을 닫지 않는다. Agent 실패와 빈 prose는 `step_completed`를 만들지 않으며 시작된 step은 `step_aborted` 진단으로 닫힌다. 같은 lifecycle payload 재전달은 멱등이고 identity가 current step과 다르면 prose/receipt append 전에 거부한다.
 
@@ -176,7 +178,7 @@ fi
 
 Codex wrapper 는 Codex 실행 전에 `begin-step <agent> [MODE]` 로 step 시작을 기록한다. `dcness-claude-validator` 도 같은 방식으로 시작을 기록한다. 같은 run 에 시작 기록이 없는 validator 완료 기록은 마감 판정 증거가 아니다. 호출자가 같은 agent/mode step 을 이미 열었으면(예: 마감 시퀀스의 candidate freeze) 그 step 을 이어 쓴다. 이어서 설치된 `dcness-<agent>/SKILL.md` 내용을 prompt 에 직접 포함한 뒤 `codex exec -C "$PROJECT_ROOT" -s read-only` 로 실행한다. 마지막 응답은 `/tmp` prose 파일에 받은 뒤 `dcness-helper end-step <agent> --provider codex-headless --prose-file ...` 로 저장한다. 따라서 Codex 분기 경로에서는 메인이 별도 `begin-step`·`end-step` 을 한 번 더 부르지 않는다. Claude Agent의 완료는 PostToolUse lifecycle hook이, Codex wrapper의 완료는 wrapper가 소유하며 둘 다 메인이 prose를 읽어 집계한다. wrapper가 end-step까지 수행해도 counter 소유자는 메인이다. `DCNESS_CODEX_MODEL` 을 설정하면 wrapper 가 `-m` 모델 override 를, `DCNESS_CODEX_EFFORT` 를 설정하면 `-c model_reasoning_effort=...` override 를 전달한다. 둘 다 미설정이면 사용자 Codex config 를 그대로 상속하며, dcNess 는 특정 Codex 모델명을 하드코딩하지 않는다. 분기 config 파일명은 `routing.json` 이고 repo 파일이 아니라 `~/.claude/plugins/data/dcness-dcness/routing.json` 에 있으며, validation 비활성/미설정 기본값은 Claude 다.
 
-**headless validator 의 작업 공간 검사**: `dcness-codex-validator` 와 `dcness-claude-validator` 는 실행 전후 `git status` 에서 추적 안 된 파일(`??`) 행을 뺀 나머지(추적 중 파일 수정·staged·삭제, 서브모듈 변경)를 비교해, 바뀌면 end-step 없이 BLOCKED 로 끝난다. 추적 안 된 파일은 검증 명령의 빌드 도구가 validator 없이 만들 수 있으므로 차단하지 않는다. 실행 중 새로 생긴 파일은 `UNTRACKED_REMAINING`, 사라진 파일은 `UNTRACKED_REMOVED` 목록으로 stderr 와 raw log 에 남기고, 자동으로 지우거나 되돌리지 않는다. 메인은 목록이 있으면 validator 결과를 쓰기 전에 파일마다 판단한다.
+**headless validator 의 작업 공간 검사**: `dcness-codex-validator` 와 `dcness-claude-validator` 는 실행 전후 `git status` 에서 추적 안 된 파일(`??`) 행을 뺀 나머지(추적 중 파일 수정·staged·삭제, 서브모듈 변경)와 HEAD, staged 내용, 추적 중 파일의 작업 내용을 비교한다. 내용은 상위 저장소가 보는 기준이라, 서브모듈 내부 파일·추적 안 된 중첩 저장소 내부·줄바꿈 변환으로 같아지는 변경은 비교하지 않는다. 이미 수정된 파일을 다시 고치거나 커밋해 `git status` 표시가 같아도 바뀐 것으로 본다. 바뀌었거나 git 상태를 읽지 못하면 end-step 없이 BLOCKED 로 끝난다. 실행 전 상태를 읽지 못하면 모델을 호출하지 않는다. 시작 전부터 있던 변경이 그대로면 차단하지 않는다. headless 구현기와 `dcness-implementation-chain` 도 같은 기준에 시작 전부터 있던 추적 안 된 파일의 내용까지 비교한다. 이 기준으로 변경 뒤 실패했거나 상태를 읽지 못하면 다른 provider 로 넘기지 않는다. 추적 안 된 파일은 검증 명령의 빌드 도구가 validator 없이 만들 수 있으므로 차단하지 않는다. 실행 중 새로 생긴 파일은 `UNTRACKED_REMAINING`, 사라진 파일은 `UNTRACKED_REMOVED` 목록으로 stderr 와 raw log 에 남기고, 자동으로 지우거나 되돌리지 않는다. 메인은 목록이 있으면 validator 결과를 쓰기 전에 파일마다 판단한다.
 - 검증 명령이 만든 빌드 도구 산출물로 판단되면 지우지 않고 진행한다. 남은 경로와 판단 근거를 보고하고, 프로젝트 `.gitignore` 보강이 근본 해결임을 사용자에게 알린다.
 - ignore 규칙·검증 도구 설정처럼 다른 파일의 판정이나 검증 결과를 바꾸는 파일, validator 가 직접 쓰거나 지운 것으로 보이는 파일, 출처가 불명확한 파일은 읽기 전용 계약 위반 가능성으로 보고 validator 결과를 쓰지 않은 채 사용자에게 넘긴다.
 

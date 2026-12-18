@@ -107,9 +107,14 @@ class CodebaseSanityWorkflowTests(unittest.TestCase):
         self.assertIn("validation sequence", skill)
 
     def test_validator_modes_preserve_default_scope_and_read_only_boundary(self) -> None:
+        core = read("docs/plugin/agents/impl-validator/impl-validator-agent.md")
+        codex_skill = read("codex/skills/dcness-impl-validator/SKILL.md")
+        # 상세 기준은 CODEBASE_SANITY 호출에서만 읽는 참조 문서에 있고, 본문은 그 문서를 가리킨다.
+        self.assertIn("references/codebase-sanity.md", core)
+        self.assertIn("references/codebase-sanity.md", codex_skill)
         validators = (
-            read("docs/plugin/agents/impl-validator/impl-validator-agent.md"),
-            read("codex/skills/dcness-impl-validator/SKILL.md"),
+            core + read("docs/plugin/agents/impl-validator/references/codebase-sanity.md"),
+            codex_skill + read("codex/skills/dcness-impl-validator/references/codebase-sanity.md"),
         )
 
         for validator in validators:
@@ -133,7 +138,7 @@ class CodebaseSanityWorkflowTests(unittest.TestCase):
         worker = read("docs/plugin/agents/build-worker/build-worker-agent.md")
         validator = read(
             "docs/plugin/agents/impl-validator/impl-validator-agent.md"
-        )
+        ) + read("docs/plugin/agents/impl-validator/references/codebase-sanity.md")
 
         self.assertIn("replacement/refactor/migration", architect)
         self.assertIn("제거 후보", architect)

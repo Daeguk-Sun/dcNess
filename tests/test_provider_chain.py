@@ -1,6 +1,7 @@
 """Tests for implementation provider chain and Claude headless wrappers."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -261,8 +262,11 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             helper_args = tmp / "helper-args.txt"
             helper = tmp / "dcness-helper"
             _write_failing_helper(helper)
-            append_previous_task("01-foundation", "foundation ready", cwd=project)
-            subprocess.run(["git", "add", ".claude/loop-insights/.prev-tasks.md"], cwd=project, check=True)
+            append_previous_task("01-foundation", "foundation ready", cwd=project, chain_id="chain-own")
+            append_previous_task("01-foundation", "other worktree chain", cwd=project, chain_id="chain-other")
+            legacy = project / ".claude" / "loop-insights" / ".prev-tasks.md"
+            legacy.write_text("- 00-legacy: unknown chain\n", encoding="utf-8")
+            subprocess.run(["git", "add", ".claude/loop-insights"], cwd=project, check=True)
             subprocess.run(
                 [
                     "git", "-c", "user.name=dcNess Test", "-c",
@@ -304,6 +308,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             env = self._degraded_base_env(bin_dir, helper_args)
             env.update(
                 {
+                    "DCNESS_CHAIN_ID": "chain-own",
                     "ENV_CAPTURE": str(env_capture),
                     "PROMPT_CAPTURE": str(prompt_capture),
                     "PROVIDER_CALLED": str(provider_called),
@@ -336,6 +341,8 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             prompt = prompt_capture.read_text(encoding="utf-8")
             self.assertIn(f"project/worktree root: {project}", prompt)
             self.assertIn("[PREVIOUS_TASKS]\n- 01-foundation: foundation ready", prompt)
+            self.assertNotIn("other worktree chain", prompt)
+            self.assertNotIn("00-legacy", prompt)
             self.assertTrue(helper_args.exists())
             logs = list(
                 (
@@ -611,8 +618,11 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             )
             helper = tmp / "dcness-helper"
             _write_helper(helper, helper_args, prose_capture)
-            append_previous_task("01-foundation", "foundation ready", cwd=project)
-            subprocess.run(["git", "add", ".claude/loop-insights/.prev-tasks.md"], cwd=project, check=True)
+            append_previous_task("01-foundation", "foundation ready", cwd=project, chain_id="chain-own")
+            append_previous_task("01-foundation", "other worktree chain", cwd=project, chain_id="chain-other")
+            legacy = project / ".claude" / "loop-insights" / ".prev-tasks.md"
+            legacy.write_text("- 00-legacy: unknown chain\n", encoding="utf-8")
+            subprocess.run(["git", "add", ".claude/loop-insights"], cwd=project, check=True)
             subprocess.run(
                 [
                     "git", "-c", "user.name=dcNess Test", "-c",
@@ -625,6 +635,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             env = os.environ.copy()
             env.update(
                 {
+                    "DCNESS_CHAIN_ID": "chain-own",
                     "ARGS_CAPTURE": str(args_capture),
                     "DCNESS_RUN_ID": "run-facefeed",
                     "DCNESS_SESSION_ID": "sid-claude-worker",
@@ -662,6 +673,8 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             self.assertIn("hooks and plugins enabled", prompt)
             self.assertIn(f"project/worktree root: {project}", prompt)
             self.assertIn("[PREVIOUS_TASKS]\n- 01-foundation: foundation ready", prompt)
+            self.assertNotIn("other worktree chain", prompt)
+            self.assertNotIn("00-legacy", prompt)
             self.assertTrue((project / "src" / "generated.py").exists())
             self.assertTrue(
                 helper_args.read_text(encoding="utf-8")
@@ -2776,6 +2789,396 @@ class ChainWorkerConclusionTests(unittest.TestCase):
             self.assertFalse(claude_called.exists())
 
 
+def _write_git_failing_after_flag(bin_dir: Path) -> None:
+    """Put a git shim first on PATH that fails the git subcommands listed in a flag file.
+
+    A flag file that starts with "once" fails the first matching call only.
+    """
+    real_git = subprocess.run(
+        ["/bin/sh", "-c", "command -v git"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    _write_executable(
+        bin_dir / "git",
+        f"""\
+        #!/bin/sh
+        if [ -n "${{GIT_FAIL_FLAG:-}}" ] && [ -e "$GIT_FAIL_FLAG" ]; then
+          for failing in $(cat "$GIT_FAIL_FLAG"); do
+            [ "$failing" != "once" ] || continue
+            case " $* " in
+              *" $failing "*)
+                if grep -q '^once' "$GIT_FAIL_FLAG"; then
+                  rm -f "$GIT_FAIL_FLAG"
+                fi
+                echo "fatal: simulated git failure" >&2
+                exit 128
+                ;;
+            esac
+          done
+        fi
+        exec {real_git} "$@"
+        """,
+    )
+
+
+def _seed_committed_repo(project: Path, setup: str) -> None:
+    project.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+    (project / "src").mkdir()
+    (project / "src" / "a.py").write_text("base\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=project, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base"],
+        cwd=project,
+        check=True,
+    )
+    if setup:
+        subprocess.run(["/bin/sh", "-c", setup], cwd=project, check=True)
+
+
+# Changes that exist before the run, and a provider edit that keeps the
+# per-file git status marks of that change the same.
+PREEXISTING_CHANGE_CASES = {
+    "modified": (
+        "printf 'dirty\\n' >> src/a.py",
+        "printf 'again\\n' >> src/a.py\n",
+    ),
+    "staged": (
+        "printf 'staged\\n' >> src/a.py && git add src/a.py",
+        "printf 'again\\n' >> src/a.py && git add src/a.py\n",
+    ),
+    "untracked": (
+        "printf 'note\\n' > notes.txt",
+        "printf 'again\\n' >> notes.txt\n",
+    ),
+    # The link target does not exist; only the link itself may be compared.
+    "untracked-symlink": (
+        "ln -s missing-target link",
+        "rm link && ln -s other-missing-target link\n",
+    ),
+}
+
+# Every git read the fingerprint uses, and git status alone.
+ALL_GIT_READS = "status diff ls-files rev-parse symbolic-ref"
+
+
+class PreexistingChangeDetectionTests(unittest.TestCase):
+    """작업 전부터 있던 변경을 다시 고쳐 git status 표시가 같아도 변경으로 판단한다."""
+
+    def _tmp(self) -> Path:
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        return Path(td.name)
+
+    def _run_chain(
+        self, setup: str, codex_body: str, *, fail_git: bool = False
+    ) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
+        tmp = self._tmp()
+        project = tmp / "project"
+        _seed_committed_repo(project, setup)
+
+        prompt_file = tmp / "prompt.md"
+        prompt_file.write_text("Implement through chain.\n", encoding="utf-8")
+        helper_args = tmp / "helper-args.txt"
+        prose_capture = tmp / "prose.md"
+        claude_called = tmp / "claude-called.txt"
+
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+        if fail_git:
+            _write_git_failing_after_flag(bin_dir)
+        _write_executable(
+            bin_dir / "codex",
+            "#!/bin/sh\n"
+            "if [ \"$1\" = \"--help\" ]; then\n"
+            "  echo \"Usage: codex\"\n"
+            "  exit 0\n"
+            "fi\n"
+            "cat >/dev/null\n"
+            f"{codex_body}"
+            "exit 42\n",
+        )
+        write_claude_text_stub(
+            bin_dir / "claude",
+            "#!/bin/sh\n"
+            "printf called > \"$CLAUDE_CALLED\"\n"
+            "cat >/dev/null\n"
+            "printf 'Claude worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'\n",
+        )
+        helper = tmp / "dcness-helper"
+        _write_helper(helper, helper_args, prose_capture)
+
+        env = os.environ.copy()
+        env.update(
+            {
+                "CLAUDE_CALLED": str(claude_called),
+                "DCNESS_RUN_ID": "run-14661466",
+                "DCNESS_SESSION_ID": "sid-preexisting",
+                "GIT_FAIL_FLAG": str(tmp / "git-fail.flag"),
+                "HELPER_ARGS": str(helper_args),
+                "PATH": f"{bin_dir}{os.pathsep}/usr/bin:/bin:/usr/sbin:/sbin",
+                "PROSE_CAPTURE": str(prose_capture),
+            }
+        )
+        result = subprocess.run(
+            [
+                str(CHAIN),
+                "build-worker",
+                "--provider",
+                "headless-chain",
+                "--prompt-file",
+                str(prompt_file),
+                "--project-root",
+                str(project),
+                "--helper",
+                str(helper),
+            ],
+            capture_output=True,
+            env=env,
+            text=True,
+            timeout=300,
+        )
+        return result, project, claude_called
+
+    def test_rewriting_preexisting_change_then_failing_does_not_fall_back(self) -> None:
+        for name, (setup, edit) in PREEXISTING_CHANGE_CASES.items():
+            with self.subTest(case=name):
+                result, project, claude_called = self._run_chain(setup, edit)
+
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("changed workspace", result.stderr)
+                self.assertFalse(claude_called.exists(), "다른 모델로 넘기면 안 됨")
+                status = subprocess.run(
+                    ["git", "status", "--porcelain"],
+                    cwd=project,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout
+                self.assertTrue(status.strip(), "기존 작업과 변경이 보존돼야 함")
+
+    def test_failure_without_edit_on_dirty_baseline_still_falls_back(self) -> None:
+        for name, (setup, _edit) in PREEXISTING_CHANGE_CASES.items():
+            with self.subTest(case=name):
+                result, _project, claude_called = self._run_chain(setup, "")
+
+                self.assertNotIn("changed workspace", result.stderr)
+                self.assertTrue(claude_called.exists(), "실제 변경 전 실패는 대체 경로로 진행")
+
+    def test_git_read_failure_is_not_treated_as_no_change(self) -> None:
+        # "once diff" fails only the worker's own check; the chain's later check reads git fine.
+        for failing in (ALL_GIT_READS, "status", "once diff"):
+            with self.subTest(failing=failing):
+                result, _project, claude_called = self._run_chain(
+                    "", f"printf '{failing}' > \"$GIT_FAIL_FLAG\"\n", fail_git=True
+                )
+
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertNotIn("failed before workspace mutation", result.stderr)
+                self.assertFalse(claude_called.exists(), "상태를 모르면 대체 경로로 넘기지 않음")
+
+    def test_change_judgment_survives_a_recovery_attempt(self) -> None:
+        # Attempt 1: empty prose while the worker cannot read git -> judged changed, same-provider retry.
+        # Attempt 2: fails without an edit. The stage was already judged changed, so no fallback.
+        body = (
+            "n=$(cat \"$GIT_FAIL_FLAG.attempts\" 2>/dev/null || echo 0)\n"
+            "n=$((n + 1))\n"
+            "printf '%s' \"$n\" > \"$GIT_FAIL_FLAG.attempts\"\n"
+            "if [ \"$n\" = 1 ]; then printf 'once diff' > \"$GIT_FAIL_FLAG\"; exit 0; fi\n"
+        )
+        result, _project, claude_called = self._run_chain("", body, fail_git=True)
+
+        self.assertIn("RECOVERY provider=codex-headless", result.stderr)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertFalse(claude_called.exists(), "한 번 변경으로 판정된 단계는 다른 모델로 넘기지 않음")
+
+    def _run_worker(
+        self,
+        wrapper: Path,
+        binary: str,
+        setup: str,
+        edit: str,
+        *,
+        initial_fail: str = "",
+        failure_file: Path | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        tmp = self._tmp()
+        project = tmp / "project"
+        _seed_committed_repo(project, setup)
+        prompt_file = tmp / "prompt.md"
+        prompt_file.write_text("Implement this task.\n", encoding="utf-8")
+        helper = tmp / "dcness-helper"
+        _write_helper(helper, tmp / "helper-args.txt", tmp / "prose.md")
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+        if initial_fail:
+            _write_git_failing_after_flag(bin_dir)
+            (tmp / "git-fail.flag").write_text(initial_fail, encoding="utf-8")
+        body = f"cat >/dev/null\n{edit}exit 42\n"
+        if binary == "codex":
+            _write_executable(
+                bin_dir / "codex",
+                "#!/bin/sh\n"
+                "if [ \"$1\" = \"--help\" ]; then echo \"Usage: codex\"; exit 0; fi\n" + body,
+            )
+        else:
+            write_claude_text_stub(bin_dir / "claude", "#!/bin/sh\n" + body)
+        env = os.environ.copy()
+        env.update(
+            {
+                "DCNESS_RUN_ID": "run-1466abcd",
+                "DCNESS_SESSION_ID": "sid-preexisting-worker",
+                "GIT_FAIL_FLAG": str(tmp / "git-fail.flag"),
+                "HELPER_ARGS": str(tmp / "helper-args.txt"),
+                "PATH": f"{bin_dir}{os.pathsep}/usr/bin:/bin:/usr/sbin:/sbin",
+            }
+        )
+        if failure_file is not None:
+            env["DCNESS_PROVIDER_FAILURE_FILE"] = str(failure_file)
+        return subprocess.run(
+            [
+                str(wrapper),
+                "build-worker",
+                "--prompt-file",
+                str(prompt_file),
+                "--project-root",
+                str(project),
+                "--helper",
+                str(helper),
+            ],
+            capture_output=True,
+            env=env,
+            text=True,
+            timeout=300,
+        )
+
+    def test_each_worker_reports_recovery_for_rewritten_preexisting_change(self) -> None:
+        for wrapper, binary in ((CODEX_WORKER, "codex"), (CLAUDE_WORKER, "claude")):
+            for name, (setup, edit) in PREEXISTING_CHANGE_CASES.items():
+                with self.subTest(worker=binary, case=name):
+                    result = self._run_worker(wrapper, binary, setup, edit)
+
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn("RECOVERY_REQUIRED", result.stderr)
+
+    def _run_validator(
+        self, setup: str, mutation: str, *, fail_git: bool = False, initial_fail: str = ""
+    ) -> tuple[subprocess.CompletedProcess[str], Path]:
+        tmp = self._tmp()
+        project = tmp / "project"
+        _seed_committed_repo(project, setup)
+        if initial_fail:
+            (tmp / "git-fail.flag").write_text(initial_fail, encoding="utf-8")
+        prompt_file = tmp / "prompt.md"
+        prompt_file.write_text("Review only.\n", encoding="utf-8")
+        helper_args = tmp / "helper-args.txt"
+        helper = tmp / "dcness-helper"
+        _write_helper(helper, helper_args, tmp / "prose.md")
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+        if fail_git:
+            _write_git_failing_after_flag(bin_dir)
+        write_claude_text_stub(
+            bin_dir / "claude",
+            "#!/bin/sh\n"
+            "cat >/dev/null\n"
+            f"{mutation}\n"
+            "printf 'Claude validator prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'\n",
+        )
+        env = os.environ.copy()
+        env.update(
+            {
+                "DCNESS_RUN_ID": "run-1466dcba",
+                "DCNESS_SESSION_ID": "sid-preexisting-validator",
+                "GIT_FAIL_FLAG": str(tmp / "git-fail.flag"),
+                "HELPER_ARGS": str(helper_args),
+                "PATH": f"{bin_dir}{os.pathsep}/usr/bin:/bin:/usr/sbin:/sbin",
+                "PROSE_CAPTURE": str(tmp / "prose.md"),
+            }
+        )
+        result = subprocess.run(
+            [
+                str(CLAUDE_VALIDATOR),
+                "impl-validator",
+                "--prompt-file",
+                str(prompt_file),
+                "--project-root",
+                str(project),
+                "--helper",
+                str(helper),
+            ],
+            capture_output=True,
+            env=env,
+            text=True,
+            timeout=300,
+        )
+        return result, helper_args
+
+    def test_validator_blocks_rewrite_of_preexisting_change(self) -> None:
+        for name in ("modified", "staged"):
+            setup, edit = PREEXISTING_CHANGE_CASES[name]
+            with self.subTest(case=name):
+                result, helper_args = self._run_validator(setup, edit)
+
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("BLOCKED", result.stderr)
+                self.assertFalse(helper_args.exists(), "검증 성공을 기록하면 안 됨")
+
+    def test_validator_blocks_new_commit_with_clean_tree(self) -> None:
+        result, helper_args = self._run_validator(
+            "",
+            "printf 'x\\n' >> src/a.py && git add src/a.py && "
+            "git -c user.name=v -c user.email=v@v commit -qm sneaky",
+        )
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("BLOCKED", result.stderr)
+        self.assertFalse(helper_args.exists())
+
+    def test_validator_keeps_untouched_preexisting_change(self) -> None:
+        for name, (setup, _edit) in PREEXISTING_CHANGE_CASES.items():
+            with self.subTest(case=name):
+                result, helper_args = self._run_validator(setup, ":")
+
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("BLOCKED", result.stderr)
+                self.assertTrue(helper_args.exists())
+
+    def test_validator_blocks_when_git_cannot_be_read(self) -> None:
+        # "once status" fails only the first status read after the run.
+        for failing in (ALL_GIT_READS, "status", "once status"):
+            with self.subTest(failing=failing):
+                result, helper_args = self._run_validator(
+                    "", f"printf '{failing}' > \"$GIT_FAIL_FLAG\"", fail_git=True
+                )
+
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("BLOCKED", result.stderr)
+                self.assertFalse(helper_args.exists())
+
+    def test_validator_stops_before_model_when_baseline_cannot_be_read(self) -> None:
+        for failing in ("rev-parse", "status"):
+            with self.subTest(failing=failing):
+                result, helper_args = self._run_validator(
+                    "", ":", fail_git=True, initial_fail=failing
+                )
+
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("was not started", result.stderr)
+                self.assertFalse(helper_args.exists())
+
+    def test_worker_that_cannot_read_baseline_marks_failure_as_changed(self) -> None:
+        # The worker's pre-run read fails once; the chain must learn that the worker had no baseline.
+        for wrapper, binary in ((CODEX_WORKER, "codex"), (CLAUDE_WORKER, "claude")):
+            with self.subTest(worker=binary):
+                failure_file = self._tmp() / "failure.json"
+                self._run_worker(
+                    wrapper, binary, "", "", initial_fail="once diff", failure_file=failure_file
+                )
+
+                failure = json.loads(failure_file.read_text(encoding="utf-8"))
+                self.assertIs(failure.get("workspace_changed"), True)
+
+
 class ClaudePromptFixedPrefixTests(unittest.TestCase):
     """실행마다 달라지는 값은 고정 역할 지침 뒤에 둔다 (캐시 재사용 가능한 앞부분 보존)."""
 
@@ -2783,6 +3186,20 @@ class ClaudePromptFixedPrefixTests(unittest.TestCase):
         project = tmp / name
         project.mkdir()
         subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+        append_previous_task("01-foundation", "foundation ready", cwd=project, chain_id="chain-fixed")
+        config = project / ".dcness" / "tdd-hooks.json"
+        config.parent.mkdir(exist_ok=True)
+        config.write_text(json.dumps({
+            "version": 1, "platform": "android", "impl_exts": [".kt"],
+            "source_roots": ["app/src/main"],
+            "test_candidate_templates": ["app/src/test/java/{stem}Test{ext}"],
+            "test_file_globs": ["**/*Test.kt"],
+        }), encoding="utf-8")
+        subprocess.run(["git", "add", ".claude/loop-insights", ".dcness"], cwd=project, check=True)
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "fixture"],
+            cwd=project, check=True,
+        )
         prompt_file = tmp / f"{name}-prompt.md"
         prompt_file.write_text("CALLER TASK BODY\n", encoding="utf-8")
         prompt_capture = tmp / f"{name}-capture.md"
@@ -2801,6 +3218,7 @@ class ClaudePromptFixedPrefixTests(unittest.TestCase):
         env = os.environ.copy()
         env.update(
             {
+                "DCNESS_CHAIN_ID": "chain-fixed",
                 "DCNESS_RUN_ID": rid,
                 "DCNESS_SESSION_ID": f"sid-{name}",
                 "PATH": f"{bin_dir}{os.pathsep}/usr/bin:/bin:/usr/sbin:/sbin",
@@ -2847,12 +3265,19 @@ class ClaudePromptFixedPrefixTests(unittest.TestCase):
     def test_claude_worker_puts_role_guidance_before_run_context(self) -> None:
         _, tail = self._assert_fixed_prefix(CLAUDE_WORKER, "build-worker")
         self.assertIn("dcNess implementation mode: default", tail)
+        self.assertIn("BEGIN PROJECT TDD CONTRACT", tail)
+        self.assertIn("app/src/main", tail)
+        self.assertIn("matching test", tail)
+        # 이전 작업 요약은 호출자 prompt 뒤에 그대로 붙는다.
+        self.assertIn("[PREVIOUS_TASKS]\n- 01-foundation: foundation ready", tail)
+        self.assertLess(tail.index("CALLER TASK BODY"), tail.index("[PREVIOUS_TASKS]"))
 
     def test_claude_validator_puts_role_guidance_before_run_context(self) -> None:
         _, tail = self._assert_fixed_prefix(CLAUDE_VALIDATOR, "impl-validator")
         self.assertIn("dcNess validation mode: default", tail)
-        guide_dir = ROOT / "docs" / "plugin" / "agents" / "impl-validator"
-        self.assertIn(str(guide_dir.resolve()), tail)
+        plugin_root = ROOT.resolve()
+        self.assertIn(f"resolve from {plugin_root}/agents;", tail)
+        self.assertIn(f"resolve from {plugin_root}/docs/plugin/agents/impl-validator)", tail)
 
 
 if __name__ == "__main__":

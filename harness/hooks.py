@@ -995,6 +995,10 @@ def _abort_agent_step(
 def _subagent_start_context(
     agent: str,
     payload: Dict[str, Any],
+    *,
+    sid: str = "",
+    rid: str = "",
+    base_dir: Optional[Path] = None,
 ) -> list[str]:
     lines: list[str] = []
     cwd_raw = payload.get("cwd")
@@ -1007,9 +1011,16 @@ def _subagent_start_context(
         )
     if agent == "build-worker":
         try:
+            from harness.prev_tasks import chain_id_from_state
             from harness.prev_tasks import read as read_previous_tasks
 
-            previous = read_previous_tasks(cwd=cwd)
+            # 요약은 chain 이 현재 run 의 build-worker step 에 기록한 chain state 것만
+            # 전달한다. hook 이 상속한 env 는 현재 run 의 소속을 보장하지 않으므로 쓰지
+            # 않는다. 기록이 없는 호출(run 밖, 독립 /impl)에는 요약을 넘기지 않는다.
+            chain_state = _current_step_chain_state(sid, rid, base_dir=base_dir) if sid and rid else None
+            previous = read_previous_tasks(
+                cwd=cwd, chain_id=chain_id_from_state(chain_state)
+            )
             if previous:
                 lines.append(f"[PREVIOUS_TASKS]\n{previous}")
         except Exception:  # noqa: BLE001 # nosec B110
@@ -1037,8 +1048,10 @@ def handle_subagent_start(
     agent = normalize_agent_type(stdin_data.get("agent_type") or "") or ""
     if not valid_session_id(sid) or not agent_id or not agent:
         return 0
-    context = _subagent_start_context(agent, stdin_data)
     rid = _resolve_rid(sid, cc_pid, base_dir=base_dir)
+    context = _subagent_start_context(
+        agent, stdin_data, sid=sid, rid=rid or "", base_dir=base_dir
+    )
     if not rid:
         # worktree 안내는 run 과 무관한 호출 cwd 사실이므로 run 밖 호출에도 전달한다.
         _emit_hook_context("SubagentStart", context)
@@ -1466,6 +1479,26 @@ def _read_or_empty(path: Path) -> str:
         return path.read_text(encoding="utf-8") if path.exists() else ""
     except OSError:
         return ""
+
+
+def _current_step_chain_state(
+    sid: str,
+    rid: str,
+    *,
+    base_dir: Optional[Path] = None,
+) -> Optional[str]:
+    """chain 이 현재 run 의 build-worker step 에 기록한 story-run state 경로. 없으면 None."""
+    try:
+        live = read_live(sid, base_dir=base_dir) or {}
+        active = live.get("active_runs", {}) if isinstance(live, dict) else {}
+        slot = active.get(rid, {}) if isinstance(active, dict) else {}
+        current = slot.get("current_step") if isinstance(slot, dict) else None
+    except (OSError, ValueError):
+        return None
+    if not isinstance(current, dict) or current.get("agent") != "build-worker":
+        return None
+    state = current.get("chain_state")
+    return state if isinstance(state, str) and state else None
 
 
 def _run_design_doc_exists(

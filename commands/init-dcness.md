@@ -133,8 +133,8 @@ for DIR in dcness-impl-validator dcness-architecture-validator; do
   mkdir -p "$CODEX_HOME/skills/$DIR"
   cp "$PLUGIN_ROOT/codex/skills/$DIR/SKILL.md" "$CODEX_HOME/skills/$DIR/SKILL.md"
   if [ -d "$PLUGIN_ROOT/codex/skills/$DIR/references" ]; then
-    rm -rf "$CODEX_HOME/skills/$DIR/references"
-    cp -R "$PLUGIN_ROOT/codex/skills/$DIR/references" "$CODEX_HOME/skills/$DIR/references"
+    mkdir -p "$CODEX_HOME/skills/$DIR/references"
+    cp "$PLUGIN_ROOT/codex/skills/$DIR/references/"*.md "$CODEX_HOME/skills/$DIR/references/"
   fi
   echo "[dcness] Codex skill 갱신: $CODEX_HOME/skills/$DIR/SKILL.md"
 done
