@@ -114,6 +114,8 @@ HELPER="$PLUGIN_ROOT/scripts/dcness-helper"
 
 `FAIL → root-cause 수정 → 재리뷰`는 직전 receipt와 candidate delta를 1급 입력으로 쓰는 delta mode다. validator는 직전 finding의 최종 tip 해소 여부와 rework delta가 만든 신규 위험을 우선 판정하고, 변경 영향이 넓거나 receipt/candidate 연결을 신뢰할 수 없으면 스스로 전체 재독으로 승격한다. 호출자는 좁힌 범위를 처방하거나 전체 재독을 막지 않는다. 재리뷰는 횟수 한도가 아니라 수렴 판단으로 이어가며, provider 선택·첫 라운드 범위·제품 acceptance 순서는 바꾸지 않는다.
 
+리뷰어가 이번 PR 이 만들지 않은 기존 문서·코드 불일치(예: 이번 변경 전부터 실제 경로와 다른 `docs/architecture.md` 항목)를 범위 밖으로 보고하면, 이번 PR 의 머지를 막지 않는다. 대신 메인이 사용자에게 묻지 않고 `/to-issue` 로 수정 이슈를 등록하고 링크를 최종 보고에 남긴다. 보안·권한·개인정보처럼 공개되면 위험한 내용은 등록 전에 사용자에게 확인한다.
+
 Epic close의 dead code, stale registration, duplicate/example/scaffold, suppression/deprecation, convention drift와 replacement 잔존 감사도 이 holistic invocation의 `CODEBASE_SANITY` 렌즈에 합친다. 별도 Sanity reviewer를 선행 호출하지 않는다. code revision/tree identity와 같은-tree lint/build/test/typecheck/coverage terminal evidence를 소비하고, coverage 도구가 없으면 `UNKNOWN`으로 기록한다.
 
 ## Cartography freshness
