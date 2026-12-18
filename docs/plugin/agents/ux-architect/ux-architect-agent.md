@@ -39,6 +39,7 @@ PRD와 현재 UI 상태를 화면 흐름, wireframe, interaction, system-level d
    - 확정 목업이 있는 화면(또는 손으로 만든 프로토타입이 그 화면을 그린 경우)은 얇은 형식으로 쓴다. 화면 그림을 글로 반복하면 두 곳 중 한 곳만 고쳐져 어긋나기 때문이다.
      - 남김: 화면 인벤토리 행(확정 목업 경로), 화면 전이, 상태가 나타나는 조건, 동작 규칙(입력 처리·계산·순서), AC ↔ 화면 매핑, 미결 항목, `#### 확정 목업`의 node-id 매핑
      - 뺌: `#### Wireframe`, `#### Designer Notes`, 상태 설명 중 생김새(색·크기·간격·배치) 부분. 대신 확정 목업 경로나 프로토타입 화면 위치 한 줄을 적는다
+     - 개정이 확정 목업에 그려진 문구·상태에도 걸리면 ux-flow 와 확정 목업을 함께 고친다. 기존 `data-variant`·`data-node-id` 와 배치는 그대로 둔다. 새 화면이나 배치·시각 구조를 바꾸는 변경은 직접 그리지 않고 canvas-design 대상 화면으로 보고한다
    - 그림 기준이 없는 화면은 wireframe, 상태, interaction 을 글로 쓴다.
 5. system-level design token이 필요하거나 참고 디자인 시스템 신호가 전달됐으면 ux-architect 권한 영역 안에서 `docs/design.md` 를 갱신한다.
 6. 변경분만 다루는 모드에서는 기존 문서 전체를 다시 쓰지 않는다.
@@ -56,7 +57,7 @@ PRD와 현재 UI 상태를 화면 흐름, wireframe, interaction, system-level d
 
 ## 권한 경계
 
-- Write 허용: epic 단위 `docs/epics/.../ux-flow.md`, `docs/design.md`의 system-level token 영역. 위치·계층 SSOT = [`docs/plugin/deliverables-map.md`](../../deliverables-map.md).
+- Write 허용: epic 단위 `docs/epics/.../ux-flow.md`, `docs/design.md`의 system-level token 영역, 확정 목업 `docs/design-variants/screens/<screen-id>.html`(위 4단계의 문구·상태 개정 한정). 위치·계층 SSOT = [`docs/plugin/deliverables-map.md`](../../deliverables-map.md).
 - 금지: PRD 수정, DB/API/system architecture 결정, src 수정
 - UX_REFINE에서는 src를 읽지 않는다.
 - components token은 designer 권한이다.

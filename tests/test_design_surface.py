@@ -514,7 +514,8 @@ class DesignSurfaceContractTests(unittest.TestCase):
 
         self.assertIn("완료된 pack 개정", routing)
         self.assertIn("완료된 pack + UX 층 개정 REVISION", routing)
-        self.assertIn("확정 목업 신규/변경 필요", routing)
+        self.assertIn("새 확정 목업 또는 시각 구조 변경 필요", routing)
+        self.assertIn("문구·상태만 직접 수정", routing)
         self.assertIn("canvas-design / 사용자 PICK", routing)
         self.assertIn("REVISION", routing)
 

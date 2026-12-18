@@ -106,6 +106,11 @@ class WriteBoundaryTests(unittest.TestCase):
             ("designer", "docs/design-variants/canvas/a.html", False),
             ("ux-architect", "docs/epics/42/ux-flow.md", True),
             ("ux-architect", "docs/ux-flow.md", False),
+            ("ux-architect", "docs/design-variants/screens/home.html", True),
+            ("ux-architect", "docs/design-variants/screens/sub/home.html", False),
+            ("ux-architect", "docs/design-variants/drafts/home.html", False),
+            ("ux-architect", "docs/design-variants/boards/screen-states.html", False),
+            ("ux-architect", "docs/design-variants/prototype.html", False),
             ("tech-reviewer", "docs/tech-review.md", True),
             ("tech-reviewer", ".dcness-work/reviews/42.md", True),
         ]
@@ -287,6 +292,8 @@ class UxArchitectEditBoundaryTests(unittest.TestCase):
         cases = (
             ("docs/epics/epic-01-login/ux-flow.md", 0),
             ("docs/design.md", 0),
+            ("docs/design-variants/screens/home.html", 0),
+            ("docs/design-variants/index.html", 1),
             ("docs/ux-flow.md", 1),
             ("docs/epics/epic-01-login/architecture.md", 1),
             ("src/app.ts", 1),
