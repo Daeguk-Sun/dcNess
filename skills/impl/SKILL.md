@@ -25,51 +25,37 @@ owner 선택을 위한 별도 repo scan·SSOT read·질문은 하지 않는다. 
 
 ## 진행 뷰 (task 리스트)
 
-메인은 owner와 target을 확정하면 다음 고정 3개 task를 만들고 run 동안 반환된
-task id를 재사용한다.
+lifecycle state와 implementation-chain receipt가 실행 진본이다. Task 목록은
+그 진행을 사용자 UI에 보여 주는 표시이며 진본을 대신하지 않는다.
 
-1. `구현 · <target> (<main-direct|headless>)`
-2. `검증 · impl-validator`
-3. `마감 · PR/CI/AC audit`
+- **짧은 작업**: main-direct 작업은 Task 목록을 만들지 않는다. validator rework가
+  이어져도 아래 `착수`·`진행` 메시지로 진행을 알린다.
+- **긴 작업**: headless one-shot은 다음 고정 3개 task로 완료·현재·예정을 보여 준다.
+  1. `구현 · <target> (headless)`
+  2. `검증 · impl-validator`
+  3. `마감 · PR/CI/AC audit`
 
-첫 task는 실행 시작과 함께 `in_progress`, 나머지는 `pending`으로 표시한다.
-lifecycle state와 implementation-chain receipt가 실행 진본이고 Task 목록은
-사용자 UI에 진행을 투영하는 표시다. 고정 3개이므로 이 `/impl` 진행 뷰는
-추가 helper subprocess를 호출하지 않는다.
+Task 호출은 이미 필요한 work action과 같은 assistant turn의 독립 tool batch로
+붙인다. Task 호출만 하는 turn을 만들지 않고, 격리·첫 edit·background
+implementation-chain launch가 Task 결과를 기다리지 않는다. 추가 helper
+subprocess도 호출하지 않는다.
 
-정상 fast-start에서는 세 `TaskCreate`와 `EnterWorktree 또는 첫 work action`을
-같은 첫 tool-bearing turn의 독립 tool batch로 발행한다. `TaskCreate`가 기본
-`pending`으로 만들어 반환한 id는 바로 다음의 **이미 필요했던** work action에서
-첫 task를 `in_progress`로 바꾸는 `TaskUpdate`에 쓴다. 예를 들어 격리 결과를
-받은 뒤 main-direct는 `TaskUpdate`와 `begin-run`·exact pointer read·RED/첫 edit
-중 그 시점의 호출을, headless는 `TaskUpdate`와 background
-implementation-chain launch를 같은 독립 batch로 발행한다. headless
-implementation-chain은 TaskCreate나 TaskUpdate 결과를 기다리지 않는다.
+상태는 기존 경계에서만 바꾼다.
 
-이미 격리된 상태에서는 `TaskCreate`를 target 확인·exact pointer read·slim
-prompt 준비처럼 원래 필요한 호출에 붙이고, 다음 원래 work action에
-`TaskUpdate`를 붙인다. batch 발행이 불가능하면 work action을 먼저 실행하고
-Task 호출은 다음의 이미 필요한 tool-bearing turn에 붙인다. Task만 처리하는
-사이 turn이나 진행 뷰만을 위한 추가 assistant turn을 만들지 않는다. 아래
-focused read의 `첫 tool call은 pointer만`은 work action의 read 경계를 뜻한다.
-같은 batch의 Task sidecar는 추가 repo read나 blocking assistant turn이 아니다.
-
-상태 변경은 기존 필수 작업과 같은 tool-bearing turn에 `TaskUpdate`로 묶는다.
-
+0. `TaskCreate`가 반환한 id로 다음의 이미 필요한 work action(background
+   implementation-chain launch)과 함께 구현 task를 `in_progress`로 바꾼다.
 1. 구현 관련 gate, Cartography sync와 candidate commit까지 끝나면 구현 task를
-   `completed`, 검증 task를 `in_progress`로 바꾸고 candidate
-   freeze/impl-validator 경로를 계속한다.
+   `completed`, 검증 task를 `in_progress`로 바꾼다.
 2. validator가 MUST FIX를 내면 같은 task를 새로 만들지 않고 구현 task를
-   `in_progress`, 검증 task를 `pending`으로 되돌려 같은 owner의 rework를 표시한다.
-3. validator PASS면 검증 task를 `completed`, 마감 task를 `in_progress`로 바꾸고
-   PR·CI·target AC audit을 진행한다.
+   `in_progress`, 검증 task를 `pending`으로 되돌린다.
+3. validator PASS면 검증 task를 `completed`, 마감 task를 `in_progress`로 바꾼다.
 4. 자동 마감이 끝나면 마감 task를 `completed`로 바꾼다. 사람 확인이 남으면
    Task를 늘리지 않고 `human verification 대기`를 별도 메시지로 유지한다.
 
 resume 시 같은 제목의 기존 `/impl` task가 있으면 id와 상태를 재사용하고
-`TaskCreate`를 중복 생성하지 않는다. Task tool이 없거나 호출이 실패하면 같은
-3줄 완료/현재/예정 ASCII 뷰를 진행 메시지에 표시하고 구현은 계속한다. 진행
-표시는 도구이지 gate가 아니다.
+`TaskCreate`를 중복 생성하지 않는다. 현재 단계는 receipt와 run 기록으로 판단한다.
+Task tool이 없거나 호출이 실패하면 같은 3줄 완료/현재/예정 ASCII 뷰를 진행
+메시지에 표시하고 구현은 계속한다. 진행 표시는 도구이지 gate가 아니다.
 
 ## 질문 경계
 
@@ -132,15 +118,10 @@ design-doc 입력이면 `--design-doc <path>`만 추가한다. 대화형 호스�
 ### 3. focused read
 
 - 이 절은 main-direct에 적용한다. headless는 slim prompt 뒤 worker가 같은 규율로 읽고 구현한다.
-- issue/handoff가 지정한 pointer와 test seam만 읽는다.
+- issue/handoff가 지정한 pointer와 관련 source·test부터 읽는다.
 - 파일을 통째로 읽기 전에 `rg`로 symbol과 기존 테스트를 찾는다.
-- 구현에 필요한 signature·인접 코드까지만 확장한다.
-- 사용자 선택이 이미 확정된 run은 선택 확정 뒤 blocking assistant turn 2회 안에 RED 또는 첫 edit를 만든다.
-- concrete pointer path가 주어졌으면 다음 순서를 바꾸거나 쪼개지 않는다.
-  1. 첫 tool call은 pointer만 읽어 exact source·test path를 얻는다. repo 탐색을 섞지 않는다.
-  2. 둘째 tool call 하나에서 그 exact source와 matching test를 함께 읽는다. 별도 `Read`, `find`, `ls`, 디렉터리별 `grep`/`cat`을 추가하지 않는다.
-  3. 다음 tool-bearing turn은 RED test 또는 첫 edit다.
-- source·test exact path까지 처음부터 주어졌으면 1·2를 한 tool call로 합친다.
+- 원인과 영향 범위를 확인하는 데 필요한 추가 조회는 한다. 예를 들어 공통 함수를 바꾸면 호출부를 읽는다. 호출 횟수나 도구 조합은 정해 두지 않는다.
+- 수정 위치와 영향 범위가 이미 분명하면 같은 파일을 다시 나눠 읽거나 관련 없는 파일로 넓히지 않고 바로 RED 또는 첫 edit로 간다.
 
 ### 4. RED → 구현 → GREEN
 
