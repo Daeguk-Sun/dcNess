@@ -354,11 +354,13 @@ helper는 무엇을 다시 실행할지 정하지 않는다. 그 판단은 실�
 [product-journey] cumulative runs=17 failed=16 partial=3 duration=3h52m
 [product-journey] consecutive failures=13 duration=2h10m
 [product-journey] failure signal: same as the previous run, 13 runs in a row (…)
+[product-journey] run_dir=.dcness-work/product-journey/run-1791253823 size=4.2MB
 ```
 
 - `cumulative`: 이 journey의 전체 실행 횟수, 실패 횟수, 부분 실행 횟수, 명령 실행 시간 합계.
 - `consecutive failures`: 마지막 통과 이후 연속으로 실패한 실행 횟수와 그 시간. 실패한 실행에만 출력한다.
 - `failure signal`: 직전 실행과 실패 신호가 같은지(`same as the previous run, N runs in a row`), 다른지(`differs from the previous run`), 직전 실행이 통과였는지(`previous run passed`), 첫 실행인지(`no previous run`).
+- `run_dir`: 이번 실행 폴더의 경로와 용량. 읽지 못한 항목이 있으면 `unreadable=<개수>`를 붙이며, 이때 용량은 실제보다 작다. 실행 폴더는 실행마다 새로 생기고 지워지지 않으므로 이 용량이 실행 횟수만큼 쌓인다. log·화면 증거보다 훨씬 크면 실행 폴더 내용을 열어 [실행 폴더에 두는 것](#실행-폴더에-두는-것)을 어긴 항목이 있는지 확인한다.
 
 실패 신호는 failure reason, 실패한 단계와 시나리오의 exit code, 빠진 화면 증거, 판정에 실패한 layout 요소를 비교한다. log 본문은 비교하지 않는다. 그래서 같은 exit code 뒤에 서로 다른 결함이 있어도 같은 신호로 나온다. 신호가 같다는 출력은 "원인이 같다"가 아니라 "관찰이 구분되지 않는다"는 뜻이다.
 
@@ -427,6 +429,14 @@ Epic 종료 가능이면 exit 0, 아직 아니면 exit 1, 잘못된 Epic 식별�
 - `mock` boundary, 앱 미기동, 흐름 미실행, 성공 조건 미평가, 화면 증거 누락, UX 정합성 위반은 모두 실패이므로 제품 확인 통과로도 Epic 종료 가능으로도 집계되지 않는다.
 
 출력은 사용자가 그대로 읽는 제품 언어 문장이다. 대표 흐름이 무엇이고 왜 대표인지, 어떤 완료 기준을 어떤 환경과 구현 버전에서 확인했는지, 막혔다면 무엇이 막았고 어느 Story의 어느 기준을 다시 봐야 하는지를 적는다. 매니페스트 형태, 내부 지표 이름, 원시 집계 수치는 이 출력에 넣지 않는다.
+
+## 실행 폴더에 두는 것
+
+helper는 실행할 때마다 `evidence_dir/<run-id>/` 실행 폴더를 새로 만들어 `DCNESS_PRODUCT_JOURNEY_RUN_DIR`로 넘긴다. 지난 실행 폴더는 지우지 않는다. 누적 실행 횟수, 실패 신호, `skip --basis-run`, Epic 결과 요약이 지난 receipt를 읽기 때문이다. 그래서 실행 폴더에 둔 것은 실행 횟수만큼 디스크에 쌓인다. worktree마다 evidence root가 따로 있으면 worktree마다 따로 쌓인다.
+
+- 실행 폴더에는 단계 log, receipt, 선언한 화면 증거와 layout report, 실패를 관찰하는 데 쓰는 log·스크린샷만 둔다.
+- Gradle·npm·pip 캐시, 도구 홈(`GRADLE_USER_HOME`, `ANDROID_USER_HOME` 등), 빌드 산출물처럼 다시 만들 수 있는 큰 디렉터리는 실행 폴더에 두지 않는다. 도구 기본 위치를 쓰거나, 실행 사이에 재사용하는 evidence root 밖 위치를 쓰거나, 임시 위치에 만들고 cleanup 단계에서 지운다.
+- sandbox가 도구 기본 위치 쓰기를 거부해도 그 위치를 실행 폴더나 작업 디렉터리로 옮겨 피하지 않는다. 거부 메시지를 남기고 실행 불가로 보고해 권한 승인 경로로 넘긴다.
 
 ## 배포와 보존
 
