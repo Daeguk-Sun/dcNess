@@ -185,7 +185,7 @@ class SurfaceDocsSyncTests(unittest.TestCase):
                 self.assertIn(needle, self.terms_doc)
 
         for needle in (
-            "문서 영향",
+            "문서·로그 영향",
             "PRD / stories / architecture / decisions / module responsibility",
             "이번 diff 가 기존 장기 문서를 무효화했는지",
         ):

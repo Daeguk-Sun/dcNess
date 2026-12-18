@@ -88,6 +88,7 @@ Epic close holistic invocation 또는 mode가 명시됐을 때 적용한다. 적
 - Injection, unsafe HTML/code execution, secret leakage, weak token generation, sensitive logging, unchecked origin handling, unsafe storage 같은 security-sensitive pattern을 새로 만들지 않았는가.
 - 테스트가 credible하고 merely superficial하지 않은가.
 - Temporary code, placeholder branch, unexplained magic constant, debug leftover가 남지 않았는가.
+- 문서·로그 영향: 이번 diff 가 PRD / stories / architecture / decisions / module responsibility / 사용자-facing 문서의 기존 진술을 stale 하게 만들었는가. 로그를 바꿨으면 프로젝트의 로그 규약과 맞는지도 본다. 그대로 두면 사용자나 다음 agent 가 잘못된 API 계약·데이터 처리·동작·진입점을 따르거나, 로그를 읽는 모니터링·집계가 깨질 때만 그 영향을 근거로 들어 `MUST FIX` 로 남긴다. 표현·표기·줄 번호 차이처럼 오해나 오동작으로 이어지지 않는 지적은 `NICE TO HAVE` 로 둔다. 합의한 AC 나 필수 계약을 어긴 서술은 표현 차이로 낮추지 않는다.
 - Agent Operability 가 유지되는가: 이번 diff 가 다음 agent 의 edit target 을 불명확하게 만들거나, state owner 를 entrypoint/session/global state 에 흩뜨리거나, validation path 없이 overly broad entrypoint touch 를 요구하지 않는가.
 
 ### implementation Cartography freshness 렌즈
