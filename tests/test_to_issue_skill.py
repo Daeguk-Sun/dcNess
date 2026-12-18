@@ -185,6 +185,28 @@ class ToIssueSkillTests(unittest.TestCase):
         self.assertIn("docs/epics/.../ux-flow.md", skill)
         self.assertIn("나중에 정함", skill)
 
+    def test_follow_up_registration_judgment_is_shared_by_all_paths(self) -> None:
+        skill = self.skill_path.read_text(encoding="utf-8")
+        self.assertIn("## 후속 작업 등록 판단", skill)
+        for phrase in (
+            "이번 변경이 만든 결함",
+            "리뷰 기록",
+            "issue 를 만들지 않는다",
+            "함께 마무리",
+            "같은 PR 에서 나왔다는 이유만으로",
+            "체크 표시",
+            "사용자가 직접 등록을 요청한 issue",
+        ):
+            self.assertIn(phrase, skill)
+
+        anchor = "skills/to-issue/SKILL.md#후속-작업-등록-판단"
+        claude_md = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        lifecycle = (ROOT / "docs" / "plugin" / "issue-lifecycle.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(f"]({anchor})", claude_md)
+        self.assertIn(f"](../../{anchor})", lifecycle)
+
 
 if __name__ == "__main__":
     unittest.main()

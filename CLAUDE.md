@@ -87,6 +87,8 @@
 
 GitHub issue 를 대상으로 하는 dcness self 구현은 진입 때 읽은 본문을 target GitHub issue AC snapshot 으로 보관하고, 항목별 구현·검증 증거를 대조한다. close 전 `[command]`/`[agent-read]` typed AC 를 모두 충족·체크한 body 가 `node scripts/check_issue_body.mjs --body-file <issue-body.md> --acceptance-only --require-complete` 의 정확한 `PASS`를 받아야 한다. AC가 없거나 검증 주체가 미기재된 body는 close 전에 현행 typed AC로 갱신하며, agent가 의미를 임의 추론해 체크하지 않는다. 미충족·미체크 상태로 clean 마감하거나 merge하지 않고, 사람 확인이 남으면 `human verification 대기`로 보고한다.
 
+dcness self 작업에서 구현·리뷰·검수 중 나온 후속 작업을 issue 로 등록하기 전에는 메인과 하위 에이전트 모두 [`/to-issue` 후속 작업 등록 판단](skills/to-issue/SKILL.md#후속-작업-등록-판단)을 따른다. `/to-issue` 를 거치지 않고 `gh issue create` 로 직접 등록할 때도 같다.
+
 ## 게이트 요약
 
 - **main-block**: `scripts/hooks/pre-commit` — main 직접 commit 차단
