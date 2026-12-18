@@ -795,6 +795,21 @@ class ContextAuditTests(unittest.TestCase):
             self.assertIn("200줄", findings["CLAUDE_LINE_COUNT"].detail)
             self.assertIn("docs/missing.md", findings["CLAUDE_STALE_REFERENCE"].detail)
 
+    def test_context_audit_stale_reference_shows_omitted_count_after_five(self):
+        for count, expected_suffix in ((0, None), (1, ""), (5, ""), (6, " 외 1개"), (8, " 외 3개")):
+            with self.subTest(count=count), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                refs = [f"docs/missing{i}.md" for i in range(count)]
+                (root / "CLAUDE.md").write_text("".join(f"`{ref}`\n" for ref in refs))
+                findings = {f.pattern: f for f in audit_context_docs(root)}
+                if expected_suffix is None:
+                    self.assertNotIn("CLAUDE_STALE_REFERENCE", findings)
+                    continue
+                self.assertEqual(
+                    findings["CLAUDE_STALE_REFERENCE"].detail,
+                    "존재하지 않는 path 참조: " + ", ".join(refs[:5]) + expected_suffix,
+                )
+
     def test_context_audit_surfaces_run_waste_as_feedback_candidate(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)

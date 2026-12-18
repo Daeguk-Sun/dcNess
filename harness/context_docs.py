@@ -269,6 +269,14 @@ def audit_claude_text(text: str, repo_path: Path, path: Optional[Path] = None) -
     )
 
 
+def summarize_references(references: list[str]) -> str:
+    """처음 5개 경로를 보이고 나머지가 있으면 생략한 개수를 덧붙인다."""
+    summary = ", ".join(references[:5])
+    if len(references) > 5:
+        summary += f" 외 {len(references) - 5}개"
+    return summary
+
+
 def _improvement_candidates(
     *,
     line_count: int,
@@ -281,7 +289,7 @@ def _improvement_candidates(
     if line_count >= 200:
         candidates.append("200줄 미만으로 압축 후보")
     if broken_references:
-        candidates.append("깨진 path 참조 수정 후보: " + ", ".join(broken_references[:5]))
+        candidates.append("깨진 path 참조 수정 후보: " + summarize_references(broken_references))
     return candidates
 
 

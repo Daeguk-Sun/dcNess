@@ -177,6 +177,30 @@ class ContextDocsTests(unittest.TestCase):
             self.assertIn("packages/core/missing.ts", audit.broken_references)
             self.assertNotIn("packages/core/existing.ts", audit.broken_references)
 
+    def test_broken_reference_candidate_shows_omitted_count_after_five(self) -> None:
+        from harness.context_docs import audit_claude_md_file
+
+        for count, expected_suffix in ((0, None), (1, ""), (5, ""), (6, " 외 1개"), (8, " 외 3개")):
+            with self.subTest(count=count), TemporaryDirectory() as td:
+                root = Path(td)
+                refs = [f"docs/missing{i}.md" for i in range(count)]
+                (root / "CLAUDE.md").write_text(
+                    "".join(f"`{ref}`\n" for ref in refs), encoding="utf-8"
+                )
+                audit = audit_claude_md_file(root)
+                self.assertEqual(audit.broken_references, refs)
+                candidates = [
+                    c for c in audit.improvement_candidates if c.startswith("깨진 path 참조")
+                ]
+                if expected_suffix is None:
+                    self.assertEqual(candidates, [])
+                    continue
+                self.assertEqual(
+                    candidates,
+                    ["깨진 path 참조 수정 후보: " + ", ".join(refs[:5]) + expected_suffix],
+                )
+                self.assertNotIn("외 0개", candidates[0])
+
     def test_audit_line_count_threshold_and_cli_read_only(self) -> None:
         from harness.context_docs import audit_claude_md_file
 
