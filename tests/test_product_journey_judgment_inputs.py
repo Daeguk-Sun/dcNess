@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import subprocess  # nosec B404
 import sys
 import tempfile
@@ -369,6 +370,104 @@ class JourneyHistoryTests(unittest.TestCase):
         self.assertIn("same as the previous run", outputs[1])
         self.assertIn("2 runs in a row", outputs[1])
         self.assertTrue(all(line.startswith("[product-journey] ") for line in first[1:]))
+
+
+_BUILD_STEP = """
+import os, pathlib, sys
+home = os.environ.get("GRADLE_USER_HOME") or os.path.join(os.environ["HOME"], ".gradle")
+cache = pathlib.Path(home) / "caches" / "fixture"
+cache.mkdir(parents=True, exist_ok=True)
+(cache / "dep.jar").write_bytes(b"x" * 65536)
+run_dir = pathlib.Path(os.environ["DCNESS_PRODUCT_JOURNEY_RUN_DIR"])
+(run_dir / "assemble.log").write_text("BUILD SUCCESSFUL\\n", encoding="utf-8")
+"""
+
+
+def _build_step_config(runner_env: dict[str, str] | None = None) -> dict[str, object]:
+    payload = _config()
+    payload.pop("scenarios")
+    payload["target_ac"] = ["AC-1"]
+    payload["commands"]["journey"] = _command(_BUILD_STEP)  # type: ignore[index]
+    if runner_env:
+        payload["env"] = runner_env
+    return payload
+
+
+class RunDirContentTests(unittest.TestCase):
+    """A run directory is created per run and kept, so only evidence belongs in it."""
+
+    def _run_cli(self, root: Path, run_id: str) -> str:
+        argv = ["run", "--project-root", str(root), "--config", str(root / CONFIG_PATH)]
+        stream = io.StringIO()
+        with contextlib.redirect_stdout(stream):
+            code = main([*argv, "--run-id", run_id])
+        self.assertEqual(code, 0, stream.getvalue())
+        return stream.getvalue()
+
+    def test_ten_runs_with_a_build_step_leave_no_tool_cache_in_run_dirs(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            home = Path(directory) / "home"
+            home.mkdir()
+            _write_config(root, _build_step_config())
+            env = {key: value for key, value in os.environ.items() if key != "GRADLE_USER_HOME"}
+            env["HOME"] = str(home)
+            with mock.patch.dict(os.environ, env, clear=True):
+                for index in range(10):
+                    self._run_cli(root, f"run-{index:02d}")
+            run_dirs = sorted(path for path in (root / EVIDENCE).iterdir() if path.is_dir())
+            leftover_dirs = [path for run_dir in run_dirs for path in run_dir.rglob("*") if path.is_dir()]
+            cache_kept = (home / ".gradle/caches/fixture/dep.jar").is_file()
+
+        self.assertEqual(len(run_dirs), 10)
+        self.assertEqual(leftover_dirs, [])
+        self.assertTrue(cache_kept)
+
+    def test_each_run_reports_its_run_dir_size(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _write_config(root, _build_step_config({"GRADLE_USER_HOME": str(Path(directory) / "gradle-home")}))
+            output = self._run_cli(root, "run-1")
+
+        line = next(text for text in output.splitlines() if "run_dir=" in text)
+        self.assertEqual(
+            line.split("run_dir=", 1)[1].split()[0],
+            (EVIDENCE / "run-1").as_posix(),
+        )
+        self.assertRegex(line, r"size=\d+(\.\d)?(B|KB)\b")
+
+    def test_a_tool_cache_kept_in_the_run_dir_shows_in_the_reported_size(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # The pattern that filled consumer disks: tool home inside the run directory.
+            _write_config(
+                root,
+                _build_step_config({"GRADLE_USER_HOME": str(root / EVIDENCE / "run-1/.gradle-home")}),
+            )
+            output = self._run_cli(root, "run-1")
+            run_dir = root / EVIDENCE / "run-1"
+            actual = sum(path.stat().st_size for path in run_dir.rglob("*") if path.is_file())
+
+        line = next(text for text in output.splitlines() if "run_dir=" in text)
+        self.assertGreater(actual, 65536)
+        self.assertIn(f"size={actual / 1024:.1f}KB", line)
+
+    def test_unreadable_entries_mark_the_size_as_incomplete(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _write_config(root, _build_step_config({"GRADLE_USER_HOME": str(Path(directory) / "gradle-home")}))
+            real_walk = os.walk
+
+            def walk_with_error(path, onerror=None):  # type: ignore[no-untyped-def]
+                if onerror is not None:
+                    onerror(PermissionError(13, "Permission denied", str(path)))
+                return real_walk(path, onerror=onerror)
+
+            with mock.patch("harness.product_journey.os.walk", walk_with_error):
+                output = self._run_cli(root, "run-1")
+
+        line = next(text for text in output.splitlines() if "run_dir=" in text)
+        self.assertIn("unreadable=1", line)
 
 
 class SkipRecordTests(unittest.TestCase):
