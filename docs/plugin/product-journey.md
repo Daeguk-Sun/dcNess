@@ -173,7 +173,7 @@ start가 실패하거나 service가 유예 시간 안에 종료되면 `app_not_s
 
 - flow 산출물은 단일 UI yaml에 한정되지 않는다. 시드, 역할 교체, 네트워크 상태 토글처럼 전후 상태를 엮어야 하면 build-worker가 setup/teardown/상태전이 스크립트를 함께 작성하고 journey argv에서 오케스트레이션한다.
 - negative 동작 계약은 부재만 기다리지 않고 대응하는 양성 프록시 event를 REQ와 assertion에 명시한다. 양성 프록시가 없으면 자동 PASS를 만들지 않고 `사람 확인 안내`로 분리한다.
-- 관찰 창이 sub-second인 상태나 순수 위치·픽셀 판정은 flaky한 `(JOURNEY)`로 강제하지 않고 `사람 확인 안내`로 분리한다.
+- 관찰 창이 sub-second인 상태나 순수 위치·픽셀 판정은 flaky한 `(JOURNEY)`로 강제하지 않고 `사람 확인 안내`로 분리한다. 관찰할 화면·동작과 통과 조건은 함께 적고, 마감 때 메인이 그 조건으로 직접 확인한다.
 
 ## UI 증거 확장
 
