@@ -452,6 +452,42 @@ def _cli_next_task(args: Any) -> int:
     return 0
 
 
+def _prev_tasks_chain_id(args: Any, *, from_current_step: bool = False) -> Optional[str]:
+    """--chain-id(빈 값·형식 오류는 미해결) → (append 만) 현재 run step 의 chain state → DCNESS_CHAIN_ID.
+
+    append 는 SubagentStart 가 요약을 읽은 기준(현재 step 의 chain state)과 같은 chain 에 쓴다.
+    step 에 chain state 가 기록돼 있으면 그 파일만 믿는다. 파일을 읽지 못해도 상속한 env 로
+    대체하지 않는다. env 는 기록 자체가 없을 때만 쓴다.
+    """
+    from harness.prev_tasks import chain_id_from_state, resolve_chain_id, valid_chain_id
+
+    explicit = getattr(args, "chain_id", None)
+    if explicit is not None:
+        return valid_chain_id(explicit)
+    if from_current_step:
+        recorded = _current_step_chain_state()
+        if recorded:
+            return chain_id_from_state(recorded)
+    return resolve_chain_id()
+
+
+def _current_step_chain_state() -> Optional[str]:
+    """현재 run 의 build-worker step 에 chain 이 기록한 story-run state 경로. 없으면 None."""
+    sid = auto_detect_session_id()
+    rid = auto_detect_run_id()
+    if not sid or not rid:
+        return None
+    try:
+        slot = (read_live(sid) or {}).get("active_runs", {}).get(rid, {})
+    except (OSError, ValueError):
+        return None
+    current = slot.get("current_step") if isinstance(slot, dict) else None
+    if not isinstance(current, dict) or current.get("agent") != "build-worker":
+        return None
+    state = current.get("chain_state")
+    return state if isinstance(state, str) and state else None
+
+
 def _cli_prev_tasks_append(args: Any) -> int:
     """#525 — build-worker 가 phase 3 종료 시 자기 task 산출 요약 한 줄 append.
 
@@ -462,7 +498,11 @@ def _cli_prev_tasks_append(args: Any) -> int:
     """
     from harness.prev_tasks import append
 
-    path = append(args.slug, args.summary, cwd=Path.cwd())
+    chain_id = _prev_tasks_chain_id(args, from_current_step=True)
+    if not chain_id:
+        print("[prev-tasks] skipped — chain unresolved (요약을 남길 /impl-loop chain 없음)", file=sys.stderr)
+        return 0
+    path = append(args.slug, args.summary, cwd=Path.cwd(), chain_id=chain_id)
     print(f"[prev-tasks] appended → {path}", file=sys.stderr)
     return 0
 
@@ -474,8 +514,12 @@ def _cli_prev_tasks_reset(args: Any) -> int:
     """
     from harness.prev_tasks import reset
 
-    reset(cwd=Path.cwd())
-    print("[prev-tasks] reset", file=sys.stderr)
+    chain_id = _prev_tasks_chain_id(args)
+    if not chain_id:
+        print("[prev-tasks] skipped — chain unresolved (다른 chain 요약은 지우지 않음)", file=sys.stderr)
+        return 0
+    reset(cwd=Path.cwd(), chain_id=chain_id)
+    print(f"[prev-tasks] reset chain {chain_id}", file=sys.stderr)
     return 0
 
 
@@ -1086,12 +1130,14 @@ def _build_arg_parser() -> Any:
     )
     p_pta.add_argument("slug", help="task slug (예: 05-revival-button)")
     p_pta.add_argument("summary", help="산출 요약 한 줄")
+    p_pta.add_argument("--chain-id", default=None, help="story-run chain_id (기본: DCNESS_CHAIN_ID)")
     p_pta.set_defaults(func=_cli_prev_tasks_append)
 
     p_ptr = sub.add_parser(
         "prev-tasks-reset",
         help="#525 — impl-loop chain 시작 시 누적 초기화 (skill 진입 1회)",
     )
+    p_ptr.add_argument("--chain-id", default=None, help="story-run chain_id (기본: DCNESS_CHAIN_ID)")
     p_ptr.set_defaults(func=_cli_prev_tasks_reset)
 
     p_bs = sub.add_parser("begin-step", help="current_step + heartbeat 갱신")

@@ -261,8 +261,11 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             helper_args = tmp / "helper-args.txt"
             helper = tmp / "dcness-helper"
             _write_failing_helper(helper)
-            append_previous_task("01-foundation", "foundation ready", cwd=project)
-            subprocess.run(["git", "add", ".claude/loop-insights/.prev-tasks.md"], cwd=project, check=True)
+            append_previous_task("01-foundation", "foundation ready", cwd=project, chain_id="chain-own")
+            append_previous_task("01-foundation", "other worktree chain", cwd=project, chain_id="chain-other")
+            legacy = project / ".claude" / "loop-insights" / ".prev-tasks.md"
+            legacy.write_text("- 00-legacy: unknown chain\n", encoding="utf-8")
+            subprocess.run(["git", "add", ".claude/loop-insights"], cwd=project, check=True)
             subprocess.run(
                 [
                     "git", "-c", "user.name=dcNess Test", "-c",
@@ -304,6 +307,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             env = self._degraded_base_env(bin_dir, helper_args)
             env.update(
                 {
+                    "DCNESS_CHAIN_ID": "chain-own",
                     "ENV_CAPTURE": str(env_capture),
                     "PROMPT_CAPTURE": str(prompt_capture),
                     "PROVIDER_CALLED": str(provider_called),
@@ -336,6 +340,8 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             prompt = prompt_capture.read_text(encoding="utf-8")
             self.assertIn(f"project/worktree root: {project}", prompt)
             self.assertIn("[PREVIOUS_TASKS]\n- 01-foundation: foundation ready", prompt)
+            self.assertNotIn("other worktree chain", prompt)
+            self.assertNotIn("00-legacy", prompt)
             self.assertTrue(helper_args.exists())
             logs = list(
                 (
@@ -611,8 +617,11 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             )
             helper = tmp / "dcness-helper"
             _write_helper(helper, helper_args, prose_capture)
-            append_previous_task("01-foundation", "foundation ready", cwd=project)
-            subprocess.run(["git", "add", ".claude/loop-insights/.prev-tasks.md"], cwd=project, check=True)
+            append_previous_task("01-foundation", "foundation ready", cwd=project, chain_id="chain-own")
+            append_previous_task("01-foundation", "other worktree chain", cwd=project, chain_id="chain-other")
+            legacy = project / ".claude" / "loop-insights" / ".prev-tasks.md"
+            legacy.write_text("- 00-legacy: unknown chain\n", encoding="utf-8")
+            subprocess.run(["git", "add", ".claude/loop-insights"], cwd=project, check=True)
             subprocess.run(
                 [
                     "git", "-c", "user.name=dcNess Test", "-c",
@@ -625,6 +634,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             env = os.environ.copy()
             env.update(
                 {
+                    "DCNESS_CHAIN_ID": "chain-own",
                     "ARGS_CAPTURE": str(args_capture),
                     "DCNESS_RUN_ID": "run-facefeed",
                     "DCNESS_SESSION_ID": "sid-claude-worker",
@@ -662,6 +672,8 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             self.assertIn("hooks and plugins enabled", prompt)
             self.assertIn(f"project/worktree root: {project}", prompt)
             self.assertIn("[PREVIOUS_TASKS]\n- 01-foundation: foundation ready", prompt)
+            self.assertNotIn("other worktree chain", prompt)
+            self.assertNotIn("00-legacy", prompt)
             self.assertTrue((project / "src" / "generated.py").exists())
             self.assertTrue(
                 helper_args.read_text(encoding="utf-8")

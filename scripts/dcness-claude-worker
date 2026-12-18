@@ -238,9 +238,9 @@ if [ "$AGENT" = "build-worker" ]; then
   PREVIOUS_TASKS="$(PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" python3 - "$PROJECT_ROOT" <<'PY' 2>/dev/null || true
 import sys
 from pathlib import Path
-from harness.prev_tasks import read
+from harness.prev_tasks import read, resolve_chain_id
 
-print(read(cwd=Path(sys.argv[1])))
+print(read(cwd=Path(sys.argv[1]), chain_id=resolve_chain_id()))
 PY
 )"
 fi

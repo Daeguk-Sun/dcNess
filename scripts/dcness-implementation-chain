@@ -324,7 +324,11 @@ verify_isolated_project_root() {
 prepare_chain_state() {
   local plan_rc=0
   local setup_required=""
+  local setup_info=""
 
+  # 이전 task 요약은 이 chain 의 chain_id 로만 읽고 쓴다. chain state 가 없는 실행
+  # (독립 /impl 등)은 바깥에서 받은 값도 쓰지 않는다.
+  unset DCNESS_CHAIN_ID
   [ -n "$CHAIN_STATE" ] || return 0
 
   if [ "${#INIT_PATHS[@]}" -gt 0 ]; then
@@ -371,12 +375,13 @@ PY
     fi
   fi
 
-  setup_required="$(
+  setup_info="$(
     PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
       python3 - "$CHAIN_STATE" "$PROJECT_ROOT" <<'PY'
 import sys
 from pathlib import Path
 
+from harness.prev_tasks import valid_chain_id
 from harness.story_runner import load_state
 
 state = load_state(Path(sys.argv[1]))
@@ -387,11 +392,21 @@ if recorded_root != project_root:
         f"chain state project_root mismatch: state={recorded_root} current={project_root}"
     )
 print("0" if state.get("setup", {}).get("previous_tasks_reset") is True else "1")
+print(valid_chain_id(state.get("chain_id")) or "")
 PY
   )" || return $?
+  setup_required="$(printf '%s\n' "$setup_info" | sed -n '1p')"
+  DCNESS_CHAIN_ID="$(printf '%s\n' "$setup_info" | sed -n '2p')"
+  if [ -n "$DCNESS_CHAIN_ID" ]; then
+    export DCNESS_CHAIN_ID
+  else
+    unset DCNESS_CHAIN_ID
+  fi
 
   if [ "$setup_required" = "1" ]; then
-    "$HELPER" prev-tasks-reset >/dev/null || return $?
+    if [ -n "${DCNESS_CHAIN_ID:-}" ]; then
+      "$HELPER" prev-tasks-reset --chain-id "$DCNESS_CHAIN_ID" >/dev/null || return $?
+    fi
     PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
       python3 - "$CHAIN_STATE" <<'PY'
 import sys
@@ -974,6 +989,35 @@ provider_cache_clear() {
       --provider "$stage" >/dev/null 2>&1 || true
 }
 
+# Claude main 의 foreground Agent 는 chain 이 넘긴 env 와 run 매핑을 받지 못한다. 이 chain 의
+# 이전 task 요약과 chain id 를 메인이 build-worker prompt 에 그대로 넘기도록 출력한다.
+print_claude_main_chain_context() {
+  local previous=""
+
+  [ "$AGENT" = "build-worker" ] && [ -n "${DCNESS_CHAIN_ID:-}" ] || return 0
+  previous="$(
+    PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
+      python3 - "$PROJECT_ROOT" "$DCNESS_CHAIN_ID" <<'PY' 2>/dev/null || true
+import sys
+from pathlib import Path
+
+from harness.prev_tasks import read
+
+print(read(cwd=Path(sys.argv[1]), chain_id=sys.argv[2]))
+PY
+  )"
+  {
+    echo "[dcness-implementation-chain] Put this chain context in the build-worker Agent prompt as-is:"
+    echo "----- BEGIN CHAIN CONTEXT -----"
+    echo "prev-tasks-append 는 DCNESS_CHAIN_ID=$DCNESS_CHAIN_ID 를 앞에 붙여 실행한다."
+    if [ -n "$previous" ]; then
+      echo "[PREVIOUS_TASKS]"
+      echo "$previous"
+    fi
+    echo "----- END CHAIN CONTEXT -----"
+  } >&2
+}
+
 STAGES=()
 if [ -n "$RESUME_PROVIDER" ]; then
   PROVIDER="resume:$RESUME_PROVIDER"
@@ -1336,6 +1380,7 @@ for STAGE in "${STAGES[@]}"; do
     claude-main)
       echo "[dcness-implementation-chain] FALLBACK_TO_CLAUDE_MAIN: provider $PROVIDER reached Claude main for ${AGENT}${MODE:+ $MODE}." >&2
       echo "[dcness-implementation-chain] Run the normal Claude Agent path, then record end-step with --provider claude-main." >&2
+      print_claude_main_chain_context
       exit 75
       ;;
     *)
