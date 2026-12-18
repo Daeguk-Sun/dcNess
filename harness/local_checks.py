@@ -54,6 +54,12 @@ def snapshot(head: str, env: dict[str, str] | None, *, before_run: bool = False)
     try:
         if env is None or head != git("rev-parse", "HEAD") or git("status", "--porcelain", "-uno"):
             return None
+        # Launcher options can redirect the Gradle user home (including
+        # via JVM argument files). Do not try to interpret those options.
+        if any(env.get(key) for key in (
+            "GRADLE_OPTS", "JAVA_OPTS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"
+        )):
+            return None
         root = Path.cwd()
         outputs = ("app/build", "build", ".gradle")
         records = (".claude/harness-state", ".dcness-work/product-journey")

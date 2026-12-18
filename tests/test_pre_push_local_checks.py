@@ -171,6 +171,16 @@ class PrePushLocalChecksTests(unittest.TestCase):
         (self.gradle_home / "init.d/fail.gradle").write_text("throw new Exception()")
         self.assertEqual(self._push(refs).returncode, 1)
 
+    def test_launcher_override_cannot_hide_gradle_user_settings(self) -> None:
+        refs = self._candidate()
+        other = self.root.parent / "other-home"
+        other.mkdir()
+        with unittest.mock.patch.dict(os.environ, {"GRADLE_OPTS": f"-Dgradle.user.home={other}"}):
+            self._finish()
+            (other / "gradle.properties").write_text("org.gradle.parallel=true")
+            self.assertEqual(self._push(refs).returncode, 0)
+        self.assertEqual(self._counts(), TASKS * 2)
+
     def test_ambiguous_or_failed_finish_cannot_leave_a_success(self) -> None:
         refs = self._candidate()
         self._finish()
