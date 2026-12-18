@@ -190,16 +190,11 @@ trap 'rm -f "$TMP_PROSE" "$TMP_PROMPT" "$TMP_FAILURE_CAUSE"' EXIT
 AGENT_DOC="$SCRIPT_DIR/../agents/$AGENT.md"
 AGENT_DETAIL="$SCRIPT_DIR/../docs/plugin/agents/$AGENT/$AGENT-agent.md"
 
+AGENT_GUIDE_DIR="$(cd "$SCRIPT_DIR/../docs/plugin/agents/$AGENT" 2>/dev/null && pwd || true)"
+
 {
+  # 고정 역할 지침을 앞에 두고, 실행마다 달라지는 경로·ID·과제는 뒤에 둔다.
   echo "dcNess validation agent: $AGENT"
-  if [ -n "$MODE" ]; then
-    echo "dcNess validation mode: $MODE"
-  else
-    echo "dcNess validation mode: default"
-  fi
-  echo "project/worktree root: $PROJECT_ROOT"
-  echo "session id: ${DCNESS_SESSION_ID:-UNATTRIBUTED}"
-  echo "run id: ${DCNESS_RUN_ID:-UNATTRIBUTED}"
   echo
   echo "You are executing this dcNess validation step through Claude headless."
   echo "Run with hooks and plugins enabled; do not use safe-mode, bare mode, or hook-skipping modes."
@@ -218,6 +213,18 @@ AGENT_DETAIL="$SCRIPT_DIR/../docs/plugin/agents/$AGENT/$AGENT-agent.md"
     echo "----- END docs/plugin/agents/$AGENT/$AGENT-agent.md -----"
     echo
   fi
+  if [ -n "$AGENT_GUIDE_DIR" ]; then
+    echo "agent guidance directory (relative links above resolve here): $AGENT_GUIDE_DIR"
+  fi
+  if [ -n "$MODE" ]; then
+    echo "dcNess validation mode: $MODE"
+  else
+    echo "dcNess validation mode: default"
+  fi
+  echo "project/worktree root: $PROJECT_ROOT"
+  echo "session id: ${DCNESS_SESSION_ID:-UNATTRIBUTED}"
+  echo "run id: ${DCNESS_RUN_ID:-UNATTRIBUTED}"
+  echo
   echo "----- BEGIN CALLER PROMPT -----"
   cat "$PROMPT_FILE"
   echo "----- END CALLER PROMPT -----"

@@ -246,7 +246,28 @@ PY
 fi
 
 {
+  # 고정 역할 지침을 앞에 두고, 실행마다 달라지는 경로·ID·프로젝트 제약·과제는 뒤에 둔다.
   echo "dcNess implementation agent: $AGENT"
+  echo
+  echo "You are executing this dcNess implementation worker step through Claude headless."
+  echo "Run with hooks and plugins enabled; do not use safe-mode, bare mode, or hook-skipping modes."
+  echo "You may edit files in the project/worktree only within the embedded agent boundary."
+  echo "You may run git status/diff/add/commit for local task commits after the task gates pass."
+  echo "Do not run git push, gh pr create, gh pr merge, gh issue mutation, or call other agents."
+  echo "Return prose only. Use the conclusion enum required by the embedded agent instructions."
+  echo
+  if [ -f "$AGENT_DOC" ]; then
+    echo "----- BEGIN agents/$AGENT.md -----"
+    cat "$AGENT_DOC"
+    echo "----- END agents/$AGENT.md -----"
+    echo
+  fi
+  if [ -f "$AGENT_DETAIL" ]; then
+    echo "----- BEGIN docs/plugin/agents/$AGENT/$AGENT-agent.md -----"
+    cat "$AGENT_DETAIL"
+    echo "----- END docs/plugin/agents/$AGENT/$AGENT-agent.md -----"
+    echo
+  fi
   if [ -n "$MODE" ]; then
     echo "dcNess implementation mode: $MODE"
   else
@@ -269,25 +290,6 @@ fi
     echo "----- END PROJECT TDD CONTRACT -----"
   fi
   echo
-  echo "You are executing this dcNess implementation worker step through Claude headless."
-  echo "Run with hooks and plugins enabled; do not use safe-mode, bare mode, or hook-skipping modes."
-  echo "You may edit files in the project/worktree only within the embedded agent boundary."
-  echo "You may run git status/diff/add/commit for local task commits after the task gates pass."
-  echo "Do not run git push, gh pr create, gh pr merge, gh issue mutation, or call other agents."
-  echo "Return prose only. Use the conclusion enum required by the embedded agent instructions."
-  echo
-  if [ -f "$AGENT_DOC" ]; then
-    echo "----- BEGIN agents/$AGENT.md -----"
-    cat "$AGENT_DOC"
-    echo "----- END agents/$AGENT.md -----"
-    echo
-  fi
-  if [ -f "$AGENT_DETAIL" ]; then
-    echo "----- BEGIN docs/plugin/agents/$AGENT/$AGENT-agent.md -----"
-    cat "$AGENT_DETAIL"
-    echo "----- END docs/plugin/agents/$AGENT/$AGENT-agent.md -----"
-    echo
-  fi
   echo "----- BEGIN CALLER PROMPT -----"
   cat "$PROMPT_FILE"
   echo "----- END CALLER PROMPT -----"

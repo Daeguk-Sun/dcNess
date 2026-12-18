@@ -2776,5 +2776,84 @@ class ChainWorkerConclusionTests(unittest.TestCase):
             self.assertFalse(claude_called.exists())
 
 
+class ClaudePromptFixedPrefixTests(unittest.TestCase):
+    """실행마다 달라지는 값은 고정 역할 지침 뒤에 둔다 (캐시 재사용 가능한 앞부분 보존)."""
+
+    def _capture_prompt(self, wrapper: Path, agent: str, tmp: Path, name: str, rid: str) -> str:
+        project = tmp / name
+        project.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+        prompt_file = tmp / f"{name}-prompt.md"
+        prompt_file.write_text("CALLER TASK BODY\n", encoding="utf-8")
+        prompt_capture = tmp / f"{name}-capture.md"
+        bin_dir = tmp / f"{name}-bin"
+        bin_dir.mkdir()
+        write_claude_text_stub(
+            bin_dir / "claude",
+            """\
+            #!/bin/sh
+            cat > "$PROMPT_CAPTURE"
+            printf 'prose\\n\\n결론: PASS\\nMUST FIX: 0\\n'
+            """,
+        )
+        helper = tmp / f"{name}-helper"
+        _write_helper(helper, tmp / f"{name}-helper-args.txt", tmp / f"{name}-prose.md")
+        env = os.environ.copy()
+        env.update(
+            {
+                "DCNESS_RUN_ID": rid,
+                "DCNESS_SESSION_ID": f"sid-{name}",
+                "PATH": f"{bin_dir}{os.pathsep}/usr/bin:/bin:/usr/sbin:/sbin",
+                "PROMPT_CAPTURE": str(prompt_capture),
+            }
+        )
+        result = subprocess.run(
+            [
+                str(wrapper),
+                agent,
+                "--prompt-file",
+                str(prompt_file),
+                "--project-root",
+                str(project),
+                "--helper",
+                str(helper),
+            ],
+            capture_output=True,
+            env=env,
+            text=True,
+            stdin=subprocess.DEVNULL,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return prompt_capture.read_text(encoding="utf-8")
+
+    def _assert_fixed_prefix(self, wrapper: Path, agent: str) -> tuple[str, str]:
+        end_marker = f"----- END docs/plugin/agents/{agent}/{agent}-agent.md -----"
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            first = self._capture_prompt(wrapper, agent, tmp, "alpha", "run-aaaa1111")
+            second = self._capture_prompt(wrapper, agent, tmp, "beta", "run-bbbb2222")
+            self.assertIn(end_marker, first)
+            prefix_first = first.split(end_marker)[0]
+            prefix_second = second.split(end_marker)[0]
+            self.assertEqual(prefix_first, prefix_second)
+            for varying in ("run-aaaa1111", "sid-alpha", str(tmp / "alpha")):
+                self.assertNotIn(varying, prefix_first)
+            tail = first.split(end_marker)[1]
+            self.assertIn(f"project/worktree root: {tmp / 'alpha'}", tail)
+            self.assertIn("run id: run-aaaa1111", tail)
+            self.assertIn("CALLER TASK BODY", tail)
+            return first, tail
+
+    def test_claude_worker_puts_role_guidance_before_run_context(self) -> None:
+        _, tail = self._assert_fixed_prefix(CLAUDE_WORKER, "build-worker")
+        self.assertIn("dcNess implementation mode: default", tail)
+
+    def test_claude_validator_puts_role_guidance_before_run_context(self) -> None:
+        _, tail = self._assert_fixed_prefix(CLAUDE_VALIDATOR, "impl-validator")
+        self.assertIn("dcNess validation mode: default", tail)
+        guide_dir = ROOT / "docs" / "plugin" / "agents" / "impl-validator"
+        self.assertIn(str(guide_dir.resolve()), tail)
+
+
 if __name__ == "__main__":
     unittest.main()
