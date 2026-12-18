@@ -139,7 +139,7 @@ mode: EPIC_ACCEPTANCE
 
 ### 대표 사용자 흐름과 Epic 결과 요약
 
-epic 검수는 Epic의 모든 Story가 통합된 뒤에 돈다. 그 시점에만 Epic 전체 사용자 가치를 대표하는 흐름을 고를 수 있다. 선정 기준, 최대 2개 제한, 실행 전 사용자 승인 형식은 [`impl-loop-finish.md` 대표 사용자 흐름과 Epic 결과 요약](../impl-loop/impl-loop-finish.md#대표-사용자-흐름과-epic-결과-요약)이 진본이며 standalone `/acceptance epic`도 같은 기준을 쓴다.
+epic 검수는 Epic의 모든 Story가 통합된 뒤에 돈다. 그 시점에만 Epic 전체 사용자 가치를 대표하는 흐름을 고를 수 있다. 선정 기준, 최대 2개 제한, 실행 전 안내와 승인 조건은 [`impl-loop-finish.md` 대표 사용자 흐름과 Epic 결과 요약](../impl-loop/impl-loop-finish.md#대표-사용자-흐름과-epic-결과-요약)이 진본이며 standalone `/acceptance epic`도 같은 기준을 쓴다.
 
 검수가 끝나면 원시 집계를 그대로 보여주지 않고 Epic 결과 요약을 내놓는다.
 

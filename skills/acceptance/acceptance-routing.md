@@ -21,7 +21,7 @@ flowchart TB
   EA -->|ESCALATE| U
 
   SG -.->|자동 수정 X| TAX[gap taxonomy]
-  EG -.->|자동 issue 생성 X| TAX
+  EG -.->|자동 수정 X| TAX
   TAX --> NEXT1["/impl · /design · /spec · /ux · /to-issue 후보"]
 
   classDef verify fill:#e8f5e9,stroke:#388e3c,color:#1b5e20
@@ -112,19 +112,20 @@ acceptance gap issue 는 제품 검수 후속이다. 이미 기준 문서와 구
 `FAIL` 은 끝이 아니라 다음 작업 단위로 돌아가기 위한 보고다.
 
 - 자동 수정하지 않는다. (standalone `/acceptance` 한정 — `/impl-loop` 의 story/epic 마감 inline 검수는 마감 PR 이 아직 열려 있어 auto-fixable gap 의 수정 루프를 돌며, 그 결론→다음은 [`impl-loop-finish.md` fail-fast validation sequence](../impl-loop/impl-loop-finish.md#fail-fast-validation-sequence와-product-acceptance) 가 소유한다.)
-- 자동 issue 생성하지 않는다.
-- 사용자 승인 없이 GitHub issue 를 만들지 않는다.
+- product-acceptance agent 는 GitHub issue 를 만들지 않는다. issue 등록은 gap 보고를 받은 메인이 한다.
 - gap 은 기준 문서, 구현 증거, 누락 사실, 후속 분기를 포함한다.
-- gap 을 GitHub issue 로 만들 때는 `/to-issue` 로 Issue Brief 초안과 사용자 승인을 먼저 거친다.
+- 별도 작업으로 넘길 gap 은 메인이 사용자에게 묻지 않고 `/to-issue` 로 GitHub issue 를 등록하고 링크를 알린다. 사용자가 등록하지 말라고 밝혔으면 prose 보고로 끝낸다.
+- 예외: 보안·권한 누락·개인정보 노출처럼 공개되면 위험한 gap 은 자동 등록하지 않는다. 사용자에게 먼저 보고하고 등록 여부와 공개 범위를 확인한다.
+- `/impl-loop` 마감 inline 검수에서 마감 PR 안에서 고칠 auto-fixable gap 은 issue 로 만들지 않는다.
 
 ## Issue 생성 단계 전략
 
-- 1차: 자동 issue 생성 없이 gap 목록 + 후속 분기 prose 만 안정화한다.
-- 2차: 사용자 승인 또는 명시 옵션이 있을 때만 `/to-issue` 흐름으로 GitHub issue 를 만든다.
+- 1차: gap 목록 + 후속 분기 prose 를 안정화한다.
+- 2차(현재): 별도 작업으로 넘길 gap 은 메인이 사용자 승인 없이 `/to-issue` 흐름으로 GitHub issue 를 등록한다.
 - 3차: story/epic sub-issue 연결과 close 정책 정합을 다룬다.
 - 후속: release/product acceptance 에서 사람 full E2E gap loop 를 별도로 설계한다. 사람 full E2E gap loop 는 MVP 범위 밖이지만, 자동 동작 증거 판정은 story/epic acceptance 의 현재 범위다.
 
-후속 분기는 MVP 에서 prose 보고만 한다. acceptance gap issue 생성과 자동 연결은 후속 단계에서 다룬다.
+후속 분기는 prose 로 보고하고, 별도 작업으로 넘길 gap 만 issue 로 등록한다. story/epic sub-issue 자동 연결은 3차에서 다룬다.
 
 ## Non-goals
 

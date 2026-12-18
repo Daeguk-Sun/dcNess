@@ -453,10 +453,10 @@ class SurfaceDocsSyncTests(unittest.TestCase):
         )
 
         self.assertIn(
-            "기술 검토 필요 영역에 항목이 있으면 `/tech-review` preflight → PRD 최종화 → stories.md → SPEC_ACCEPTANCE → PR 머지 → 이슈 등록 여부 확인 → `/design`",
+            "기술 검토 필요 영역에 항목이 있으면 `/tech-review` preflight → PRD 최종화 → stories.md → 사용자 최종 OK → SPEC_ACCEPTANCE → PR 머지 → 이슈 등록 → `/design`",
             self.spec_routing,
         )
-        self.assertIn("PR 머지 → 이슈 등록 여부 확인 → `/design`", self.spec_routing)
+        self.assertIn("PR 머지 → 이슈 등록 → `/design`", self.spec_routing)
         self.assertIn("진행 절차와 체크포인트 응답 분기는 [`SKILL.md`](SKILL.md)", self.spec_routing)
         self.assertIn("이슈 등록 보류 marker", self.spec_routing)
         self.assertNotIn("## skill 시퀀스 그래프", self.spec_routing)

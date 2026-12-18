@@ -387,11 +387,11 @@ repository operations의 `harness/outcome_scorecard.py`는 helper receipt 중 �
 
 ## Epic 결과 요약
 
-모든 Story가 통합된 Epic 종료 시점에는 그 Epic을 대표하는 사용자 흐름을 실행해 Epic 종료 가능 여부를 판정한다. 대표 흐름 선정과 사용자 승인은 [`/impl-loop` 마감](../../skills/impl-loop/impl-loop-finish.md#대표-사용자-흐름과-epic-결과-요약)과 [`/acceptance`](../../skills/acceptance/SKILL.md)가 소유하고, 본 계약은 승인된 흐름을 Epic 단위로 보존·집계하는 부분만 소유한다.
+모든 Story가 통합된 Epic 종료 시점에는 그 Epic을 대표하는 사용자 흐름을 실행해 Epic 종료 가능 여부를 판정한다. 대표 흐름 선정과 실행 전 안내와 승인 조건은 [`/impl-loop` 마감](../../skills/impl-loop/impl-loop-finish.md#대표-사용자-흐름과-epic-결과-요약)과 [`/acceptance`](../../skills/acceptance/SKILL.md)가 소유하고, 본 계약은 승인된 흐름을 Epic 단위로 보존·집계하는 부분만 소유한다.
 
 ### `epic_scope`
 
-대표 흐름으로 승인된 매니페스트는 `epic_scope`를 선언한다. 선언하지 않은 journey는 Story 단위 검수에는 그대로 쓰이지만 어떤 Epic에도 귀속되지 않는다.
+대표 흐름으로 정한 매니페스트는 `epic_scope`를 선언한다. 선언하지 않은 journey는 Story 단위 검수에는 그대로 쓰이지만 어떤 Epic에도 귀속되지 않는다.
 
 ```json
 {

@@ -34,14 +34,14 @@ class AcceptanceGapRoutingContractTests(unittest.TestCase):
                 self.assertIn(gap_kind, text)
                 self.assertIn(follow_up, text)
 
-    def test_issue_creation_requires_user_approval_or_explicit_option(self) -> None:
+    def test_main_registers_follow_up_gap_issues_without_asking(self) -> None:
         text = self.acceptance_routing.read_text(encoding="utf-8")
         self.assertIn("1차", text)
         self.assertIn("2차", text)
         self.assertIn("3차", text)
-        self.assertIn("자동 issue 생성하지 않는다", text)
-        self.assertIn("사용자 승인", text)
-        self.assertIn("명시 옵션", text)
+        self.assertIn("product-acceptance agent 는 GitHub issue 를 만들지 않는다", text)
+        self.assertIn("사용자에게 묻지 않고 `/to-issue` 로 GitHub issue 를 등록", text)
+        self.assertNotIn("사용자 승인 없이 GitHub issue 를 만들지 않는다", text)
         self.assertIn("GitHub issue", text)
         self.assertIn("story/epic sub-issue", text)
         self.assertIn("사람 full E2E gap loop", text)

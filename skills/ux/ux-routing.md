@@ -19,10 +19,8 @@ flowchart TB
     MARK1 --> CD1[canvas-design wrapper]
   end
   subgraph REFINE[UX_REFINE · 기존 디자인 개선]
-    UXR[ux-architect:UX_REFINE] -->|UX_REFINE_READY| AP{사용자 승인 2.5}
-    AP -->|승인| MARK2[hi-fi 목업 필요 표시 유지]
+    UXR[ux-architect:UX_REFINE] -->|UX_REFINE_READY| MARK2[hi-fi 목업 필요 표시 유지]
     MARK2 --> CD2[canvas-design wrapper]
-    AP -->|거절 ≤2| UXR
   end
   UXF -->|UX_REFINE_READY| UXR
   CD1 -->|필요 화면 있음| SEED1[design-variants seed 보장]
@@ -32,11 +30,14 @@ flowchart TB
   DS1 -->|PASS| PICK{사용자 PICK}
   DS2 -->|PASS| PICK
   PICK -->|OK| PROMOTE[확정본 승격 + 보드·진입점 재생성]
-  PICK -->|NG| SEED3[design-variants seed 보장]
+  PICK -->|NG · 시안 수정| SEED3[design-variants seed 보장]
+  PICK -.->|NG · 화면 흐름 수정| BACK([원래 모드의 ux-architect 로 재진입])
   SEED3 --> RD[designer-ROUND-n 재생성]
   RD --> PICK
   CD1 -->|기존 확정본 또는 필요 화면 없음| DONE([확정본 경로 또는 ux-flow 종료 → /impl])
-  CD2 -->|기존 확정본 또는 필요 화면 없음| DONE
+  CD2 -->|기존 확정본 또는 필요 화면 없음| FA{ux-flow 변경 요약 확정본 승인}
+  FA -->|승인| DONE
+  FA -->|수정 요청| UXR
   PROMOTE --> DONE
   UXF -.->|UX_FLOW_ESCALATE| U((사용자 위임))
   UXR -.->|UX_FLOW_ESCALATE| U
@@ -58,8 +59,8 @@ flowchart TB
 | 단계 | 결론 → 다음 호출 |
 |---|---|
 | **ux-architect:UX_FLOW** | `UX_FLOW_READY` → 화면 인벤토리의 `hi-fi 목업 필요` 확인 → 필요한 화면만 canvas-design wrapper · `UX_REFINE_READY` → UX_REFINE 모드 전환 (ux-architect:UX_REFINE 재진입) · `UX_FLOW_ESCALATE` → 사용자 |
-| **ux-architect:UX_REFINE** | `UX_REFINE_READY` → 사용자 승인(Step 2.5) → 필요한 화면만 canvas-design wrapper · `UX_FLOW_ESCALATE` → 사용자. (allowed_enums = `UX_REFINE_READY,UX_FLOW_ESCALATE`) |
-| **canvas-design** | `PASS` → 확정본 경로와 node-id 매핑 기록 후 종료 · `ESCALATE` → 사용자. draft 가 필요하면 design-variants seed 보장 후 designer 를 호출한다 |
+| **ux-architect:UX_REFINE** | `UX_REFINE_READY` → 개선 요점 한 줄 알림(묻지 않음) → 필요한 화면만 canvas-design wrapper · `UX_FLOW_ESCALATE` → 사용자. (allowed_enums = `UX_REFINE_READY,UX_FLOW_ESCALATE`) |
+| **canvas-design** | `PASS` → 확정본 경로와 node-id 매핑 기록 후 종료. UX_REFINE 이 PICK 없이 끝난 경우는 바뀐 흐름 요약으로 확정본 승인을 받고, 수정 요청이면 ux-architect:UX_REFINE 재진입 · `ESCALATE` → 사용자. draft 가 필요하면 design-variants seed 보장 후 designer 를 호출한다 |
 | **designer** | `PASS` → 사용자 PICK · `ESCALATE` → 사용자 |
 | **designer (프로토타입 작성)** | `PASS` → 메인 검증 스크립트 실행 · 실패 → LLM 수정/재검증 · `ESCALATE` → 사용자 |
 
@@ -67,7 +68,7 @@ flowchart TB
 
 - **모드 전환** — UX_FLOW 진행 중 ux-architect 가 기존 화면 개선이 맞다고 판단해 `UX_REFINE_READY` 로 끝나면 UX_REFINE 절차로 전환한다.
 - **hi-fi 목업 범위** — 화면 인벤토리에서 `hi-fi 목업 필요` 가 `필요` 인 화면만 designer 대상이다. 전 화면 일괄 목업화 금지. `불필요` 화면은 `ux-flow.md` text wireframe 으로 충분하다. 예외는 프로토타입 작성 전 확인에서 메인이 넘긴 목적지 화면이다.
-- **designer 재생성** — 사용자 PICK NG 는 round 한도가 없다 (사용자 자유 결정, sub_cycle `designer-ROUND-<n>`). 재생성 전에도 design-variants seed 보장을 다시 확인한다. 횟수 한도는 승인 거절 경로에만 적용하고, self-check FAIL 재진입은 수렴 여부로 판단한다.
+- **designer 재생성** — 사용자 PICK NG 는 round 한도가 없다 (사용자 자유 결정, sub_cycle `designer-ROUND-<n>`). PICK 에서 시안이 아니라 화면 흐름·와이어프레임 수정을 요청받으면 메인이 원래 모드(UX_FLOW 또는 UX_REFINE)의 ux-architect 로 되돌린다. 재생성 전에도 design-variants seed 보장을 다시 확인한다. self-check FAIL 재진입도 횟수가 아니라 수렴 여부로 판단한다.
 - **프로토타입 생성** — 확정 목업이 있는 프로젝트에서는 ux-architect를 거치지 않고 designer 또는 메인이 확정 목업 iframe과 기존 node-id를 사용해 작성한다. 검증 실패를 수정하고 ux-flow 전이와 연결을 대조한 미연결·도달 불가 화면을 보고한다.
 - **확정본 계약** — 완료 산출은 `docs/design-variants/screens/<screen-id>.html` + `docs/design-variants/README.md` + 핵심 node-id 매핑이다. `/ux` 는 산출물 PR merge 와 main sync 뒤 종료하며, `/impl` 은 머지된 결과만 `기준 있음` 으로 이어받는다.
 
@@ -76,7 +77,6 @@ flowchart TB
 | 재시도 경로 | 한도 | 초과 시 |
 |---|---|---|
 | ux-architect self-check FAIL (UX_FLOW) → ux-architect 재진입 | 횟수 한도 없음 — 직전 대비 지적이 줄거나 좁아질 때만 다시 돈다 ([`design-routing.md`](../design/design-routing.md#재시도-판단)) | 사용자 위임 |
-| 사용자 승인 거절 (UX_REFINE Step 2.5) → ux-architect 재진입 | 2 cycle | 사용자 위임 |
 | designer `PASS` + 사용자 PICK NG → `designer-ROUND-<n>` 재생성 | 한도 X | 사용자 자유 결정 |
 
 ## escalate 처리

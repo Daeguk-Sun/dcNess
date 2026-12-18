@@ -62,7 +62,7 @@ UX_REFINE 은 기존 화면 섹션을 갱신할 때도 같은 열을 유지하�
 
 ## designer 진입 공통 preflight
 
-designer 를 호출하는 모든 경로(UX_FLOW, UX_REFINE 사용자 승인 후, 사용자 PICK NG 의 `designer-ROUND-<n>`, `/design` 의 `UX_REFINE_READY` 후속)는 designer 호출 직전에 메인이 `docs/design-variants/` seed 를 보장한다.
+designer 를 호출하는 모든 경로(UX_FLOW, UX_REFINE, 사용자 PICK NG 의 `designer-ROUND-<n>`, `/design` 의 `UX_REFINE_READY` 후속)는 designer 호출 직전에 메인이 `docs/design-variants/` seed 를 보장한다.
 
 - `/init-dcness` 기본 경로는 UI seed 를 설치하지 않을 수 있으므로 `screens/`, `boards/`, `_lib/`, `drafts/`를 만든다.
 - `templates/design-variants/.gitignore`, `templates/design-variants/boards/screen-states.html`, `templates/design-variants/_lib/show-ids.js`, `templates/design-variants/_lib/canvas.js`, `templates/design-variants/_lib/only-variant.js`, `templates/design-variants/_lib/report-size.js`, `templates/design-variants/drafts/.gitkeep`를 대응 경로로 복사한다.
@@ -76,7 +76,7 @@ designer 를 호출하는 모든 경로(UX_FLOW, UX_REFINE 사용자 승인 후,
    - `UX_FLOW_ESCALATE` → 사용자 위임
 3. **Step 3 — canvas-design wrapper** — `hi-fi 목업 필요` 가 `필요로 표시된 화면` 만 내부 `canvas-design` 에 넘긴다. canvas-design 은 seed 보장, 필요 시 mode 없는 foreground designer Agent의 lifecycle hook 호출, draft 생성, 사용자 PICK, `docs/design-variants/screens/<screen-id>.html` 확정본 승격, 보드·진입점·프로토타입 LLM 작성·검증까지 수행한다.
    - draft 산출물은 `docs/design-variants/drafts/<screen-id>-draft<N>.html`, `data-node-id`, `:root` CSS custom property 토큰을 포함한다.
-   - 사용자 PICK NG → 공통 preflight 를 다시 확인한 뒤 `designer-ROUND-<n>` 으로 재생성한다. round 한도는 없다.
+   - 사용자 PICK NG → 공통 preflight 를 다시 확인한 뒤 `designer-ROUND-<n>` 으로 재생성한다. round 한도는 없다. 시안이 아니라 화면 흐름·와이어프레임 수정을 요청받으면 원래 모드(UX_FLOW 또는 UX_REFINE)의 ux-architect 로 되돌린다.
    - `PASS` → 확정 목업 경로와 핵심 node-id 매핑을 기록하고 종료
    - `ESCALATE` → 사용자 위임
 4. **Step 종료** — `end-run` 뒤 clean 이면 commit/PR → merge → main sync. 후속 구현은 `/impl`.
@@ -86,7 +86,7 @@ designer 를 호출하는 모든 경로(UX_FLOW, UX_REFINE 사용자 승인 후,
 UX_FLOW 와 동일하되:
 
 - **Step 2 = ux-architect:UX_REFINE** (allowed_enums = `UX_REFINE_READY,UX_FLOW_ESCALATE`). 기존 화면 분석 → 개선 와이어프레임 → 대상 epic `ux-flow.md` 해당 화면 섹션만 update. `hi-fi 목업 필요` 열을 유지한다.
-- **Step 2.5 — 사용자 승인** (helper 비대상, 컨벤션 `user-approval-2.5`): ux-architect `UX_REFINE_READY` 후 canvas-design 진입 전 메인이 refine 결과 prose 발췌 + 진행 여부를 확인한다. 거절 시 ux-architect 재호출 (cycle ≤ 2).
+- `UX_REFINE_READY` 뒤에는 진행 여부를 묻지 않는다. 메인이 개선 요점을 한 줄로 알리고 바로 다음 단계로 간다. 사용자는 이어지는 시안 PICK 에서 개선 방향을 판단한다. 시안을 제시할 때 PICK 대상이 아닌 화면·흐름의 변경 요약도 함께 보여 준다. 기존 확정본을 그대로 쓰거나 `hi-fi 목업 필요` 화면이 없어 PICK 없이 끝나는 경로는 PR 전에 바뀐 와이어프레임·흐름 요약을 보여 주고 확정본 승인을 1회 받는다.
 - 이후 공통 preflight → canvas-design wrapper → 필요 시 designer → 사용자 PICK → 확정본 승격 + 보드·진입점·프로토타입 LLM 작성·검증.
 
 ## 절차 — 프로토타입 생성

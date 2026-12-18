@@ -39,8 +39,8 @@ class AcceptanceSkillContractTests(unittest.TestCase):
         self.assertIn("FAIL", text)
         self.assertIn("ESCALATE", text)
         self.assertIn("자동 수정", text)
-        self.assertIn("자동 issue 생성", text)
-        self.assertIn("사용자 승인", text)
+        self.assertIn("GitHub issue 를 만들지 않는다", text)
+        self.assertIn("묻지 않고 `/to-issue`", text)
 
     def test_story_and_epic_depth_are_distinct(self) -> None:
         skill = self.skill.read_text(encoding="utf-8")

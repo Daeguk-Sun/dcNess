@@ -190,7 +190,7 @@ argument 없이 호출 시 current branch 의 open PR 자동 검출. 명시 시 
 
 ### 시점
 
-메인 Claude 가 `/spec` 산출물(PRD 최종본 + stories.md + 필요한 tech-review 산출물)을 PR 머지한 뒤, 사용자 confirm trigger 로 epic + story 이슈를 연속 생성한다 ([`skills/spec/SKILL.md`](../../skills/spec/SKILL.md) Step 11). 자동화 스크립트 = [`scripts/create_epic_story_issues.sh`](../../scripts/create_epic_story_issues.sh) — stories.md parse + epic/story 이슈 생성 + sub-issue API 연결 한 명령으로 처리. 별도 호출 (구 ISSUE_SYNC) X.
+메인 Claude 가 `/spec` 산출물(PRD 최종본 + stories.md + 필요한 tech-review 산출물)을 PR 머지한 뒤, 사용자 확인 없이 epic + story 이슈를 연속 생성한다. 보류 조건은 [`skills/spec/SKILL.md`](../../skills/spec/SKILL.md) Step 11 을 따른다. 자동화 스크립트 = [`scripts/create_epic_story_issues.sh`](../../scripts/create_epic_story_issues.sh) — stories.md parse + epic/story 이슈 생성 + sub-issue API 연결 한 명령으로 처리. 별도 호출 (구 ISSUE_SYNC) X.
 
 ### Epic 이슈
 

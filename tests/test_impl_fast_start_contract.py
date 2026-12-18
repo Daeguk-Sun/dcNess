@@ -35,7 +35,8 @@ class ImplFastStartContractTests(unittest.TestCase):
         skill = self.read("skills/impl/SKILL.md")
         finish = self.read("skills/impl/impl-finish.md")
 
-        self.assertLess(len(skill.encode("utf-8")), 12_000)
+        # 12_100: 작업 중 새 수정 지시 범위 규칙의 포인터 1줄(#1461). 규칙 본문은 impl-routing.md 에 둔다.
+        self.assertLess(len(skill.encode("utf-8")), 12_100)
         self.assertIn("target 확인 → owner 1회 선택 → 격리 → RED/첫 edit", skill)
         self.assertIn("GREEN 뒤에만", skill)
         self.assertNotIn("## Review Provider", skill)
