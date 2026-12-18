@@ -106,7 +106,7 @@ commit 경계는 줄 수나 파일·폴더·레이어가 아니라 능력 단위
 ```markdown
 ## 관련 이슈 번호
 <!-- 트레일러 룰 (기본 룰):
-     - 단일 story → Closes #story (epic 마지막이면 Closes #epic 동봉)
+     - 단일 story → Closes #story (epic 마지막이고 Epic 검수를 통과했으면 Closes #epic 동봉)
      - story 브랜치 스택 PR → 생성 시 직전 story branch base, merge 시 main 리타겟 후 Closes #story
      - QA PR → tracked 보정이 있으면 Part of #epic, epic close를 발동하는 마지막 PR이면 Closes #epic
      - issue 없는 infra/follow-up 또는 journey_deferred production-only → Document-Exception-PR-Close: <사유>
@@ -254,7 +254,7 @@ task 는 별도 GitHub 이슈를 만들지 않는다. build-worker 의 local com
 3. 숫자 story PR은 생성 base와 무관하게 `Closes #story`를 사용한다. 단, run-local `journey_deferred` target AC가 남은 production-only PR은 위 예외 사유와 `Part of`만 사용한다. 이 판정은 `dcness-helper journey-deferred list`가 돌려주는 저장된 목록으로 하며, 대화 맥락의 기억으로 대신하지 않는다. 공통 task 묶음은 `Part of #epic`이다.
 4. QA PR 유무를 확정한 뒤 epic close trailer를 마지막 merge 대상 PR에 둔다. merge 직전에는 해당 PR을 main으로 리타겟·리베이스하고 close audit을 수행한다.
 
-**한 명령 구현 = [`scripts/pr-trailer.sh`](../../scripts/pr-trailer.sh)** — `"$PLUGIN_ROOT/scripts/pr-trailer.sh" <story의 impl파일>` 이 story 트레일러 블록을 stdout 으로 출력한다. stack base는 runner가 소유하며, 어떤 task 파일을 넘겨도 같은 story PR 트레일러가 나오고 `task-index` trailer는 출력하지 않는다.
+**한 명령 구현 = [`scripts/pr-trailer.sh`](../../scripts/pr-trailer.sh)** — `"$PLUGIN_ROOT/scripts/pr-trailer.sh" <story의 impl파일>` 이 story 트레일러 블록을 stdout 으로 출력한다. epic close trailer 는 출력하지 않는다 — Epic 검수가 통과한 뒤 메인이 마지막 merge 대상 PR 에 직접 넣는다([Epic 마지막 Story 판정](../../skills/impl-loop/impl-loop-finish.md#epic-마지막-story-판정)). stack base는 runner가 소유하며, 어떤 task 파일을 넘겨도 같은 story PR 트레일러가 나오고 `task-index` trailer는 출력하지 않는다.
 
 ---
 
@@ -273,11 +273,7 @@ task 는 별도 GitHub 이슈를 만들지 않는다. build-worker 의 local com
 ### Epic 완료
 
 - **조건**: epic 의 모든 story task commit 완료 + 스택 tip vs main review/acceptance PASS
-- **단일 story close 시점**: acceptance와 issue AC audit 뒤 story→main PR 생성 *직전* 1회 사전 체크:
-  ```bash
-  gh issue list --label epic-NN-<slug> --milestone Story --state open
-  ```
-  → 이 story merge 시 마지막 story close 예정이면, PR body 에 `Closes #epic-issue` 도 동봉
+- **단일 story close 시점**: story→main PR 생성 전에 [Epic 마지막 Story 판정](../../skills/impl-loop/impl-loop-finish.md#epic-마지막-story-판정)으로 이 story가 마지막인지 확인한다. 마지막이고 Epic 검수와 Epic issue AC audit이 통과했을 때만 PR body 에 `Closes #epic-issue` 도 동봉한다. Epic 마감을 보류하면 `Closes #story-issue`만 넣는다.
 - **다중 story close 시점**: QA PR이 있으면 QA PR, 없으면 마지막 story PR이 epic close를 발동한다. 최초 PR cut 전에 epic acceptance와 AC audit을 완료하고, main 리타겟·리베이스 뒤 tree identity가 바뀌면 stale 처리한다.
 - 메인 Claude 사후 작업 없음 — `backlog.md` 자체 폐기 (2026-05-12, GitHub epic issue close 가 SSOT)
 - 별도 변경 없는 wrap-up/QA PR은 만들지 않는다. tracked 마감 보정이 없으면 마지막 story PR이 epic close를 담당한다.
@@ -285,6 +281,8 @@ task 는 별도 GitHub 이슈를 만들지 않는다. build-worker 의 local com
 ### API 직접 close 절대금지
 
 `mcp__github__update_issue state:closed` 호출 금지 (epic / story 모두). 반드시 PR body `Closes #N` — [기본 룰](#기본-룰) 참조 (regular merge auto-close 인식 한계).
+
+예외는 하나다. 마지막 story PR이 이미 머지된 뒤 재개한 Epic 검수가 통과했고 보정 PR이 없으면 Epic을 닫을 PR이 남지 않는다. 이때만 Epic issue AC audit `PASS`와 사용자 확인 뒤 메인이 `gh issue close`로 닫는다([`/acceptance` Epic 마감 재개](../../skills/acceptance/SKILL.md#story를-모두-머지한-뒤-epic-마감-재개)).
 
 > `pr-finalize.sh`는 base ≠ default branch PR을 merge 전에 거부한다. story stack은 main 리타겟·리베이스 뒤 PR body `Closes`가 GitHub auto-close를 발동하게 하며, helper가 issue를 직접 닫지 않는다.
 

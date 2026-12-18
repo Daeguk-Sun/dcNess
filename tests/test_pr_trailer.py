@@ -96,11 +96,13 @@ class PrTrailerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "Closes #11")
 
-    def test_last_task_of_last_story_closes_epic_too(self) -> None:
+    def test_last_story_leaves_epic_close_to_finish_judgment(self) -> None:
+        """열린 story 수만으로 Epic 을 닫지 않는다 — Epic 검수 통과 뒤 메인이 직접 넣는다."""
         task = self._task("02-last.md", "2", "2/2")
         result = self._run(str(task), open_story_count="1")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "Closes #12\nCloses #10")
+        self.assertEqual(result.stdout.strip(), "Closes #12")
+        self.assertIn("Closes #10", result.stderr)
 
     def test_common_task_part_of_epic_without_task_index(self) -> None:
         task = self._task("00-common.md", "공통", "—")

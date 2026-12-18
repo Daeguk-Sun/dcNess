@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseField } from './check_issue_body.mjs';
+import { parseField, validateIssueBody } from './check_issue_body.mjs';
 import { epicPhase, isRevisionPropagationPending } from './lib/epic_phase.mjs';
 
 export const GH_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
@@ -1157,12 +1157,108 @@ export function formatPropagationPendingSection(root) {
   return lines.join('\n');
 }
 
+// stories.md 가 story 마다 남기는 `**GitHub Issue:** [#N]` 표식과 `## 관련 이슈` 표의 Story 행.
+// sub-issue·label 연결이 빠진 채 나중에 추가된 story 도 여기에는 남으므로 열린 story 판정에 함께 쓴다.
+export function parseStoriesIssueNumbers(text) {
+  const numbers = new Set();
+  for (const match of String(text).matchAll(/^\*\*GitHub Issue:\*\*\s*\[#(\d+)\]/gm)) {
+    numbers.add(Number(match[1]));
+  }
+  for (const match of String(text).matchAll(/^\|\s*Story[^|]*\|\s*\[#(\d+)\]/gm)) {
+    numbers.add(Number(match[1]));
+  }
+  return [...numbers].sort((a, b) => a - b);
+}
+
+function readStoriesIssueNumbers(root, slug) {
+  const path = join(root, 'docs', 'epics', slug, 'stories.md');
+  if (!existsSync(path)) return [];
+  try {
+    return parseStoriesIssueNumbers(readFileSync(path, 'utf8'));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * story 가 모두 닫혔는데 열려 있는 epic 을 고른다.
+ *
+ * 판정 근거는 로컬 stories.md 의 story issue 목록이다. 목록이 비었거나 로컬 산출물을
+ * 쓸 수 없으면(root 부재) 아직 story 가 없는 epic 과 구분할 수 없으므로 고르지 않는다.
+ * 열린 story 는 epic 라벨이 붙은 열린 story, stories.md 에 적힌 열린 issue, GitHub 하위
+ * 이슈 중 열린 issue 를 함께 본다. 하위 이슈 조회에 실패한 epic(null)은 고르지 않는다.
+ *
+ * epic 완료 기준은 Epic 검수가 통과한 마감에서만 체크되므로, 본문이 close audit 을
+ * 통과하면 종료만 남은 것이다. 미체크·체크리스트 없음·검증 주체 누락이면 검수가 남은 것이다.
+ *
+ * @param {object} openSubIssuesByEpic  epic 번호 → 열린 하위 이슈 번호 배열, 조회 실패면 null
+ */
+export function selectEpicCloseCandidates(issuesInput, root = null, openSubIssuesByEpic = {}) {
+  if (!root) return [];
+  const issues = asArray(issuesInput);
+  const openNumbers = new Set(issues.map(issueNumber));
+  const openStorySlugs = new Set();
+  for (const issue of issues) {
+    const names = labelNames(issue?.labels);
+    if (!names.includes('story')) continue;
+    const slug = epicSlugMeta(names).epicSlugLabel;
+    if (slug) openStorySlugs.add(slug);
+  }
+  const result = [];
+  for (const issue of issues) {
+    const names = labelNames(issue?.labels);
+    if (!names.includes('epic')) continue;
+    const slug = epicSlugMeta(names).epicSlugLabel;
+    if (!slug || openStorySlugs.has(slug)) continue;
+    const number = issueNumber(issue);
+    const storyNumbers = readStoriesIssueNumbers(root, slug).filter((n) => n !== number);
+    if (storyNumbers.length === 0 || storyNumbers.some((n) => openNumbers.has(n))) continue;
+    if (Object.hasOwn(openSubIssuesByEpic, number)) {
+      const openSubIssues = openSubIssuesByEpic[number];
+      if (!Array.isArray(openSubIssues) || openSubIssues.length > 0) continue;
+    }
+    // 실제 close audit 과 같은 판정을 쓴다. 감사가 통과할 때만 종료만 남은 것이다.
+    const audit = validateIssueBody({ body: issue?.body, acceptanceOnly: true, requireComplete: true });
+    result.push({
+      number,
+      title: String(issue?.title ?? '<untitled>'),
+      url: issue?.url ?? null,
+      epicSlugLabel: slug,
+      state: audit.ok ? 'close-only' : 'acceptance',
+      uncheckedCriteria: audit.uncheckedCriteria.length,
+      auditIncomplete: audit.acceptanceCriteria.length === 0 || audit.unclassifiedCriteria.length > 0,
+    });
+  }
+  return result.sort(byIssueNumber);
+}
+
+export function formatEpicCloseSection(entries) {
+  const list = asArray(entries);
+  if (list.length === 0) return '';
+  const lines = ['## 에픽 마감 대기 (story 모두 닫힘 · epic 열림)'];
+  for (const entry of list) {
+    const urlText = entry.url ? ` ${entry.url}` : '';
+    if (entry.state === 'close-only') {
+      lines.push(`- #${entry.number} ${entry.title} — 종료만 남음 (완료 기준 감사 통과) → \`Closes #${entry.number}\` PR 이 열려 있으면 그 PR 을 머지하고, 없으면 epic issue 를 닫는다${urlText}`);
+    } else {
+      const parts = [];
+      if (entry.uncheckedCriteria > 0) parts.push(`완료 기준 미체크 ${entry.uncheckedCriteria}건`);
+      if (entry.auditIncomplete) parts.push('typed 완료 기준 보완 필요');
+      const detail = parts.join(', ') || '완료 기준 감사 미통과';
+      lines.push(`- #${entry.number} ${entry.title} — 검수 남음 (${detail}) → \`/acceptance epic docs/epics/${entry.epicSlugLabel}\`${urlText}`);
+    }
+  }
+  return lines.join('\n');
+}
+
 export function formatNextWorkReport({ repo, candidates, limit, root = null }) {
   const pendingSection = formatPropagationPendingSection(root);
+  const epicCloseSection = formatEpicCloseSection(candidates.epicClose);
   return [
     `[dcness-next-work] repo=${repo}`,
     '[dcness-next-work] read-only: GitHub issue/label 상태를 변경하지 않았습니다.',
     ...(pendingSection ? ['', pendingSection] : []),
+    ...(epicCloseSection ? ['', epicCloseSection] : []),
     '',
     formatFlatNextSection('L1 이어하기 (in-progress)', candidates.l1),
     '',
@@ -1204,6 +1300,17 @@ function getOpenIssues(repo) {
   ], { json: true, allowFailure: true });
 }
 
+// epic 의 GitHub 하위 이슈 중 열린 번호. 조회에 실패하면 null — 마감 대기 판정을 보류한다.
+function getOpenSubIssueNumbers(repo, epicNumber) {
+  const subIssues = gh(
+    // GitHub 은 부모 이슈 하나에 하위 이슈를 100개까지 허용하므로 한 페이지로 충분하다.
+    ['api', `repos/${repo}/issues/${epicNumber}/sub_issues?per_page=100`],
+    { json: true, allowFailure: true },
+  );
+  if (!Array.isArray(subIssues)) return null;
+  return subIssues.filter((item) => item?.state === 'open').map((item) => item.number);
+}
+
 function commandNext(args) {
   const repo = detectRepo(args.repo);
   const issues = getOpenIssues(repo);
@@ -1221,6 +1328,11 @@ function commandNext(args) {
   // 로컬 git checkout 이 대상 repo(issue 출처)를 서술할 때만 로컬 산출물로 phase 를 판정한다.
   // `--repo`/`GH_REPO` 로 다른 repo 를 가리키면 로컬 파일이 무관하므로 root 없이 판정을 보류한다.
   const root = shouldUseLocalPhaseRoot(repo, gitRemoteSlugOrNull()) ? resolveProjectRoot() : null;
+  const openSubIssuesByEpic = {};
+  for (const epic of selectEpicCloseCandidates(issues, root)) {
+    openSubIssuesByEpic[epic.number] = getOpenSubIssueNumbers(repo, epic.number);
+  }
+  candidates.epicClose = selectEpicCloseCandidates(issues, root, openSubIssuesByEpic);
   console.log(formatNextWorkReport({ repo, candidates, limit, root }));
   return 0;
 }
