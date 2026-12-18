@@ -160,6 +160,26 @@ class CodexValidatorWrapperTests(unittest.TestCase):
                 "sid-test\nrun-1234abcd\n",
             )
 
+            source = ROOT / "codex/skills/dcness-impl-validator"
+            installed = codex_home / "skills/dcness-impl-validator"
+            (installed / "references").mkdir(parents=True)
+            (installed / "SKILL.md").write_bytes((source / "SKILL.md").read_bytes())
+            for state in ("missing", "stale", "current"):
+                with self.subTest(references=state):
+                    for ref in (source / "references").glob("*.md"):
+                        if state != "missing":
+                            (installed / "references" / ref.name).write_bytes(
+                                ref.read_bytes() if state == "current" else b"old"
+                            )
+                    review = subprocess.run(
+                        [str(WRAPPER), "impl-validator", "--prompt-file", str(prompt_file),
+                         "--project-root", str(project), "--helper", str(helper)],
+                        capture_output=True, env=env, text=True,
+                    )
+                    self.assertEqual(review.returncode, 0, review.stderr)
+                    self.assertEqual("stale installed skill ignored" in review.stderr, state != "current")
+                    self.assertIn(str(source), prompt_capture.read_text(encoding="utf-8"))
+
     def test_passes_model_and_effort_overrides_when_env_is_set(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)

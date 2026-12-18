@@ -219,10 +219,20 @@ for PLUGIN_ROOT_CANDIDATE in "${PLUGIN_ROOT_CANDIDATES[@]}"; do
     break
   fi
 done
+installed_skill_matches() {
+  local ref
+  cmp -s "$PLUGIN_SKILL_FILE" "$INSTALLED_SKILL_FILE" || return 1
+  for ref in "${PLUGIN_SKILL_FILE%/*}"/references/*.md; do
+    [ -f "$ref" ] || continue
+    cmp -s "$ref" "${INSTALLED_SKILL_FILE%/*}/references/${ref##*/}" || return 1
+  done
+  return 0
+}
+
 if [ -n "$PLUGIN_SKILL_FILE" ]; then
   SKILL_FILE="$PLUGIN_SKILL_FILE"
-  if [ -f "$INSTALLED_SKILL_FILE" ] && ! cmp -s "$PLUGIN_SKILL_FILE" "$INSTALLED_SKILL_FILE"; then
-    echo "[dcness-codex-validator] WARN: stale installed skill ignored: $INSTALLED_SKILL_FILE differs from active plugin source $PLUGIN_SKILL_FILE. Re-run /init-dcness Core Step 5 to refresh \$CODEX_HOME/skills." >&2
+  if [ -f "$INSTALLED_SKILL_FILE" ] && ! installed_skill_matches; then
+    echo "[dcness-codex-validator] WARN: stale installed skill ignored: $INSTALLED_SKILL_FILE or its references differ from active plugin source $PLUGIN_SKILL_FILE. Re-run /init-dcness Core Step 5 to refresh \$CODEX_HOME/skills." >&2
   fi
 elif [ -f "$INSTALLED_SKILL_FILE" ]; then
   SKILL_FILE="$INSTALLED_SKILL_FILE"
