@@ -88,10 +88,17 @@ is_dcness_release_remote() {
 }
 
 PUSH_UPDATES_REF=0
+PUSH_HEAD=""
 while read local_ref local_sha remote_ref remote_sha; do
   # 브랜치 삭제 push(local_sha 가 0)는 검사할 코드가 없다.
   case "$local_sha" in
-    *[!0]*) PUSH_UPDATES_REF=1 ;;
+    *[!0]*)
+      if [ "$PUSH_UPDATES_REF" = 0 ]; then
+        PUSH_HEAD="$local_sha"
+      elif [ "$PUSH_HEAD" != "$local_sha" ]; then
+        PUSH_HEAD=""
+      fi
+      PUSH_UPDATES_REF=1 ;;
   esac
   # 1. main 직접 push 차단
   if [ "$remote_ref" = "refs/heads/main" ]; then
@@ -129,11 +136,20 @@ while read local_ref local_sha remote_ref remote_sha; do
   esac
 done
 
+run_local_checks() {
+  root="$(resolve_dcness_root 2>/dev/null || true)"
+  if [ -n "$root" ] && [ -f "$root/harness/local_checks.py" ] && command -v python3 >/dev/null 2>&1; then
+    python3 "$root/harness/local_checks.py" push "$PUSH_HEAD"
+  else
+    sh "$LOCAL_CHECK"
+  fi
+}
+
 # 3. 로컬 lint-build-test — push 할 코드가 있을 때만 실행한다.
 LOCAL_CHECK="$(git rev-parse --show-toplevel 2>/dev/null)/.dcness/lint-build-test.sh"
 if [ "$PUSH_UPDATES_REF" = "1" ] && [ -f "$LOCAL_CHECK" ]; then
   echo "[pre-push] 로컬 lint-build-test 실행: .dcness/lint-build-test.sh" >&2
-  if ! sh "$LOCAL_CHECK" < /dev/null >&2; then
+  if ! run_local_checks < /dev/null >&2; then
     record_guard_hit "local_lint_build_test" "local lint-build-test failed"
     echo "ERROR: 로컬 lint-build-test 실패 — push 차단." >&2
     echo "  실패한 lint·build·test 를 고친 뒤 다시 push 하세요." >&2

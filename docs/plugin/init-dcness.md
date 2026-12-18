@@ -188,7 +188,7 @@ config 형식 검증과 runtime provider fallback은 다른 계약이다. `headl
   - 목적: 비공개 저장소의 GitHub Actions 사용량을 쓰지 않음. 공개 저장소의 표준 실행 환경은 무료이고, 비공개 저장소는 요금제 포함 사용량을 넘으면 과금됨
   - 추천 기준: `gh repo view --json visibility` 결과가 `PRIVATE` 또는 `INTERNAL` 이면 추천 ON. 공개 여부를 모르면 사용자에게 물음
   - 설치물: workflow 대신 `.dcness/lint-build-test.sh`. 명령은 workflow template 과 같은 순서의 같은 Gradle task
-  - 실행: git pre-push hook 이 push 직전에 실행. 실패하면 push 차단. 브랜치 삭제 push 는 실행하지 않음
+  - 기존 프로젝트는 플러그인 업데이트 후 `/init-dcness`로 pre-push 훅을 갱신합니다. 훅은 같은 조건에서 통과한 마감 검사 결과를 한 번만 사용합니다. 결과가 없거나 조건을 확인할 수 없으면 다시 실행하고 실패 시 push를 차단합니다. 브랜치 삭제만 하는 경우에는 실행하지 않습니다.
   - 전환: 로컬 설치 시 template 그대로인 기존 `lint-build-test.yml` 을 지우고, workflow 설치 시 template 그대로인 로컬 스크립트를 지움. 내용을 고친 파일은 남기고 `note:` 로 알림. 지운 경로도 stdout 에 출력해 workflow PR 이 삭제를 stage 함
   - 우회 차단: 로컬 스크립트가 있는 프로젝트에서 file-guard 가 Claude 의 `git push --no-verify`, `core.hooksPath` 변경, `.git/hooks/` 파일 수정·삭제를 막음 ([`hooks.md`](hooks.md#file-guardsh))
   - 한계: 사람이 터미널에서 실행하는 우회 명령은 막지 못함. hook 은 각자의 clone 에 `/init-dcness` 로 설치해야 동작함

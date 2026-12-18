@@ -31,7 +31,7 @@
 - final tip 실행 결과:
 - 수렴 commit sha:
 
-## Cartography impact
+## Cartography impact (구조도 대조가 필요한 경우만)
 
 - runtime entrypoint:
 - capability/state owner:
@@ -39,7 +39,6 @@
 - public surface:
 - 상태 before/after와 증거:
 - 관련 epic/decision:
-- 변화 없음이면 그 근거:
 - tracked/local-only 문서 정책과 durable handoff:
 
 ## replacement/refactor hygiene (해당 task만)

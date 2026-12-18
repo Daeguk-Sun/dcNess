@@ -12,6 +12,29 @@ def read(path: str) -> str:
 
 
 class CartographyWorkflowIntegrationTests(unittest.TestCase):
+    def test_skip_only_when_diff_clearly_has_no_product_or_design_effect(self) -> None:
+        for path in (
+            "skills/impl/impl-finish.md",
+            "skills/impl-loop/impl-loop-finish.md",
+            "docs/plugin/agents/build-worker/build-worker-agent.md",
+            "docs/plugin/agents/impl-validator/impl-validator-agent.md",
+            "codex/skills/dcness-impl-validator/SKILL.md",
+        ):
+            with self.subTest(path=path):
+                text = read(path)
+                for condition in ("오탈자", "공개 API", "불분명", "구조도"):
+                    self.assertIn(condition, text)
+                if path.startswith("skills/"):
+                    self.assertIn("local_checks.py", text)
+                    self.assertIn(".dcness/lint-build-test.sh", text)
+
+                if "impl-validator" in path:
+                    self.assertIn("누락을 지적하고 확인 전에는 PASS하지 않습니다", text)
+        worker = read("docs/plugin/agents/build-worker/build-worker-agent.md")
+        self.assertNotIn("변화가 없으면 없다고 명시한다", worker)
+        report = read("docs/plugin/agents/build-worker/templates/build-worker-report.md")
+        self.assertIn("구조도 대조가 필요한 경우만", report)
+
     def test_design_preflight_checks_current_code_without_stealing_bounded_writes(self) -> None:
         skill = read("skills/design/SKILL.md")
         routing = read("skills/design/design-routing.md")

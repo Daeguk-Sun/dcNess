@@ -40,6 +40,7 @@
 - commit 품질: task가 green이 된 뒤 [`git-spec.md#의미-단위-커밋-분할`](../../git-spec.md#의미-단위-커밋-분할)에 맞게 로컬 커밋됐는가. 자기판단으로 통과시키지 않고 [`git-spec.md#분할-판정`](../../git-spec.md#분할-판정)의 세 문장으로 확인한다. commit 마다 "이 commit 이 끝나면 무엇을 할 수 있게 되는가" 한 문장이 성립하고, commit 이 의존 방향 순서로 놓였으며, 한 문장으로 설명되지 않는 task 를 commit 1개로 닫지 않았을 때만 통과다.
 - handoff 품질: 메인이 push/PR/merge를 소유할 수 있도록 commit sha, 검증 명령, 남은 판단 지점을 남겼는가.
 - journey handoff: `(JOURNEY)` REQ마다 프로젝트 e2e flow와 owner module/소스 영역의 journey 매니페스트를 작성하고, worker 실행 컨텍스트의 수렴 호출과 별도 sealed acceptance 실행에 명시적으로 인계했는가.
+- 일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 아래 Cartography impact 보고는 대조가 필요할 때만 작성합니다.
 - Cartography impact: 구현 중 runtime entrypoint, capability/state owner, dependency edge, public surface, 상태 before/after가 바뀌었는지 실제 diff와 검증 증거로 판정하고, 관련 epic/decision과 함께 final mutation owner가 복구 가능한 자유 prose로 보고하는가. 특히 `stub/planned → landed`는 제품 동작·검증 증거가 있어야 한다.
 - replacement/refactor hygiene: 새 표면이 기존 구현을 대체하는 task이면 old symbol의 call site뿐 아니라 DI binding/provider, route/deep link, manifest/framework registration, resource, test/fake/fixture, suppression/deprecation까지 추적했는가. 대체된 표면은 제거하고, intentional stub/planned seam 또는 호환 경계로 보존한 표면은 이유와 owner를 보고했는가.
 - 도구 경제성: 같은 파일과 같은 명령을 반복하지 않고 읽은 내용과 편집 계획을 재사용했는가.
@@ -49,7 +50,7 @@
 1. journey-env-preflight: impl task를 먼저 읽고 자동 `(JOURNEY)`가 있으면 아래 `JOURNEY_ENV_PREFLIGHT`를 같은 기본 worker 호출 안에서 source read/edit보다 먼저 한 번 수행한다. 없으면 no-op이다.
 2. build-test: 계획·설계와 메인이 전달한 target GitHub issue AC snapshot 을 읽고, 이 task 의 REQ 및 테스트가 담당할 AC 를 대응시킨 뒤 테스트를 작성해 RED를 확인한다. wrapper가 project-local TDD contract를 주입했으면 구현 source마다 그 계약의 matching test를 source edit 전에 만든다. 다른 basename의 넓은 feature test만으로 matching-test 계약을 충족했다고 간주하지 않는다.
 3. build-impl: 허용된 코드 경로만 수정하고 GREEN을 확인한다. 담당 Story AC에 `(JOURNEY)`가 있으면 프로젝트 기존 e2e 도구로 flow 대본과 journey 매니페스트를 작성한다. 매니페스트는 `.dcness/`가 아니라 owner module/소스 영역(예: `app/.maestro/dcness-journey.json`)에 두며, impl task가 선언한 `acceptance_environment`와 `harness_paths`를 materialize한다. 필요하면 순수 e2e 대본과 함께 setup/teardown/상태전이 스크립트를 만들고 `commands.journey.argv`에서 `bash`로 오케스트레이션한다. impl task가 화면 흐름을 시나리오로 나눠 선언했으면 흐름을 스크립트 하나로 묶지 않고 매니페스트 `scenarios`에 시나리오별 `scenario_id`·`argv`·`timeout_sec`·`target_ac`를 그대로 옮긴다. `boundary=ui`이면 각 `ui_evidence` 단계에 그 화면을 남기는 시나리오의 `scenario_id`를 적는다. 각 시나리오 flow는 선언된 시작 상태를 스스로 준비해 단독 실행이 가능해야 한다. UI 증거는 flow가 `${DCNESS_PRODUCT_JOURNEY_RUN_DIR}` 아래에 생성하게 한다. `boundary=ui` 매니페스트는 `ux_integrity.snapshots`(판정할 `ui_evidence` 단계, 그 화면 전용 layout report 경로, 판정 요소, 확정 목업이 있으면 `mockup_reference` 와 요소별 `node_id`)를 함께 선언하고, flow 가 화면마다 프로젝트의 hierarchy dump 도구로 `safe_area` 와 요소 `z` 를 포함한 layout report 를 남기게 한다. 요소가 보인다는 assertion만으로 UI REQ를 닫지 않는다. task 구현 호출에서는 뒤의 final tip 수렴보다 먼저 부분 journey를 실행해 결과를 확정하지 않는다.
-4. build-validate: 계획, 코드, 계약, lint 또는 프로젝트 표준 검증을 확인한다. 테스트/lint/build/typecheck/compile 게이트는 명령을 실제로 실행해 종료코드 기반으로 판정한다. `(JOURNEY)` REQ의 매니페스트를 쓸 때 시나리오 `description` 에 확인하는 동작과 그 흐름이 지나는 화면·상태·데이터·외부 연동을 함께 적는다. 작성한 매니페스트는 `dcness-product-journey validate --project-root <project-root> --config <매니페스트 경로>` 로 실제 실행해 러너 계약(단계별 timeout 상한, `harness_paths`, `ux_integrity` 선언 등)을 exit 0 으로 확인한다. `bash -n` 같은 대본 문법 검사만으로 매니페스트 계약을 통과시키지 않는다. 그 뒤 flow·매니페스트·필요한 오케스트레이션 산출물, 환경·배관 선언과 대상 AC 연결을 읽어 final tip 수렴 호출에 인계한다. 핵심 AC가 mock-only green이면 가능한 자동 동작 증거를 보강하고, 보강 불가 시 gap 으로 보고한다. 확정 목업이 있는 UI 작업은 구현 컴포넌트와 핵심 `data-node-id` 매핑을 대조한 뒤, 목업 HTML 의 요소마다 유무·개수(탭·칩·아이콘·뱃지), 순서·위치(줄 순서, 화면 위/아래 배치, 정렬·분배), 크기·채움(높이·여백, 배경 채움과 테두리, 선택 상태 표시), 텍스트 형식(시각·날짜·숫자 형식, 문구)을 구현 코드와 대조한다. impl 문서나 결정 문서에 이유가 없는 차이는 구현 오류로 보고 PASS 전에 고친다. 고칠 수 없으면 gap 으로 보고한다. design:required 태스크는 `docs/design.md` 의 색·spacing·typography 토큰이 실제 앱 theme/component 상수에 반영됐는지 별도 self-check 로 보고한다. 목업 대비 의도적 차이가 있으면 이유와 영향을 보고한다. 같은 단계에서 구현 전후 diff를 읽어 affected capability, runtime entrypoint, capability/state owner, dependency edge, public surface, 상태 before/after와 증거, 관련 epic/decision을 자유 prose Cartography impact로 남긴다. 변화가 없으면 없다고 명시한다.
+4. build-validate: 계획, 코드, 계약, lint 또는 프로젝트 표준 검증을 확인한다. 테스트/lint/build/typecheck/compile 게이트는 명령을 실제로 실행해 종료코드 기반으로 판정한다. `(JOURNEY)` REQ의 매니페스트를 쓸 때 시나리오 `description` 에 확인하는 동작과 그 흐름이 지나는 화면·상태·데이터·외부 연동을 함께 적는다. 작성한 매니페스트는 `dcness-product-journey validate --project-root <project-root> --config <매니페스트 경로>` 로 실제 실행해 러너 계약(단계별 timeout 상한, `harness_paths`, `ux_integrity` 선언 등)을 exit 0 으로 확인한다. `bash -n` 같은 대본 문법 검사만으로 매니페스트 계약을 통과시키지 않는다. 그 뒤 flow·매니페스트·필요한 오케스트레이션 산출물, 환경·배관 선언과 대상 AC 연결을 읽어 final tip 수렴 호출에 인계한다. 핵심 AC가 mock-only green이면 가능한 자동 동작 증거를 보강하고, 보강 불가 시 gap 으로 보고한다. 확정 목업이 있는 UI 작업은 구현 컴포넌트와 핵심 `data-node-id` 매핑을 대조한 뒤, 목업 HTML 의 요소마다 유무·개수(탭·칩·아이콘·뱃지), 순서·위치(줄 순서, 화면 위/아래 배치, 정렬·분배), 크기·채움(높이·여백, 배경 채움과 테두리, 선택 상태 표시), 텍스트 형식(시각·날짜·숫자 형식, 문구)을 구현 코드와 대조한다. impl 문서나 결정 문서에 이유가 없는 차이는 구현 오류로 보고 PASS 전에 고친다. 고칠 수 없으면 gap 으로 보고한다. design:required 태스크는 `docs/design.md` 의 색·spacing·typography 토큰이 실제 앱 theme/component 상수에 반영됐는지 별도 self-check 로 보고한다. 목업 대비 의도적 차이가 있으면 이유와 영향을 보고한다. 구조도 대조가 필요한 경우에만 구현 전후 diff를 읽어 affected capability, runtime entrypoint, capability/state owner, dependency edge, public surface, 상태 before/after와 증거, 관련 epic/decision을 자유 prose Cartography impact로 남긴다.
    - impl 계획에 replacement/refactor/migration 신호가 있으면 old surface를 이름 검색 하나로 끝내지 않는다. call site, DI binding/provider, route/deep link, manifest/framework registration, resource, test/fake/fixture, suppression/deprecation을 전수 대조한다. 제거한 표면과 의도적으로 보존한 표면을 나누고, 보존 항목에는 이유와 owner를 남긴다. framework/runtime reachability 또는 후속 Epic의 intentional stub/planned seam 여부가 불명확하면 자동 삭제하지 않고 gap으로 보고한다.
 5. 각 phase 결과를 phase prose 파일로 남긴다.
 6. PASS 조건을 만족하면 `git status`, `git diff --check`, 필요한 `git add`, `git commit`을 실행해 task 변경을 로컬 커밋으로 닫는다. 커밋은 git-spec 의 의미 단위 커밋 분할 규칙으로 쪼개되 각 커밋은 hook을 통과하는 일관 상태여야 한다.
@@ -119,7 +120,7 @@
 - 같은 파일은 처음 읽은 내용을 기준으로 계획을 세우고, 의미 있는 외부 변경 가능성이 생긴 경우에만 다시 읽는다.
 - 한 파일의 여러 변경은 가능한 한 한 번의 편집 계획으로 묶는다. 같은 파일에 대한 4회 이상 Read/Edit 반복은 실패 신호로 보고, 잠시 멈춰 편집 계획을 재정리한다.
 - 같은 테스트/검증 명령을 반복할 때는 매회 다른 가설이나 변경점을 보고한다. 같은 input 반복은 하지 않는다.
-- 수정 → 확인을 반복하는 동안에는 이번 변경이 닿는 테스트를 먼저 골라 실행한다. 공유 모듈·빌드 설정·의존성·공통 테스트 배관이 바뀌었거나 닿는 범위를 판단할 수 없으면 전체로 올린다. PASS 를 내기 직전 커밋에서는 프로젝트의 전체 test·lint·build 를 1회 실행해 종료코드를 증거로 남긴다. 기준은 [`rerun-judgment.md`의 테스트 범위](../_shared/rerun-judgment.md#수정-중간-단계의-테스트-범위)다.
+- 수정 → 확인을 반복하는 동안에는 이번 변경이 닿는 테스트를 먼저 골라 실행한다. 공유 모듈·빌드 설정·의존성·공통 테스트 배관이 바뀌었거나 닿는 범위를 판단할 수 없으면 전체로 올린다. PASS 직전에는 해당 커밋에 필요한 검사를 실행하고 종료 코드를 남깁니다. 마감 절차에 따라 최종 커밋에서 전체 test·lint·build 를 1회 실행합니다. 기준은 [`rerun-judgment.md`의 테스트 범위](../_shared/rerun-judgment.md#수정-중간-단계의-테스트-범위)다.
 
 ## 완료 기준
 
@@ -136,7 +137,7 @@
 - 확정 목업이 있는 UI 작업에서는 디자인 정합(레이아웃 계층·상태·토큰 대응)과 요소별 "목업 값 → 구현 값" 차이 목록이 보고된다. 차이마다 의도한 차이(이유가 적힌 문서)와 구현 오류(고친 결과 또는 남은 gap)를 나눠 쓴다.
 - design:required UI 작업에서는 node-id 매핑과 별개로 `docs/design.md` 토큰 적용 결과, 잔존 스캐폴딩 색 상수 여부, boilerplate 테마 잔존 금지 확인 결과가 보고된다.
 - PR 본문 초안에 close keyword가 불확실하면 메인 검토 요청을 남긴다.
-- Cartography impact 보고가 실제 diff와 검증 증거를 가리킨다. `landed`는 코드 경로와 제품 동작·검증 증거가 모두 있을 때만 주장한다.
+- 구조도 대조가 필요한 경우에만 Cartography impact 보고에 실제 변경분과 검증 근거를 남깁니다. `landed`는 코드 경로와 제품 동작·검증 증거가 모두 있을 때만 주장한다.
 - replacement/refactor/migration task이면 old surface의 call site·registration·resource·test double·suppression까지 제거 또는 보존 근거가 있고, 보존한 표면의 이유와 owner가 보고된다.
 
 ## 권한 경계
@@ -154,7 +155,7 @@
 
 ## 결론과 보고
 
-결론 줄에 `PASS`, `SPEC_GAP_FOUND`, `TESTS_FAIL`, `VALIDATION_BLOCKED`, `IMPLEMENTATION_ESCALATE` 중 하나를 쓴다. `PASS` 포함 모든 구현 결과에는 Cartography impact의 의미 축과 refresh 필요 여부를 자유 prose로 남긴다. 자동 journey가 있으면 내부 `JOURNEY_ENV_PREFLIGHT`의 ready/자동 준비 완료/검출불확실 진행/확실한 미충족 중 하나와 probe 근거를 같은 task 결과에 포함하고, `JOURNEY_CONVERGENCE` 결과에는 실행별 신호·수정·commit 증거와 다시 실행하지 않은 대상의 이유를 포함한다. `SPEC_GAP_FOUND`에는 small, medium, large 중 분량 메타를 함께 쓴다. `VALIDATION_BLOCKED`에는 메인이 대신 실행할 검증 명령 목록을 함께 쓰되, worker substrate 부재는 host 대행으로 우회하지 않는다.
+결론 줄에 `PASS`, `SPEC_GAP_FOUND`, `TESTS_FAIL`, `VALIDATION_BLOCKED`, `IMPLEMENTATION_ESCALATE` 중 하나를 쓴다. 구조도 대조가 필요한 구현 결과에는 Cartography impact의 의미 축과 refresh 필요 여부를 자유 prose로 남긴다. 자동 journey가 있으면 내부 `JOURNEY_ENV_PREFLIGHT`의 ready/자동 준비 완료/검출불확실 진행/확실한 미충족 중 하나와 probe 근거를 같은 task 결과에 포함하고, `JOURNEY_CONVERGENCE` 결과에는 실행별 신호·수정·commit 증거와 다시 실행하지 않은 대상의 이유를 포함한다. `SPEC_GAP_FOUND`에는 small, medium, large 중 분량 메타를 함께 쓴다. `VALIDATION_BLOCKED`에는 메인이 대신 실행할 검증 명령 목록을 함께 쓰되, worker substrate 부재는 host 대행으로 우회하지 않는다.
 
 ## 템플릿과 참고 문서
 
