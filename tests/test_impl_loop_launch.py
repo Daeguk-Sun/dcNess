@@ -123,6 +123,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
         extra_env: dict[str, str] | None = None,
         direct_run: bool = False,
         provider: str = "claude-headless",
+        chain_state: str = ".dcness-work/story-run.json",
     ) -> subprocess.CompletedProcess[str]:
         prompt = base / "prompt.md"
         prompt.write_text(
@@ -171,9 +172,6 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 (run_dir / phase).write_text(f"{phase} fixture evidence\\n", encoding="utf-8")
             PY
             fi
-            if [ -n "${PREV_TASK_SUMMARY:-}" ]; then
-              "$DCNESS_TEST_HELPER" prev-tasks-append "$PREV_TASK_SLUG" "$PREV_TASK_SUMMARY" 2>/dev/null
-            fi
             printf 'Worker completed without fixture mutation.\\n\\n결론: %s\\n' "$PROVIDER_CONCLUSION"
             """,
         )
@@ -187,11 +185,9 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 "PROMPT_CAPTURE": str(prompt_capture),
                 "PROVIDER_COUNT": str(base / "provider-count.txt"),
                 "PROVIDER_STARTED": str(provider_started),
-                "DCNESS_TEST_HELPER": str(ROOT / "scripts" / "dcness-helper"),
             }
         )
-        for key in ("DCNESS_CHAIN_ID", "PREV_TASK_SLUG", "PREV_TASK_SUMMARY"):
-            env.pop(key, None)
+        env.pop("DCNESS_CHAIN_ID", None)
         env.update(extra_env or {})
         if use_claude_session_env:
             env.pop("DCNESS_SESSION_ID", None)
@@ -211,7 +207,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 "--provider-provenance",
                 "explicit",
                 "--chain-state",
-                ".dcness-work/story-run.json",
+                chain_state,
                 "--prompt-file",
                 str(prompt),
                 "--project-root",
@@ -333,6 +329,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 return result
 
             def mark_first_done(lane: str) -> None:
+                # 메인이 task 를 완료로 기록할 때 worker 보고의 한 줄 요약을 함께 남긴다.
                 worktree = lanes[lane][0]
                 marked = subprocess.run(
                     [
@@ -340,28 +337,30 @@ class ImplLoopLaunchTests(unittest.TestCase):
                         "--state", str(worktree / ".dcness-work" / "story-run.json"),
                         "--task", "1", "--status", "completed",
                         "--commit", _run_git(worktree, "rev-parse", "HEAD").stdout.strip(),
+                        "--summary", f"{lane} task1 done",
                     ],
                     cwd=worktree, capture_output=True, text=True,
                 )
                 self.assertEqual(marked.returncode, 0, marked.stderr)
 
-            def summary_env(lane: str) -> dict[str, str]:
-                return {"PREV_TASK_SLUG": "01-fast", "PREV_TASK_SUMMARY": f"{lane} task1 done"}
-
-            first_a = launch("a", init_paths=init_paths, extra_env=summary_env("a"))
-            # B 는 새 chain 을 시작하며 자기 요약을 초기화한다. A 의 요약은 남아야 한다.
-            first_b = launch("b", init_paths=init_paths, extra_env=summary_env("b"))
+            first_a = launch("a", init_paths=init_paths)
+            prompt_first = (base / "launch-a" / "provider-prompt.md").read_text(encoding="utf-8")
+            self.assertNotIn("[PREVIOUS_TASKS]", prompt_first)
+            first_b = launch("b", init_paths=init_paths)
 
             mark_first_done("a")
+            # B 의 첫 task 가 아직 진행 중일 때 A 가 다음 task 로 넘어간다.
             launch("a", init_paths=(), run_id=_announced_run_id(first_a))
             prompt_a = (base / "launch-a" / "provider-prompt.md").read_text(encoding="utf-8")
-            self.assertIn("[PREVIOUS_TASKS]\n- 01-fast: a task1 done", prompt_a)
+            self.assertIn("[PREVIOUS_TASKS]\n- docs/epics/epic-1/impl/01-fast: a task1 done", prompt_a)
+            self.assertEqual(prompt_a.count("a task1 done"), 1)
             self.assertNotIn("b task1 done", prompt_a)
 
             mark_first_done("b")
             launch("b", init_paths=(), run_id=_announced_run_id(first_b))
             prompt_b = (base / "launch-b" / "provider-prompt.md").read_text(encoding="utf-8")
-            self.assertIn("[PREVIOUS_TASKS]\n- 01-fast: b task1 done", prompt_b)
+            self.assertIn("[PREVIOUS_TASKS]\n- docs/epics/epic-1/impl/01-fast: b task1 done", prompt_b)
+            self.assertEqual(prompt_b.count("b task1 done"), 1)
             self.assertNotIn("a task1 done", prompt_b)
 
             chain_ids = {
@@ -386,7 +385,6 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 project=worktree,
                 base=base,
                 init_paths=init_paths,
-                extra_env={"PREV_TASK_SLUG": "01-fast", "PREV_TASK_SUMMARY": "own task1 done"},
             )
             self.assertEqual(first.returncode, 0, first.stderr)
             from harness.prev_tasks import append
@@ -398,6 +396,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
                     str(ROOT / "scripts" / "dcness-story-runner"), "mark",
                     "--state", str(state_path), "--task", "1", "--status", "completed",
                     "--commit", _run_git(worktree, "rev-parse", "HEAD").stdout.strip(),
+                    "--summary", "own task1 done",
                 ],
                 cwd=worktree, capture_output=True, text=True,
             )
@@ -413,10 +412,57 @@ class ImplLoopLaunchTests(unittest.TestCase):
             )
 
             self.assertEqual(fallback.returncode, 75, fallback.stderr)
-            chain_id = json.loads(state_path.read_text(encoding="utf-8"))["chain_id"]
-            self.assertIn(f"DCNESS_CHAIN_ID={chain_id}", fallback.stderr)
-            self.assertIn("[PREVIOUS_TASKS]\n- 01-fast: own task1 done", fallback.stderr)
+            self.assertIn("[PREVIOUS_TASKS]\n- docs/epics/epic-1/impl/01-fast: own task1 done", fallback.stderr)
             self.assertNotIn("other chain summary", fallback.stderr)
+            # 요약 기록은 메인의 mark 가 맡는다. worker 에게 기록 명령을 넘기지 않는다.
+            self.assertNotIn("prev-tasks-append", fallback.stderr)
+
+    def test_open_step_refuses_other_chain_state_before_touching_summaries(self) -> None:
+        """열린 build-worker step 에 다른 chain state 를 넘기면 시작 전에 멈추고, 같은 state 면 이어 쓴다."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            primary, worktree = self._fixture(base)
+            from harness.prev_tasks import append, read
+
+            first = self._launch(primary=primary, project=worktree, base=base, provider="claude")
+            self.assertEqual(first.returncode, 75, first.stderr)
+            rid = _announced_run_id(first)
+            own_state = json.loads(
+                (worktree / ".dcness-work" / "story-run.json").read_text(encoding="utf-8")
+            )
+            append("00-prev", "own summary", cwd=primary, chain_id=own_state["chain_id"])
+
+            other_path = worktree / ".dcness-work" / "other-run.json"
+            other_state = {**own_state, "chain_id": "chain-other"}
+            other_path.write_text(json.dumps(other_state), encoding="utf-8")
+            append("00-prev", "other summary", cwd=primary, chain_id="chain-other")
+
+            refused = self._launch(
+                primary=primary, project=worktree, base=base, provider="claude",
+                run_id=rid, init_paths=(), chain_state=".dcness-work/other-run.json",
+            )
+
+            self.assertEqual(refused.returncode, 2, refused.stderr)
+            self.assertIn("chain state", refused.stderr)
+            self.assertNotIn("FALLBACK_TO_CLAUDE_MAIN", refused.stderr)
+            self.assertEqual(read(cwd=primary, chain_id=own_state["chain_id"]), "- 00-prev: own summary")
+            self.assertEqual(read(cwd=primary, chain_id="chain-other"), "- 00-prev: other summary")
+            self.assertEqual(json.loads(other_path.read_text(encoding="utf-8")), other_state)
+
+            resumed = self._launch(
+                primary=primary, project=worktree, base=base, provider="claude",
+                run_id=rid, init_paths=(),
+            )
+            self.assertEqual(resumed.returncode, 75, resumed.stderr)
+            self.assertEqual(_announced_run_id(resumed), rid)
+            run_dir = (
+                primary / ".claude" / "harness-state" / ".sessions" / "sid-fast-launch" / "runs" / rid
+            )
+            events = [
+                json.loads(line)
+                for line in (run_dir / "ledger.jsonl").read_text(encoding="utf-8").splitlines()
+            ]
+            self.assertEqual([e["event"] for e in events].count("step_started"), 1)
 
     def test_direct_impl_does_not_receive_loop_previous_tasks(self) -> None:
         """독립 /impl 은 같은 저장소의 /impl-loop 요약이나 호출자 env 의 chain 을 받지 않는다."""

@@ -15,8 +15,9 @@ Coverage:
         - DCNESS_CHAIN_ID, 형식 오류면 None
         - chain 이 step 에 기록한 state 의 chain_id, 기록·chain_id 없으면 None
 
-    CLI (prev-tasks-append / prev-tasks-reset):
-        - env chain 으로 기록, chain 미해결이면 skip (다른 chain 보존)
+    CLI (prev-tasks-reset):
+        - env chain 만 초기화, chain 미해결이면 skip (다른 chain 보존)
+        - 요약 기록 CLI(prev-tasks-append)는 없다 — 기록은 story-runner mark --summary 한 곳
 
     worktree root 해석:
         - 하위 디렉토리 cwd 여도 같은 파일 (git 리포 환경)
@@ -238,14 +239,12 @@ class TestCli(unittest.TestCase):
             timeout=30,
         )
 
-    def test_append_and_reset_use_env_chain(self):
+    def test_reset_uses_env_chain(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td).resolve()
             subprocess.run(["git", "init", "-q"], cwd=root, check=True)
             append("01-fast", "B keeps", cwd=root, chain_id=B)
-            r = self._helper(root, "prev-tasks-append", "01-fast", "A done", env_extra={"DCNESS_CHAIN_ID": A})
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(read(cwd=root, chain_id=A), "- 01-fast: A done")
+            append("01-fast", "A done", cwd=root, chain_id=A)
             r = self._helper(root, "prev-tasks-reset", env_extra={"DCNESS_CHAIN_ID": A})
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(read(cwd=root, chain_id=A), "")
@@ -266,61 +265,19 @@ class TestCli(unittest.TestCase):
             root = Path(td).resolve()
             subprocess.run(["git", "init", "-q"], cwd=root, check=True)
             append("01-fast", "A keeps", cwd=root, chain_id=A)
-            for args in (("prev-tasks-reset", "--chain-id", ""), ("prev-tasks-append", "01-fast", "x", "--chain-id", "")):
-                r = self._helper(root, *args, env_extra={"DCNESS_CHAIN_ID": A})
-                self.assertEqual(r.returncode, 0, r.stderr)
-                self.assertIn("skipped", r.stderr)
+            r = self._helper(root, "prev-tasks-reset", "--chain-id", "", env_extra={"DCNESS_CHAIN_ID": A})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("skipped", r.stderr)
             self.assertEqual(read(cwd=root, chain_id=A), "- 01-fast: A keeps")
 
-    def test_append_uses_chain_state_recorded_on_current_step(self):
-        """foreground build-worker 는 env 없이도 chain 이 step 에 남긴 state 로 기록한다."""
-        from harness.session_state import transition
-
+    def test_worker_side_append_command_is_gone(self):
+        """worker 가 요약을 따로 쓰는 경로가 없어야 기록 위치가 한 곳으로 유지된다."""
         with tempfile.TemporaryDirectory() as td:
             root = Path(td).resolve()
             subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-            state = _write_state(root / "custom" / "story-run.json", A)
-            base = root / ".claude" / "harness-state"
-            sid, rid = "sid-prev-tasks", "run-0badf00d"
-            transition(sid, "session_initialized", base_dir=base)
-            transition(sid, "run_started", run_id=rid, entry_point="impl", base_dir=base)
-            transition(
-                sid, "step_started", run_id=rid, agent="build-worker", mode=None,
-                chain_state=str(state), base_dir=base,
-            )
-            append("01-fast", "B keeps", cwd=root, chain_id=B)
-            # 상속한 env 가 다른 chain(B)을 가리켜도 현재 step 기록(A)에 쓴다.
-            env = {"DCNESS_SESSION_ID": sid, "DCNESS_RUN_ID": rid, "DCNESS_CHAIN_ID": B}
-            r = self._helper(root, "prev-tasks-append", "01-fast", "foreground done", env_extra=env)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(read(cwd=root, chain_id=A), "- 01-fast: foreground done")
-            self.assertEqual(read(cwd=root, chain_id=B), "- 01-fast: B keeps")
-
-            # 기록된 state 를 읽지 못하면 상속한 env(B)로 대체하지 않고 건너뛴다.
-            state.unlink()
-            r = self._helper(root, "prev-tasks-append", "01-fast", "unreadable state", env_extra=env)
-            self.assertIn("skipped", r.stderr)
-            self.assertEqual(read(cwd=root, chain_id=B), "- 01-fast: B keeps")
-
-            # chain state 기록이 없는 run(독립 /impl)에서는 기록하지 않는다.
-            rid2 = "run-0badf00e"
-            transition(sid, "run_started", run_id=rid2, entry_point="impl", base_dir=base)
-            transition(sid, "step_started", run_id=rid2, agent="build-worker", mode=None, base_dir=base)
-            r = self._helper(
-                root, "prev-tasks-append", "02-fast", "direct impl",
-                env_extra={"DCNESS_SESSION_ID": sid, "DCNESS_RUN_ID": rid2},
-            )
-            self.assertIn("skipped", r.stderr)
-            self.assertNotIn("direct impl", read(cwd=root, chain_id=A))
-
-    def test_append_without_chain_skips(self):
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td).resolve()
-            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-            r = self._helper(root, "prev-tasks-append", "01-fast", "orphan", env_extra={})
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("skipped", r.stderr)
-            self.assertFalse((root / ".claude" / "loop-insights" / "prev-tasks").exists())
+            r = self._helper(root, "prev-tasks-append", "01-fast", "orphan", env_extra={"DCNESS_CHAIN_ID": A})
+            self.assertNotEqual(r.returncode, 0)
+            self.assertEqual(read(cwd=root, chain_id=A), "")
 
 
 class TestWorktreeRootResolution(unittest.TestCase):
@@ -339,6 +296,21 @@ class TestWorktreeRootResolution(unittest.TestCase):
                 prev_tasks_path(cwd=subdir, chain_id=A),
                 prev_tasks_path(cwd=root, chain_id=A),
             )
+
+    def test_recorded_summary_stays_out_of_git_status(self):
+        """요약을 기록해도 git status 에 요약 파일이 보이지 않는다 (.gitignore 설정과 무관)."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+
+            append("01-a", "done", cwd=root, chain_id=A)
+
+            status = subprocess.run(
+                ["git", "status", "--short", "--untracked-files=all"],
+                cwd=root, capture_output=True, text=True, check=True,
+            )
+            self.assertEqual(status.stdout, "")
+            self.assertIn("01-a", read(cwd=root, chain_id=A))
 
 
 if __name__ == "__main__":

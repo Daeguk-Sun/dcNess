@@ -1,8 +1,8 @@
 """prev_tasks — /impl-loop chain 안에서 직전 완료 task 산출 요약 누적 (#525).
 
 youTubeGenerator 자작 Codex executor 의 `_build_previous_context` (완료 step
-summary 를 다음 step prompt 에 주입) 패턴 이식. build-worker 가 phase 3 종료 시
-자기 산출 한 줄을 append → 다음 task 진입 시 SubagentStart hook 또는 headless
+summary 를 다음 step prompt 에 주입) 패턴 이식. 메인이 통과한 task 를 완료로 표시할 때
+build-worker 보고의 한 줄 요약을 append → 다음 task 진입 시 SubagentStart hook 또는 headless
 worker wrapper가 `[PREVIOUS_TASKS]`로 첫 prompt에 직접 포함한다. main Bash stdout
 relay 없이 task 간 인터페이스 misalign을 실행 시점에 저렴하게 완화한다.
 
@@ -13,14 +13,17 @@ chain_id 는 story-runner state(`dcness-story-run`)가 chain 마다 만드는 �
 쓰지도 않는다 — 출처를 알 수 없는 예전 공용 파일(`.prev-tasks.md`)도 읽지 않는다.
 
 chain_id 출처:
+- 기록·정리: `dcness-story-runner`가 다루는 state 파일의 chain_id.
 - 초기화·headless 읽기: `DCNESS_CHAIN_ID`(implementation chain 이 headless worker 에 넘긴다)
   또는 명시 인자만 쓴다.
-- foreground build-worker 읽기(SubagentStart hook)와 append: chain 이 현재 run 의 build-worker
-  step 에 기록한 chain state(`current_step.chain_state`)의 chain_id 를 먼저 쓴다
-  (`chain_id_from_state`). hook 은 이 기록만 쓰고, append 는 기록이 없을 때만 env 를 쓴다.
-  기록과 env 가 모두 없는 run(독립 /impl 등)은 chain 미특정으로 본다.
+- foreground build-worker 읽기(SubagentStart hook): chain 이 현재 run 의 build-worker step 에
+  기록한 chain state(`current_step.chain_state`)의 chain_id 만 쓴다(`chain_id_from_state`).
+  기록이 없는 run(독립 /impl 등)은 chain 미특정으로 본다.
 
 생명주기: append + FIFO cap. 같은 slug 재append (재시도) 시 직전 항목 제거 후 최신만 보존.
+메인이 task 를 완료로 표시할 때(`dcness-story-runner mark --summary`) 기록하고, 완료 state 보관이나
+`init --force` 재초기화 때 그 chain 의 요약만 지운다. 저장 디렉토리는 자체 `.gitignore` 로
+Git 변경 목록에서 빠진다.
 """
 from __future__ import annotations
 
@@ -127,6 +130,10 @@ def append(
         return p
 
     p.parent.mkdir(parents=True, exist_ok=True)
+    # 요약은 로컬 실행 기록이다. 프로젝트 .gitignore 설정과 무관하게 Git 변경 목록에 섞이지 않게 한다.
+    ignore = p.parent / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")
     new_entry = f"- {slug}: {one_line}"
 
     entries: list[str] = []

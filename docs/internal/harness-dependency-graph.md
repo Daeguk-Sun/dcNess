@@ -135,7 +135,7 @@ flowchart TD
 | `agent_routing.py` | 471 | 2 | - |
 | `context_docs.py` | 384 | 2 | - |
 | `design_run_records.py` | 301 | 2 | `ledger`, `run_review` |
-| `prev_tasks.py` | 102 | 2 | `session_state_activation` |
+| `prev_tasks.py` | 102 | 3 | `session_state_activation` |
 | `product_journey.py` | 2430 | 2 | `epic_outcome` |
 | `session_state_cli.py` | 1414 | 2 | `agent_names`, `agent_routing`, `boundary_suggestions`, `chain_view`, `design_run_records`, `ledger`, `mockup_node_check`, `parallel_wave`, `prev_tasks`, `session_state`, `session_state_cli_finalize`, `session_state_cli_wave`, `signal_io` |
 | `tdd_hooks.py` | 1465 | 2 | `agent_boundary`, `guard_core`, `session_state_fail_open` |
@@ -154,7 +154,7 @@ flowchart TD
 | `provider_failure_cache.py` | 444 | 1 | - |
 | `session_state_cli_finalize.py` | 455 | 1 | `agent_names`, `design_run_records`, `ledger`, `report_conclusion`, `run_review`, `session_state`, `signal_io` |
 | `session_state_cli_wave.py` | 331 | 1 | `merge_lock`, `parallel_wave`, `session_state`, `wave_board` |
-| `story_runner.py` | 562 | 2 | `parallel_wave`, `provider_failure_cache` |
+| `story_runner.py` | 562 | 2 | `parallel_wave`, `prev_tasks`, `provider_failure_cache` |
 | `local_checks.py` | 161 | 0 | - |
 | `ci_workflows.py` | 210 | 0 | `tdd_hooks` |
 | `codex_sandbox_permission.py` | 675 | 0 | `report_conclusion`, `session_state` |

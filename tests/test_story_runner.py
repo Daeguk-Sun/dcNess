@@ -649,5 +649,99 @@ class StoryRunnerTests(unittest.TestCase):
         self.assertEqual(state_path.read_bytes(), legacy_bytes)
         self.assertIsNone(prepare_init_state(state_path, force=True))
 
+    def _script(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(SCRIPT), *args],
+            cwd=ROOT,
+            env={**os.environ, "PYTHONPATH": str(ROOT)},
+            text=True,
+            capture_output=True,
+            check=check,
+        )
+
+    def _slug(self, stem: str) -> str:
+        return f"docs/epics/epic-01-demo/impl/{stem}"
+
+    def _init_chain(self, state_path: Path, *names: str, force: bool = False) -> dict:
+        args = ["init", *(str(self.impl_dir / name) for name in names)]
+        args += ["--cwd", str(self.root), "--state", str(state_path), "--json"]
+        if force:
+            args.append("--force")
+        return json.loads(self._script(*args).stdout)
+
+    def test_mark_completed_records_summary_for_its_own_chain(self) -> None:
+        from harness.prev_tasks import read
+
+        state_path = self.root / ".dcness-work" / "story-run.json"
+        state = self._init_chain(state_path, "01-ui.md", "02-api.md")
+
+        self._script(
+            "mark", "--state", str(state_path), "--task", "1", "--status", "completed",
+            "--commit", "abc123", "--summary", "UI slice ready\nsecond line ignored",
+        )
+        self._script(
+            "mark", "--state", str(state_path), "--task", "2", "--status", "running",
+            "--summary", "not completed yet",
+        )
+
+        self.assertEqual(
+            read(cwd=self.root, chain_id=state["chain_id"]),
+            f"- {self._slug('01-ui')}: UI slice ready",
+        )
+
+    def test_same_file_name_in_other_directories_keeps_both_summaries(self) -> None:
+        from harness.prev_tasks import read
+
+        other_dir = self.root / "docs" / "epics" / "epic-02-other" / "impl"
+        other_dir.mkdir(parents=True)
+        (other_dir / "01-ui.md").write_text(
+            "---\nstory: 2\ntask_index: 1/1\ntitle: Other UI\n---\n", encoding="utf-8"
+        )
+        state_path = self.root / ".dcness-work" / "story-run.json"
+        state = json.loads(self._script(
+            "init", str(self.impl_dir / "01-ui.md"), str(other_dir / "01-ui.md"),
+            "--cwd", str(self.root), "--state", str(state_path), "--json",
+        ).stdout)
+        for task_id, text in (("1", "first ui"), ("2", "second ui")):
+            self._script(
+                "mark", "--state", str(state_path), "--task", task_id, "--status", "completed",
+                "--commit", "abc123", "--summary", text,
+            )
+
+        recorded = read(cwd=self.root, chain_id=state["chain_id"])
+        self.assertIn("first ui", recorded)
+        self.assertIn("second ui", recorded)
+
+    def test_archive_and_force_init_discard_only_that_chain_summary(self) -> None:
+        from harness.prev_tasks import append, read
+
+        append("01-other", "other worktree chain", cwd=self.root, chain_id="chain-other")
+        state_path = self.root / ".dcness-work" / "story-run.json"
+
+        # 끝나지 않은 chain 은 --force 없이 다시 초기화하지 못하고 요약도 유지된다.
+        resumable = self._init_chain(state_path, "01-ui.md")
+        append(self._slug("01-ui"), "resumable", cwd=self.root, chain_id=resumable["chain_id"])
+        refused = self._script(
+            "init", str(self.impl_dir / "01-ui.md"), "--cwd", str(self.root),
+            "--state", str(state_path), check=False,
+        )
+        self.assertEqual(refused.returncode, 1)
+        self.assertEqual(read(cwd=self.root, chain_id=resumable["chain_id"]), f"- {self._slug('01-ui')}: resumable")
+
+        # --force 로 다시 초기화하면 이전 chain 의 요약만 정리된다.
+        forced = self._init_chain(state_path, "01-ui.md", force=True)
+        self.assertEqual(read(cwd=self.root, chain_id=resumable["chain_id"]), "")
+
+        # 완료한 chain 을 보관하면 그 chain 의 요약만 정리된다.
+        self._script(
+            "mark", "--state", str(state_path), "--task", "1", "--status", "completed",
+            "--commit", "abc123", "--summary", "forced chain done",
+        )
+        self.assertEqual(read(cwd=self.root, chain_id=forced["chain_id"]), f"- {self._slug('01-ui')}: forced chain done")
+        self._init_chain(state_path, "01-ui.md")
+        self.assertEqual(read(cwd=self.root, chain_id=forced["chain_id"]), "")
+
+        self.assertEqual(read(cwd=self.root, chain_id="chain-other"), "- 01-other: other worktree chain")
+
 if __name__ == "__main__":
     unittest.main()
