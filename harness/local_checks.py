@@ -17,6 +17,22 @@ def git(*args: str) -> str:
     ).strip()
 
 
+def check_environment() -> dict[str, str]:
+    env = dict(os.environ)
+    # Git prepends its own command directory to PATH in a hook. Run the
+    # same shell with the same environment in both phases.
+    for key in ("_", "SHLVL", "OLDPWD", "GIT_PREFIX"):
+        env.pop(key, None)
+    env["PWD"] = os.getcwd()
+    exec_path = env.pop("GIT_EXEC_PATH", "")
+    if exec_path:
+        env["PATH"] = env.get("PATH", "").removeprefix(exec_path + os.pathsep)
+    # Apple Git and Python can both prepend the same SDK manual directories.
+    if "MANPATH" in env:
+        env["MANPATH"] = os.pathsep.join(dict.fromkeys(env["MANPATH"].split(os.pathsep)))
+    return env
+
+
 def gradle_inputs() -> list[Path]:
     home = Path(os.environ.get("GRADLE_USER_HOME") or Path.home() / ".gradle")
     files = [home / name for name in ("gradle.properties", "init.gradle", "init.gradle.kts", "init.d")]
@@ -44,7 +60,7 @@ def snapshot(head: str, *, before_run: bool = False) -> tuple[str, str] | None:
         record_parents = {(root / name).parent for name in records}
         digest = hashlib.sha256()
         digest.update(json.dumps(
-            [str(root), head, "sh .dcness/lint-build-test.sh", dict(os.environ)],
+            [str(root), head, "sh .dcness/lint-build-test.sh", check_environment()],
             sort_keys=True,
         ).encode())
         # Gradle may produce files during the check. Compare these directories
@@ -85,7 +101,7 @@ def snapshot(head: str, *, before_run: bool = False) -> tuple[str, str] | None:
 
 def run_suite() -> int:
     return subprocess.call(  # nosec B603 B607
-        ["sh", ".dcness/lint-build-test.sh"], stdin=subprocess.DEVNULL
+        ["sh", str(Path.cwd() / ".dcness/lint-build-test.sh")], stdin=subprocess.DEVNULL
     )
 
 
@@ -121,17 +137,6 @@ def run(finish: bool, head: str) -> int:
 
 
 if __name__ == "__main__":
-    # Git prepends its own command directory to PATH in a hook. Run the
-    # same shell with the same environment in both phases.
-    for key in ("_", "SHLVL", "OLDPWD", "GIT_PREFIX"):
-        os.environ.pop(key, None)
-    os.environ["PWD"] = os.getcwd()
-    exec_path = os.environ.pop("GIT_EXEC_PATH", "")
-    if exec_path:
-        os.environ["PATH"] = os.environ.get("PATH", "").removeprefix(exec_path + os.pathsep)
-    # Apple Git and Python can both prepend the same SDK manual directories.
-    if "MANPATH" in os.environ:
-        os.environ["MANPATH"] = os.pathsep.join(dict.fromkeys(os.environ["MANPATH"].split(os.pathsep)))
     if sys.argv[1:2] == ["finish"]:
         # A script cannot infer arbitrary Gradle inputs. Only the caller that
         # reviewed the actual project can establish the scope for reuse.

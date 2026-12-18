@@ -211,6 +211,15 @@ class PrePushLocalChecksTests(unittest.TestCase):
         self._script("exit 3\n")
         self.assertEqual(self._push(refs).returncode, 1)
 
+    def test_custom_script_can_resolve_siblings_after_changing_directory(self) -> None:
+        (self.root / "app").mkdir()
+        script = self._script(
+            'dir=$(dirname "$0")\ncd app\n'
+            'if [ -f "$dir/check.sh" ]; then sh "$dir/check.sh"; fi\n'
+        )
+        script.with_name("check.sh").write_text("exit 1\n")
+        self.assertEqual(self._push().returncode, 1)
+
     def test_runs_local_script_and_allows_push_on_success(self) -> None:
         self._script('touch "$(git rev-parse --show-toplevel)/ran"\n')
 
