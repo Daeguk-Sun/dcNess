@@ -16,6 +16,7 @@ from harness.provider_failure_cache import (
     classify_failure,
     emit_failure,
     record_failure,
+    startup_failure,
 )
 from tests.claude_stream_stub import write_claude_text_stub
 
@@ -56,8 +57,8 @@ class ProviderFailureCacheStateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             raw_log = Path(td) / "provider.log"
             cases = {
-                "Authentication required: not logged in": "auth_unavailable",
-                "Failed to load configuration: malformed config": "config_unavailable",
+                "Authentication required: not logged in": "provider_error",
+                "Failed to load configuration: malformed config": "provider_error",
                 "Connection reset by peer": "network_transient",
                 "unexpected provider failure": "provider_error",
             }
@@ -72,6 +73,19 @@ class ProviderFailureCacheStateTests(unittest.TestCase):
                         ),
                         expected,
                     )
+
+    def test_startup_diagnostics_and_explicit_cause(self) -> None:
+        self.assertEqual(
+            startup_failure(b"Error loading configuration: /tmp/config.toml:1: unclosed array"),
+            "config_unavailable",
+        )
+        self.assertEqual(startup_failure(b"test authentication required"), "")
+        self.assertEqual(startup_failure(b"not logged in\\nconnection reset"), "")
+        self.assertEqual(
+            classify_failure(provider="claude-headless", exit_code=1, raw_log=Path("missing"),
+                             cause="idle_timeout"),
+            "idle_timeout",
+        )
 
     def test_scope_is_chain_project_and_active_state_only(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -214,6 +228,14 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
                 printf 'Failed to load configuration: malformed config\\n' >&2
                 exit 42
                 ;;
+              mixed)
+                printf '%s\\n' "$TEST_LOG" >&2
+                exit 1
+                ;;
+              quoted)
+                printf 'Authentication required: not logged in\\n'
+                exit 1
+                ;;
               timeout|idle)
                 sleep 3
                 ;;
@@ -330,6 +352,56 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
                 self.assertIn(f"category={category}", second.stderr)
                 self.assertIn("first_raw_log=", second.stderr)
                 self.assertIn("scope=chain:chain-a", second.stderr)
+
+    def test_task_output_never_disables_the_next_codex_attempt(self) -> None:
+        for case, log, category in (
+            ("mixed", "test 401 Unauthorized response passed\nconnection reset", "network_transient"),
+            ("mixed", "connection reset\ntest invalid configuration passed", "network_transient"),
+            ("mixed", 'example: "Authentication required: not logged in"', "provider_error"),
+            ("mixed", "exec\nFailed to load configuration: malformed config", "provider_error"),
+            ("quoted", "", "provider_error"),
+        ):
+            with self.subTest(log=log), tempfile.TemporaryDirectory() as td:
+                fixture = self._fixture(Path(td))
+                fixture["env"]["TEST_LOG"] = log
+                first = self._run(fixture, failure_case=case)
+                second = self._run(fixture, failure_case="success", run_id="run-22222222")
+                self.assertEqual(first.returncode, 0, first.stderr)
+                self.assertEqual(second.returncode, 0, second.stderr)
+                self.assertIn(f"category={category}", first.stderr)
+                self.assertNotIn("PROVIDER_CACHE_HIT", second.stderr)
+                self.assertEqual(self._count(fixture["codex_calls"]), 2)
+                self.assertEqual(self._count(fixture["claude_calls"]), 1)
+
+    def test_claude_stream_separates_task_output_from_startup_errors(self) -> None:
+        auth = "Authentication required: not logged in"
+        config = "Failed to load configuration: malformed config"
+        for event, error, expected in (
+            ({"type": "result", "result": auth}, "", "provider_error"),
+            ({"type": "result", "result": config}, "connection reset", "network_transient"),
+            ({"type": "assistant", "message": {"content": []}}, auth, "provider_error"),
+            (None, auth, "auth_unavailable"),
+            (None, config, "config_unavailable"),
+        ):
+            with self.subTest(event=event, error=error), tempfile.TemporaryDirectory() as td:
+                fixture = self._fixture(Path(td))
+                env = fixture["env"]
+                binary = Path(td) / "bin" / "claude"
+                _write_executable(binary, """\
+                    #!/bin/sh
+                    cat >/dev/null
+                    printf 'call\\n' >> "$FALLBACK_CALLS"
+                    printf '%s' "$EVENT"
+                    printf '%s' "$ERROR" >&2
+                    exit 1
+                """)
+                env.update(EVENT=json.dumps(event) if event else "", ERROR=error)
+                first = self._run(fixture, failure_case="network")
+                second = self._run(fixture, failure_case="network", run_id="run-22222222")
+                self.assertRegex(first.stderr, rf"provider claude-headless failed .*category={expected}")
+                cacheable = expected.endswith("_unavailable")
+                self.assertEqual("PROVIDER_CACHE_HIT" in second.stderr, cacheable, second.stderr)
+                self.assertEqual(self._count(fixture["claude_calls"]), 1 if cacheable else 2)
 
     def test_missing_cli_is_cached_for_the_rest_of_the_chain(self) -> None:
         with tempfile.TemporaryDirectory() as td:

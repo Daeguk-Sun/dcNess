@@ -303,11 +303,14 @@ fi
 
 run_claude_once() {
   python3 -c '
+import sys
+sys.path.insert(0, sys.argv.pop(1))
+from harness.provider_failure_cache import WorkerDiagnostics
+import tempfile
 import json
 import os
 import signal
 import subprocess
-import sys
 import time
 from datetime import datetime, timezone
 
@@ -423,26 +426,24 @@ def terminate(exit_code):
         proc.wait()
     sys.exit(exit_code)
 
-with open(prompt, "rb") as stdin, os.fdopen(os.open(events, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as stdout, open(log, "ab") as raw:
+with open(prompt, "rb") as stdin, os.fdopen(os.open(events, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as stdout, open(log, "ab") as raw, tempfile.TemporaryFile() as errors:
     raw.write(("COMMAND: " + " ".join(cmd) + "\n").encode("utf-8", "replace"))
     raw.write(("EVENTS_LOG: " + events + "\n").encode("utf-8", "replace"))
     child_env, removed_env = child_env_without_nested_session_markers()
     if removed_env:
         raw.write(("ENV_CLEARED: " + ",".join(removed_env) + "\n").encode("utf-8", "replace"))
+    raw.flush()
+    diagnostics = WorkerDiagnostics(errors, raw)
     proc = subprocess.Popen(
         cmd,
         stdin=stdin,
         stdout=stdout,
-        stderr=raw,
+        stderr=errors,
         env=child_env,
         start_new_session=True,
     )
-    raw.write(
-        (
-            f"PROCESS_FORK: pid={proc.pid} "
-            f"started_at={datetime.now(timezone.utc).isoformat()}\n"
-        ).encode("utf-8", "replace")
-    )
+    fork = f"PROCESS_FORK: pid={proc.pid} started_at={datetime.now(timezone.utc).isoformat()}\n".encode()
+    raw.write(fork)
     raw.flush()
     started = time.monotonic()
     deadline = started + timeout
@@ -453,7 +454,10 @@ with open(prompt, "rb") as stdin, os.fdopen(os.open(events, os.O_WRONLY | os.O_C
 
     while True:
         rc = proc.poll()
+        diagnostics.forward()
         if rc is not None:
+            if rc > 0 and rc not in (124, 130, 143, 241, 254):
+                diagnostics.record_startup_failure(failure_cause, fork, events)
             write_final_prose(events, output)
             sys.exit(rc)
 
@@ -488,7 +492,7 @@ with open(prompt, "rb") as stdin, os.fdopen(os.open(events, os.O_WRONLY | os.O_C
             terminate(124)
         sleep_for = min(1.0, max(0.05, deadline - now), max(0.05, idle_timeout - (now - last_progress)))
         time.sleep(sleep_for)
-' "$CLAUDE_TIMEOUT" "$CLAUDE_IDLE_TIMEOUT" "$PROJECT_ROOT" "$TMP_PROMPT" "$TMP_PROSE" "$RAW_LOG" "$TMP_FAILURE_CAUSE" "$EVENTS_LOG" "${CLAUDE_CMD[@]}"
+' "$SCRIPT_DIR/.." "$CLAUDE_TIMEOUT" "$CLAUDE_IDLE_TIMEOUT" "$PROJECT_ROOT" "$TMP_PROMPT" "$TMP_PROSE" "$RAW_LOG" "$TMP_FAILURE_CAUSE" "$EVENTS_LOG" "${CLAUDE_CMD[@]}"
 }
 
 # The fingerprint covers git status, HEAD and content; a failed read counts

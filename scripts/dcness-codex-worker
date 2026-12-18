@@ -408,10 +408,13 @@ export GRADLE_OPTS="${GRADLE_OPTS:+$GRADLE_OPTS }-Dorg.gradle.daemon=false"
 
 run_codex_once() {
   python3 -c '
+import sys
+sys.path.insert(0, sys.argv.pop(1))
+from harness.provider_failure_cache import WorkerDiagnostics
+import tempfile
 import os
 import signal
 import subprocess
-import sys
 import time
 from datetime import datetime, timezone
 
@@ -471,22 +474,19 @@ def terminate(exit_code: int) -> None:
         proc.wait()
     sys.exit(exit_code)
 
-with open(prompt, "rb") as stdin, open(log, "ab") as raw:
+with open(prompt, "rb") as stdin, open(log, "ab") as raw, tempfile.TemporaryFile() as errors:
     raw.write(("COMMAND: " + " ".join(cmd) + "\n").encode("utf-8", "replace"))
     raw.flush()
+    diagnostics = WorkerDiagnostics(errors, raw)
     proc = subprocess.Popen(
         cmd,
         stdin=stdin,
         stdout=raw,
-        stderr=subprocess.STDOUT,
+        stderr=errors,
         start_new_session=True,
     )
-    raw.write(
-        (
-            f"PROCESS_FORK: pid={proc.pid} "
-            f"started_at={datetime.now(timezone.utc).isoformat()}\n"
-        ).encode("utf-8", "replace")
-    )
+    fork = f"PROCESS_FORK: pid={proc.pid} started_at={datetime.now(timezone.utc).isoformat()}\n".encode()
+    raw.write(fork)
     raw.flush()
     started = time.monotonic()
     deadline = started + timeout
@@ -497,7 +497,10 @@ with open(prompt, "rb") as stdin, open(log, "ab") as raw:
 
     while True:
         rc = proc.poll()
+        diagnostics.forward()
         if rc is not None:
+            if rc > 0 and rc not in (124, 130, 143, 241, 254):
+                diagnostics.record_startup_failure(failure_cause, fork, prose)
             sys.exit(rc)
 
         now = time.monotonic()
@@ -531,7 +534,7 @@ with open(prompt, "rb") as stdin, open(log, "ab") as raw:
             terminate(124)
         sleep_for = min(1.0, max(0.05, deadline - now), max(0.05, idle_timeout - (now - last_progress)))
         time.sleep(sleep_for)
-' "$CODEX_TIMEOUT" "$CODEX_IDLE_TIMEOUT" "$PROJECT_ROOT" "$TMP_PROMPT" "$RAW_LOG" "$TMP_PROSE" "$TMP_FAILURE_CAUSE" "${CODEX_CMD[@]}" "${CODEX_ARGS[@]}"
+' "$SCRIPT_DIR/.." "$CODEX_TIMEOUT" "$CODEX_IDLE_TIMEOUT" "$PROJECT_ROOT" "$TMP_PROMPT" "$RAW_LOG" "$TMP_PROSE" "$TMP_FAILURE_CAUSE" "${CODEX_CMD[@]}" "${CODEX_ARGS[@]}"
 }
 
 # The fingerprint covers git status, HEAD and content; a failed read counts
