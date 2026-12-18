@@ -67,8 +67,28 @@ class ImplValidatorDeltaReviewContractTests(unittest.TestCase):
                     "전체 재독으로 승격",
                     "판정 범위와 그 근거",
                     "안 본 영역을 새로 통과 처리",
+                    "직전 라운드가 `PASS`든 `FAIL`이든",
+                    "reviewer가 판단",
                 ):
                     self.assertIn(needle, prompt)
+                self.assertNotIn("첫 라운드가 `FAIL`", prompt)
+                self.assertNotIn("첫 라운드 `FAIL` 뒤", prompt)
+
+    def test_rereview_after_pass_supplies_receipt_identity(self) -> None:
+        for path in (
+            "skills/impl/impl-finish.md",
+            "skills/impl-loop/impl-loop-finish.md",
+        ):
+            finish = read(path)
+            with self.subTest(path=path):
+                for needle in (
+                    "직전 `PASS` 뒤",
+                    "`prose_file` + `sha256`",
+                    "직전 candidate HEAD/tree/workspace root",
+                    "현재 candidate HEAD/tree/workspace root",
+                ):
+                    self.assertIn(needle, finish)
+                self.assertNotIn("validator `FAIL` 뒤 재리뷰에서는", finish)
 
     def test_two_round_replay_records_material_speedup_without_quality_loss(
         self,

@@ -45,9 +45,9 @@ Epic close에서는 같은 holistic merge-review invocation에 `CODEBASE_SANITY`
 
 ## 재리뷰 delta mode
 
-첫 라운드는 base..candidate 전체 holistic 리뷰다. 첫 라운드 `FAIL` 뒤 root-cause 수정으로 새 candidate가 생긴 같은 close 재리뷰만 delta mode 후보다. 직전 receipt는 최종 판정 재사용이 아니라 직전 라운드의 검토 범위와 finding을 보존한 이력이다.
+첫 라운드는 base..candidate 전체 holistic 리뷰다. 같은 close에서 새 candidate가 생긴 뒤의 재리뷰는 직전 라운드가 `PASS`든 `FAIL`이든 delta mode 후보다. `FAIL` 뒤 root-cause 수정도, `PASS` 뒤 사용자 요청으로 추가된 작은 커밋도 같다. delta mode로 볼지 전체를 다시 읽을지는 아래 승격 조건을 근거로 reviewer가 판단하며, 승격 조건은 직전 판정과 관계없이 똑같이 적용한다. 직전 receipt는 최종 판정 재사용이 아니라 직전 라운드의 검토 범위와 finding을 보존한 이력이다.
 
-delta mode에서는 직전 receipt의 모든 `MUST FIX` finding이 현재 tip에서 근본 원인으로 해소됐는지 다시 추적하고, 직전 candidate HEAD..현재 candidate HEAD의 commit·변경 파일과 직접 영향 표면에서 신규 spec/quality/Cartography 위험을 찾는다. Epic close면 활성 `CODEBASE_SANITY` 렌즈의 신규 위험도 같은 delta에서 판정한다. 직전 holistic 리뷰가 확인했고 candidate delta가 건드리지 않은 영역은 검토 이력으로 재사용할 수 있지만, 이는 안 본 영역을 새로 통과 처리하는 것이 아니다. 이전에 읽지 않은 영역, transitive 영향, finding 판정에 필요한 owner·registration·test·contract는 선택적으로 더 읽는다.
+delta mode에서는 직전 receipt의 모든 `MUST FIX` finding이 현재 tip에서 근본 원인으로 해소됐는지 다시 추적하고(직전 판정이 `PASS`면 추가 변경이 직전 PASS 범위의 동작·계약을 깨지 않는지 판정하고), 직전 candidate HEAD..현재 candidate HEAD의 commit·변경 파일과 직접 영향 표면에서 신규 spec/quality/Cartography 위험을 찾는다. Epic close면 활성 `CODEBASE_SANITY` 렌즈의 신규 위험도 같은 delta에서 판정한다. 직전 holistic 리뷰가 확인했고 candidate delta가 건드리지 않은 영역은 검토 이력으로 재사용할 수 있지만, 이는 안 본 영역을 새로 통과 처리하는 것이 아니다. 이전에 읽지 않은 영역, transitive 영향, finding 판정에 필요한 owner·registration·test·contract는 선택적으로 더 읽는다.
 
 다음 신호가 있으면 좁힌 범위를 고집하지 않고 전체 재독으로 승격한다. 이는 자동 threshold가 아니라 reviewer 판단 기준이다.
 

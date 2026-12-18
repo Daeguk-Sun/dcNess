@@ -39,12 +39,12 @@ Epic close에서는 같은 holistic merge-review invocation에 `CODEBASE_SANITY`
 
 ## 재리뷰 delta mode
 
-첫 라운드는 base..candidate 전체 holistic 리뷰다. 첫 라운드가 `FAIL`이고 root-cause 수정으로 새 candidate가 생긴 뒤의 같은 close 재리뷰만 delta mode 후보가 된다. 이때 직전 receipt는 최종 판정을 재사용하는 통과표가 아니라, 직전 라운드가 실제로 읽은 범위와 finding을 보존한 검토 이력이다.
+첫 라운드는 base..candidate 전체 holistic 리뷰다. 같은 close에서 새 candidate가 생긴 뒤의 재리뷰는 직전 라운드가 `PASS`든 `FAIL`이든 delta mode 후보가 된다. `FAIL` 뒤 root-cause 수정도, `PASS` 뒤 사용자 요청으로 추가된 작은 커밋도 같다. delta mode로 볼지 전체를 다시 읽을지는 아래 승격 조건을 근거로 reviewer가 판단하며, 승격 조건은 직전 판정과 관계없이 똑같이 적용한다. 이때 직전 receipt는 최종 판정을 재사용하는 통과표가 아니라, 직전 라운드가 실제로 읽은 범위와 finding을 보존한 검토 이력이다.
 
 delta mode에서는 다음 두 축을 우선 읽는다.
 
-1. 직전 receipt의 모든 `MUST FIX` finding을 현재 tip에서 다시 추적해 증상만 사라진 것이 아니라 근본 원인이 닫혔는지 판정한다.
-2. 직전 candidate HEAD..현재 candidate HEAD의 commit·변경 파일과 그 직접 영향 표면을 읽어 rework가 만든 신규 spec/quality/Cartography 위험과, Epic close면 활성 `CODEBASE_SANITY` 렌즈의 신규 위험을 판정한다.
+1. 직전 receipt의 모든 `MUST FIX` finding을 현재 tip에서 다시 추적해 증상만 사라진 것이 아니라 근본 원인이 닫혔는지 판정한다. 직전 판정이 `PASS`면 추가 변경이 직전 PASS 범위의 동작·계약을 깨지 않는지 판정한다.
+2. 직전 candidate HEAD..현재 candidate HEAD의 commit·변경 파일과 그 직접 영향 표면을 읽어 추가 변경이 만든 신규 spec/quality/Cartography 위험과, Epic close면 활성 `CODEBASE_SANITY` 렌즈의 신규 위험을 판정한다.
 
 직전 receipt가 무결하고 직전/현재 candidate가 같은 base와 workspace 계보로 연결되면, 직전 holistic 리뷰가 이미 확인했고 candidate delta가 건드리지 않은 영역의 검토 이력을 재사용할 수 있다. 이는 안 본 영역을 새로 통과 처리하는 것이 아니다. 이전에 읽지 않은 영역, delta의 transitive 영향 표면, finding 해소 판정에 필요한 owner·registration·test·contract는 선택적으로 더 읽는다.
 
@@ -52,7 +52,7 @@ delta mode에서는 다음 두 축을 우선 읽는다.
 
 - `prose_file` 또는 `sha256`가 없거나 receipt 전문과 digest가 맞지 않아 직전 검토 이력을 신뢰할 수 없다.
 - 직전 candidate HEAD/tree/workspace root 또는 현재 candidate HEAD/tree/workspace root가 누락됐거나, history rewrite·base/workspace 변경 때문에 두 candidate의 계보와 delta를 증명할 수 없다.
-- rework가 public contract, module owner, dependency/registration, schema, security boundary, Cartography system boundary처럼 넓은 영향 표면을 바꿨거나, Epic close `CODEBASE_SANITY`의 cheap global signal이 delta 밖 신규 위험을 가리킨다.
+- 추가 변경이 public contract, module owner, dependency/registration, schema, security boundary, Cartography system boundary처럼 넓은 영향 표면을 바꿨거나, Epic close `CODEBASE_SANITY`의 cheap global signal이 delta 밖 신규 위험을 가리킨다.
 - 직전 finding의 근본 원인 해소를 delta와 직접 영향 표면만으로 판정할 수 없거나, 반복 finding이 더 넓은 구조 결함을 시사한다.
 - changed files/영향 범위가 merge candidate 대부분과 겹쳐 delta mode의 절감 이점이 없다.
 
