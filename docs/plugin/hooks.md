@@ -125,7 +125,7 @@ PASS prose 판정은 `end-step` 저장 규칙과 같은 파일명을 본다. 즉
 - PreToolUse correlation intent의 agent type과 최신 미claim `tool_use_id`를 `agent_id`에 bind
 - mode 없는 Claude Agent면 실제 spawn 뒤 `step_started`를 1건 기록. `run_in_background` 호출과 Claude Code 가 비동기로 띄운 호출도 같으며, 완료는 [subagent-stop-clear.sh](#subagent-stop-clearsh)가 기록
 - modeful Claude Agent면 선행 explicit `begin-step <agent> <mode>`에 identity만 bind하고 시작 receipt를 중복 생성하지 않음
-- worktree 절대경로와 build-worker `[PREVIOUS_TASKS]`를 `additionalContext`로 sub-agent의 첫 prompt 처리 전에 직접 전달. 호출 cwd 기준 사실이므로 메인 매핑이 없는 run 밖 호출에도 전달하며, 이때 run 상태는 기록하지 않음
+- worktree 절대경로와 build-worker `[PREVIOUS_TASKS]`를 `additionalContext`로 sub-agent의 첫 prompt 처리 전에 직접 전달. worktree 경로는 호출 cwd 기준 사실이므로 메인 매핑이 없는 run 밖 호출에도 전달하며, 이때 run 상태는 기록하지 않음. `[PREVIOUS_TASKS]`는 `/impl-loop` chain이 현재 run의 build-worker step에 기록한 chain state의 요약만 전달하고, 그 기록이 없으면 전달하지 않음
 - 같은 `agent_id` 재전달은 멱등 처리
 
 PreToolUse intent가 없거나 current step identity가 다르면 ledger를 추측 보정하지 않고 `lifecycle 복구` 진단만 전달한다.

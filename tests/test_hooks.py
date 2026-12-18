@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Optional
 import unittest
 from unittest.mock import patch
 
@@ -27,6 +28,7 @@ from harness.hooks import (
     handle_subagent_stop,
 )
 from harness import ledger
+from harness.prev_tasks import append as append_previous_task
 from harness.session_state import (
     live_path,
     read_live,
@@ -1016,34 +1018,67 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
                 auto_start=True,
                 base_dir=base,
             )
-            output = StringIO()
-            with patch(
-                "harness.hooks._active_worktree_root_for_prompt",
-                return_value="/tmp/frozen-worktree",
-            ), patch(
-                "harness.prev_tasks.read",
-                return_value="- 01-contract: public API added",
-            ), redirect_stdout(output):
-                self.assertEqual(
-                    handle_subagent_start(
-                        {
-                            "session_id": self.sid,
-                            "agent_id": "agent-worker",
-                            "agent_type": "build-worker",
-                            "cwd": "/tmp/frozen-worktree",
-                        },
-                        cc_pid=self.cc_pid,
-                        base_dir=base,
-                    ),
-                    0,
-                )
+            worktree = base / "wt"
+            worktree.mkdir()
+            state = worktree / ".dcness-work" / "custom-run.json"
+            state.parent.mkdir()
+            state.write_text(json.dumps({"chain_id": "chain-own"}), encoding="utf-8")
+            # 기본 위치에 남은 다른 chain state 는 읽지 않는다.
+            (worktree / ".dcness-work" / "story-run.json").write_text(
+                json.dumps({"chain_id": "chain-other"}), encoding="utf-8"
+            )
+            append_previous_task(
+                "01-contract", "public API added", cwd=worktree, chain_id="chain-own"
+            )
+            append_previous_task(
+                "01-contract", "other chain summary", cwd=worktree, chain_id="chain-other"
+            )
+            task = state
 
-            context = json.loads(output.getvalue())["hookSpecificOutput"][
-                "additionalContext"
-            ]
+            def start(design_doc: Optional[str], env_chain: str = "") -> str:
+                output = StringIO()
+                with patch.dict(os.environ, {}, clear=False), patch(
+                    "harness.hooks._active_worktree_root_for_prompt",
+                    return_value="/tmp/frozen-worktree",
+                ), patch(
+                    "harness.hooks._current_step_chain_state", return_value=design_doc
+                ), redirect_stdout(output):
+                    os.environ.pop("DCNESS_CHAIN_ID", None)
+                    if env_chain:
+                        os.environ["DCNESS_CHAIN_ID"] = env_chain
+                    self.assertEqual(
+                        handle_subagent_start(
+                            {
+                                "session_id": self.sid,
+                                "agent_id": f"agent-worker-{design_doc is None}-{env_chain}",
+                                "agent_type": "build-worker",
+                                "cwd": str(worktree),
+                            },
+                            cc_pid=self.cc_pid,
+                            base_dir=base,
+                        ),
+                        0,
+                    )
+                return json.loads(output.getvalue())["hookSpecificOutput"][
+                    "additionalContext"
+                ]
+
+            context = start(str(task))
             self.assertIn("/tmp/frozen-worktree", context)
             self.assertIn("[PREVIOUS_TASKS]", context)
-            self.assertIn("01-contract", context)
+            self.assertIn("01-contract: public API added", context)
+            self.assertNotIn("other chain summary", context)
+
+            # chain state 기록이 없는 run(독립 /impl 등)에는 어떤 chain 요약도 넘기지 않는다.
+            unrelated = start(None)
+            self.assertNotIn("[PREVIOUS_TASKS]", unrelated)
+
+            # hook 이 상속한 env 는 현재 run 의 소속이 아니므로 쓰지 않는다.
+            inherited = start(None, env_chain="chain-other")
+            self.assertNotIn("[PREVIOUS_TASKS]", inherited)
+            own_run = start(str(task), env_chain="chain-other")
+            self.assertIn("01-contract: public API added", own_run)
+            self.assertNotIn("other chain summary", own_run)
 
     def test_subagent_start_without_run_mapping_injects_worktree_only(self) -> None:
         """매핑 없는 run 의 foreground Agent 도 worktree 안내는 받고 run 상태는 바뀌지 않는다."""

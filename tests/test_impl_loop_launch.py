@@ -120,6 +120,9 @@ class ImplLoopLaunchTests(unittest.TestCase):
         init_paths: tuple[str, ...] = (
             "docs/epics/epic-1/impl/01-fast.md",
         ),
+        extra_env: dict[str, str] | None = None,
+        direct_run: bool = False,
+        provider: str = "claude-headless",
     ) -> subprocess.CompletedProcess[str]:
         prompt = base / "prompt.md"
         prompt.write_text(
@@ -168,6 +171,9 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 (run_dir / phase).write_text(f"{phase} fixture evidence\\n", encoding="utf-8")
             PY
             fi
+            if [ -n "${PREV_TASK_SUMMARY:-}" ]; then
+              "$DCNESS_TEST_HELPER" prev-tasks-append "$PREV_TASK_SLUG" "$PREV_TASK_SUMMARY" 2>/dev/null
+            fi
             printf 'Worker completed without fixture mutation.\\n\\n결론: %s\\n' "$PROVIDER_CONCLUSION"
             """,
         )
@@ -181,8 +187,12 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 "PROMPT_CAPTURE": str(prompt_capture),
                 "PROVIDER_COUNT": str(base / "provider-count.txt"),
                 "PROVIDER_STARTED": str(provider_started),
+                "DCNESS_TEST_HELPER": str(ROOT / "scripts" / "dcness-helper"),
             }
         )
+        for key in ("DCNESS_CHAIN_ID", "PREV_TASK_SLUG", "PREV_TASK_SUMMARY"):
+            env.pop(key, None)
+        env.update(extra_env or {})
         if use_claude_session_env:
             env.pop("DCNESS_SESSION_ID", None)
             env["CLAUDE_CODE_SESSION_ID"] = "sid-fast-launch"
@@ -197,7 +207,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 str(CHAIN),
                 "build-worker",
                 "--provider",
-                "claude-headless",
+                provider,
                 "--provider-provenance",
                 "explicit",
                 "--chain-state",
@@ -209,10 +219,13 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 "--helper",
                 str(ROOT / "scripts" / "dcness-helper"),
             ]
-        if acceptance_required:
-            command.append("--acceptance-required")
-        for init_path in init_paths:
-            command[8:8] = ["--init-path", init_path]
+        if direct_run:
+            command[6:8] = ["--direct-run"]
+        else:
+            if acceptance_required:
+                command.append("--acceptance-required")
+            for init_path in init_paths:
+                command[8:8] = ["--init-path", init_path]
         if rework_provider:
             command[2:6] = ["--rework", "--resume-provider", rework_provider]
         if mode:
@@ -285,6 +298,149 @@ class ImplLoopLaunchTests(unittest.TestCase):
             for phase in ("build-test.md", "build-impl.md", "build-validate.md"):
                 self.assertIn(str((run_dirs[0] / phase).resolve()), prompt)
                 self.assertTrue((run_dirs[0] / phase).is_file())
+
+    def test_parallel_worktree_chains_keep_own_previous_tasks_and_resume(self) -> None:
+        """두 worktree 가 같은 이름의 task 를 번갈아 실행해도 각 chain 은 자기 요약만 받는다."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            primary, worktree_a = self._fixture(base, task_count=2)
+            worktree_b = base / "worktree-b"
+            _run_git(
+                primary, "worktree", "add", "-q", "-b", "fix/issue1191_other",
+                str(worktree_b), "main",
+            )
+            init_paths = (
+                "docs/epics/epic-1/impl/01-fast.md",
+                "docs/epics/epic-1/impl/02-fast.md",
+            )
+            lanes = {
+                "a": (worktree_a, base / "launch-a", "sid-chain-a"),
+                "b": (worktree_b, base / "launch-b", "sid-chain-b"),
+            }
+            for _, launch_base, _ in lanes.values():
+                launch_base.mkdir()
+
+            def launch(lane: str, **kwargs: object) -> subprocess.CompletedProcess[str]:
+                worktree, launch_base, sid = lanes[lane]
+                result = self._launch(
+                    primary=primary,
+                    project=worktree,
+                    base=launch_base,
+                    session_id=sid,
+                    **kwargs,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result
+
+            def mark_first_done(lane: str) -> None:
+                worktree = lanes[lane][0]
+                marked = subprocess.run(
+                    [
+                        str(ROOT / "scripts" / "dcness-story-runner"), "mark",
+                        "--state", str(worktree / ".dcness-work" / "story-run.json"),
+                        "--task", "1", "--status", "completed",
+                        "--commit", _run_git(worktree, "rev-parse", "HEAD").stdout.strip(),
+                    ],
+                    cwd=worktree, capture_output=True, text=True,
+                )
+                self.assertEqual(marked.returncode, 0, marked.stderr)
+
+            def summary_env(lane: str) -> dict[str, str]:
+                return {"PREV_TASK_SLUG": "01-fast", "PREV_TASK_SUMMARY": f"{lane} task1 done"}
+
+            first_a = launch("a", init_paths=init_paths, extra_env=summary_env("a"))
+            # B 는 새 chain 을 시작하며 자기 요약을 초기화한다. A 의 요약은 남아야 한다.
+            first_b = launch("b", init_paths=init_paths, extra_env=summary_env("b"))
+
+            mark_first_done("a")
+            launch("a", init_paths=(), run_id=_announced_run_id(first_a))
+            prompt_a = (base / "launch-a" / "provider-prompt.md").read_text(encoding="utf-8")
+            self.assertIn("[PREVIOUS_TASKS]\n- 01-fast: a task1 done", prompt_a)
+            self.assertNotIn("b task1 done", prompt_a)
+
+            mark_first_done("b")
+            launch("b", init_paths=(), run_id=_announced_run_id(first_b))
+            prompt_b = (base / "launch-b" / "provider-prompt.md").read_text(encoding="utf-8")
+            self.assertIn("[PREVIOUS_TASKS]\n- 01-fast: b task1 done", prompt_b)
+            self.assertNotIn("a task1 done", prompt_b)
+
+            chain_ids = {
+                json.loads(
+                    (lanes[lane][0] / ".dcness-work" / "story-run.json").read_text(encoding="utf-8")
+                )["chain_id"]
+                for lane in lanes
+            }
+            self.assertEqual(len(chain_ids), 2)
+
+    def test_claude_main_fallback_hands_chain_previous_tasks_to_main(self) -> None:
+        """claude-main 으로 넘어가도 메인이 같은 chain 의 요약과 chain id 를 Agent 에 넘길 수 있다."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            primary, worktree = self._fixture(base, task_count=2)
+            init_paths = (
+                "docs/epics/epic-1/impl/01-fast.md",
+                "docs/epics/epic-1/impl/02-fast.md",
+            )
+            first = self._launch(
+                primary=primary,
+                project=worktree,
+                base=base,
+                init_paths=init_paths,
+                extra_env={"PREV_TASK_SLUG": "01-fast", "PREV_TASK_SUMMARY": "own task1 done"},
+            )
+            self.assertEqual(first.returncode, 0, first.stderr)
+            from harness.prev_tasks import append
+
+            append("01-fast", "other chain summary", cwd=primary, chain_id="chain-other")
+            state_path = worktree / ".dcness-work" / "story-run.json"
+            marked = subprocess.run(
+                [
+                    str(ROOT / "scripts" / "dcness-story-runner"), "mark",
+                    "--state", str(state_path), "--task", "1", "--status", "completed",
+                    "--commit", _run_git(worktree, "rev-parse", "HEAD").stdout.strip(),
+                ],
+                cwd=worktree, capture_output=True, text=True,
+            )
+            self.assertEqual(marked.returncode, 0, marked.stderr)
+
+            fallback = self._launch(
+                primary=primary,
+                project=worktree,
+                base=base,
+                init_paths=(),
+                run_id=_announced_run_id(first),
+                provider="claude",
+            )
+
+            self.assertEqual(fallback.returncode, 75, fallback.stderr)
+            chain_id = json.loads(state_path.read_text(encoding="utf-8"))["chain_id"]
+            self.assertIn(f"DCNESS_CHAIN_ID={chain_id}", fallback.stderr)
+            self.assertIn("[PREVIOUS_TASKS]\n- 01-fast: own task1 done", fallback.stderr)
+            self.assertNotIn("other chain summary", fallback.stderr)
+
+    def test_direct_impl_does_not_receive_loop_previous_tasks(self) -> None:
+        """독립 /impl 은 같은 저장소의 /impl-loop 요약이나 호출자 env 의 chain 을 받지 않는다."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            primary, worktree = self._fixture(base)
+            from harness.prev_tasks import append
+
+            append("01-fast", "loop summary", cwd=primary, chain_id="chain-loop")
+            legacy = primary / ".claude" / "loop-insights" / ".prev-tasks.md"
+            legacy.write_text("- 00-legacy: unknown chain\n", encoding="utf-8")
+
+            result = self._launch(
+                primary=primary,
+                project=worktree,
+                base=base,
+                direct_run=True,
+                extra_env={"DCNESS_CHAIN_ID": "chain-loop"},
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            prompt = self.prompt_capture.read_text(encoding="utf-8")
+            self.assertNotIn("[PREVIOUS_TASKS]", prompt)
+            self.assertNotIn("loop summary", prompt)
 
     def test_background_claude_session_id_bootstraps_first_run(self) -> None:
         with tempfile.TemporaryDirectory() as td:

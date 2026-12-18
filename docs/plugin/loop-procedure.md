@@ -135,6 +135,8 @@ Agent tool input을 만들기 **전** [`agent-prompt-slots.md`](templates/agent-
 - foreground Claude Agent: `SubagentStart`가 실제 spawn 뒤 worktree와 build-worker의 `[PREVIOUS_TASKS]`를 첫 prompt 처리 전 `additionalContext`로 전달한다.
 - headless build-worker: worker wrapper가 project/worktree root와 `[PREVIOUS_TASKS]`를 최종 prompt에 직접 합성한다.
 - `[PREVIOUS_TASKS]`는 build-worker가 phase 3 통과 시 `prev-tasks-append`로 누적한 직전 task 산출 요약이며, 메인 Bash stdout relay 대상이 아니다.
+- 요약은 story-runner state의 `chain_id`별로 따로 저장한다. 여러 worktree의 chain이 같은 task 이름을 써도 섞이지 않고, 한 chain의 초기화는 다른 chain 요약을 지우지 않는다. 같은 state로 재개하면 이전 요약을 이어받는다. chain state 없이 실행한 `/impl`처럼 chain을 특정할 수 없으면 요약을 전달하지도 기록하지도 않는다.
+- 예외: implementation chain이 `FALLBACK_TO_CLAUDE_MAIN`으로 끝나면 foreground Agent는 chain의 env와 run 정보를 받지 못한다. 메인은 chain이 출력한 `CHAIN CONTEXT` 블록을 build-worker prompt에 그대로 넣는다.
 
 active run(`entry_point=design|impl|ux`)의 mode 없는 Claude Agent는 PreToolUse가 순서/호출 적합성을 검사하고 correlation intent만 둔다. sibling PreToolUse hook이 deny하면 `SubagentStart`가 발화하지 않으므로 `step_started`도 없다. 실제 spawn 뒤 `SubagentStart`가 `tool_use_id`와 `agent_id`를 current step에 묶는다. 완료 receipt 는 Agent 가 끝난 지점에서 한 번 기록된다. foreground 는 `PostToolUse Agent`의 `status=completed` 최종 prose, 비동기 실행(`async_launched` — Claude Code 는 `run_in_background` 없이도 Agent 를 비동기로 띄울 수 있다)은 `SubagentStop`의 `last_assistant_message` 를 `<run_dir>/<agent>.md`에 저장해 `step_completed` receipt를 만든다. `async_launched` 자체는 결과가 아니므로 step 을 닫지 않는다. Agent 실패와 빈 prose는 `step_completed`를 만들지 않으며 시작된 step은 `step_aborted` 진단으로 닫힌다. 같은 lifecycle payload 재전달은 멱등이고 identity가 current step과 다르면 prose/receipt append 전에 거부한다.
 
