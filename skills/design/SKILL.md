@@ -120,7 +120,7 @@ full design pack 판정에서 `domain-model.md`, `tech-review.md`, `ux-flow.md` 
 
 UX 층 revision mode 의 기본 원칙도 surgical revision 이다. ux-architect 는 전체 UX 산출물 재생성을 기본값으로 삼지 않고, 화면 통합·분할·삭제, 플로우 변경, 확정 목업 변경, 디자인 토큰 변경에 직접 영향받은 UX 산출물만 개정한다.
 
-- 영향 UX 산출물만 개정: epic `ux-flow.md`, 관련 `docs/design-variants/screens/<screen-id>.html`, `docs/design-variants/README.md`, 필요한 `docs/design.md` 토큰만 갱신한다.
+- 영향 UX 산출물만 개정: ux-architect 가 epic `ux-flow.md`, 관련 `docs/design-variants/screens/<screen-id>.html`, 필요한 `docs/design.md` 토큰만 갱신한다. 확정 목업이나 ux-flow 가 바뀌었고 `docs/design-variants/` 의 README·보드·입구·프로토타입이 이미 있으면, 메인이 있는 파일의 진본 해시를 맞추고 그 파일의 검증기(`verify-boards.mjs`·`verify-prototype.mjs`)만 실행한다.
 - system/module 산출물은 stage 1 에서 직접 수정하지 않는다. UX revision PR 머지 뒤 `design-system` revision mode 가 개정된 UX 산출물을 입력으로 읽어 architecture, decisions, impl task 의 영향분만 전파한다.
 - 예외: 메인이 변경 크기를 보고 "기존 impl 문서만 고치면 됨"으로 판단하면 2단계 없이 메인이 직접 기존 impl 문서의 해당 대목만 수술적으로 고쳐 stage 1 PR 에 넣는다. 판단 기준은 [`design-ux`의 2단계 진행 판단](../design-ux/SKILL.md#revision-mode-의-2단계-진행-판단과-전파-대기-표식)이다.
 - 화면 통합/분할/삭제처럼 UX inventory 가 바뀌면 stage 2 prompt 에 변경 전후 화면 ID, 확정 목업 경로, 핵심 node-id 매핑 보존/폐기 결정을 넣는다.

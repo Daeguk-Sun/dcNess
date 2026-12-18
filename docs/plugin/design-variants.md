@@ -28,7 +28,7 @@ docs/design-variants/
 
 | 영역 | 역할 | 소유 |
 |---|---|---|
-| `screens/` | 화면별 확정본. 화면 그림의 유일한 진본 | designer 후보를 PICK한 뒤 메인이 순수 이동 |
+| `screens/` | 화면별 확정본. 화면 그림의 유일한 진본 | designer 후보를 PICK한 뒤 메인이 순수 이동. `/design` UX 개정에서 배치가 그대로인 문구·상태 변경은 ux-architect가 ux-flow와 함께 수정 |
 | ux-flow | 화면 인벤토리·전이 개요·여정 선언의 진본 | 설계 단계 agent, 사람 승인 |
 | `boards/` | 저니 N개와 변형 전수 1개 | 메인 LLM |
 | `README.md` | cold-start agent용 전체 좌표 | 메인 LLM |

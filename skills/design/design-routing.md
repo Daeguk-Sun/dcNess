@@ -20,8 +20,8 @@ flowchart TB
   START -->|완료된 pack + system/module 개정 REVISION| DSYS_REV[design-system revision mode]
   DUX -->|DESIGN_UX_PR_MERGED| START
   DUX_REV --> UX_REV[ux-architect UX revision]
-  UX_REV -->|UX_FLOW_READY + 목업 변경 없음| UXPR_REV[stage 1 revision PR]
-  UX_REV -->|확정 목업 신규/변경 필요| SEED_REV[design-variants seed 보장]
+  UX_REV -->|UX_FLOW_READY + 목업 변경 없음 또는 문구·상태만 직접 수정| UXPR_REV[stage 1 revision PR]
+  UX_REV -->|새 확정 목업 또는 시각 구조 변경 필요| SEED_REV[design-variants seed 보장]
   SEED_REV --> CANVAS_REV[canvas-design / 사용자 PICK]
   CANVAS_REV --> UXPR_REV
   UXPR_REV -->|DESIGN_UX_PR_MERGED · 구조·모듈·결정이 바뀜| DSYS_REV
@@ -80,7 +80,7 @@ flowchart TB
 >
 > tech-reviewer 는 design 진입 *전* (`/tech-review` skill) 단계가 기본이다. design 중 새 외부 의존이 발견되면 사용자가 option 4 를 명시 선택한 경우에만 대상 epic 범위로 좁혀 호출한다.
 
-- **UX revision 목업 경로**: 화면 통합/분할/삭제로 확정 목업 신규/변경이 필요하면 `design-ux` revision mode 안에서도 design-variants seed 보장 → canvas-design / 사용자 PICK → stage 1 revision PR 순서를 거친다. 목업 변경이 없으면 UX revision PR 로 직행한다.
+- **UX revision 목업 경로**: 화면 통합/분할/삭제로 확정 목업 신규/변경이 필요하면 `design-ux` revision mode 안에서도 design-variants seed 보장 → canvas-design / 사용자 PICK → stage 1 revision PR 순서를 거친다. 배치가 그대로인 문구·상태 변경은 ux-architect 가 ux-flow 와 확정 목업을 함께 고치고, 목업 변경이 없을 때와 같이 UX revision PR 로 직행한다.
 
 ## 결론 → 다음 호출 매핑
 

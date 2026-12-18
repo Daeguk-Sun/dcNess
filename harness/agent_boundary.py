@@ -184,9 +184,11 @@ ALLOW_MATRIX: dict[str, tuple[str, ...]] = {
     # ux-flow 는 epic 단위가 canonical (docs/epics/.../ux-flow.md — /design 흐름).
     # root docs/ux-flow.md legacy 폴백은 #810 에서 폐기. design.md 는 system-level token 영역.
     # 산출물 위치·계층 SSOT = docs/plugin/deliverables-map.md.
+    # 확정 목업은 UX 개정 때 ux-flow 와 함께 맞춘다. 보드·입구·프로토타입·drafts 는 메인/designer 영역.
     "ux-architect": (
         r'(^|/)docs/epics/[^/]+/ux-flow\.md$',  # epic 폴더 한정 (canonical — /design)
         r'(^|/)docs/design\.md$',               # design system token (system-level 영역)
+        r'^docs/design-variants/screens/[^/]+\.html$',  # 확정 목업 (screens/<screen-id>.html)
     ),
     # tech-reviewer — root/epic 기술 검토 결론 + 휘발 evidence/html.
     "tech-reviewer": (
