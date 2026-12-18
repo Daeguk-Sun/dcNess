@@ -128,7 +128,6 @@ grep -qxF '.claude/harness-state/' "$PROJECT_ROOT/.gitignore" || { printf '%s\n'
 
 ```bash
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
-mkdir -p "$CODEX_HOME/skills"
 for DIR in dcness-impl-validator dcness-architecture-validator; do
   mkdir -p "$CODEX_HOME/skills/$DIR"
   cp "$PLUGIN_ROOT/codex/skills/$DIR/SKILL.md" "$CODEX_HOME/skills/$DIR/SKILL.md"
@@ -138,13 +137,10 @@ for DIR in dcness-impl-validator dcness-architecture-validator; do
   fi
   echo "[dcness] Codex skill 갱신: $CODEX_HOME/skills/$DIR/SKILL.md"
 done
+"$HELPER" routing status
 ```
 
 Core activation 은 routing 을 쓰지 않고 상태만 보여준다. 추천 bundle 의 role-split preset 은 `build-worker=headless-chain`, `impl-validator=codex`, `architecture-validator=codex` 이며, core completion 뒤 선택형 확장에서 `enable-role-split-routing` 으로만 적용한다.
-
-```bash
-"$HELPER" routing status
-```
 
 ### Core Step 6 - CLAUDE.md seed/migration
 
