@@ -85,7 +85,9 @@
 3. **branch → PR → regular merge** (직접 `main` push 금지). codex 독립 리뷰 PASS + CI PASS 후 메인이 즉시 머지 — *사용자 수동 승인 대기 X*.
 4. **종료 시 ExitWorktree** — squash 흡수 검사 후 자동 `keep`/`remove` ([`docs/plugin/loop-procedure.md` worktree 분기](docs/plugin/loop-procedure.md#worktree-분기-action-루프-한정)).
 
-GitHub issue 를 대상으로 하는 dcness self 구현은 진입 때 읽은 본문을 target GitHub issue AC snapshot 으로 보관하고, 항목별 구현·검증 증거를 대조한다. close 전 `[command]`/`[agent-read]` typed AC 를 모두 충족·체크한 body 가 `node scripts/check_issue_body.mjs --body-file <issue-body.md> --acceptance-only --require-complete` 의 정확한 `PASS`를 받아야 한다. AC가 없거나 검증 주체가 미기재된 body는 close 전에 현행 typed AC로 갱신하며, agent가 의미를 임의 추론해 체크하지 않는다. 미충족·미체크 상태로 clean 마감하거나 merge하지 않고, 사람 확인이 남으면 `human verification 대기`로 보고한다.
+GitHub issue 를 대상으로 하는 dcness self 구현은 진입 때 읽은 본문을 target GitHub issue AC snapshot 으로 보관하고, 항목별 구현·검증 증거를 대조한다. close 전 `[command]`/`[agent-read]` typed AC 를 모두 충족·체크한 body 가 `node scripts/check_issue_body.mjs --body-file <issue-body.md> --acceptance-only --require-complete` 의 정확한 `PASS`를 받아야 한다. AC가 없거나 검증 주체가 미기재된 body는 close 전에 현행 typed AC로 갱신하며, agent가 의미를 임의 추론해 체크하지 않는다. 미충족·미체크 상태로 clean 마감하거나 merge하지 않고, 아래 기준으로 다시 본 뒤에도 사용자가 결정할 항목이 남으면 `human verification 대기`로 보고한다.
+
+에이전트가 실행할 수 있는 확인은 사용자가 다시 지시하기 전에 직접 검증하고 증거를 남긴다. 이슈나 문서에 사람 확인으로 적힌 항목도 관찰할 동작과 통과 조건이 있으면 직접 확인한다. 사용자에게는 선호도, 제품 정책 결정, 운영 승인, 사용자가 직접 하겠다고 했거나 미룬 검수만 남긴다. 하위 agent 가 실행하지 못한 확인은 메인이 이어서 하고, 하위 agent 에 맡길 때도 이 기준을 prompt 에 전달한다. 막히면 안전한 대안을 먼저 시도하고, 그래도 막히면 시도한 방법, 막힌 이유, 필요한 권한이나 환경을 보고한다. 실행하지 못한 검증을 통과로 체크하지 않는다. 외부 활성 프로젝트용 같은 기준은 [`issue-lifecycle.md` 에이전트 검증과 사용자 결정 구분](docs/plugin/issue-lifecycle.md#에이전트-검증과-사용자-결정-구분)에 있다.
 
 dcness self 작업에서 구현·리뷰·검수 중 나온 후속 작업을 issue 로 등록하기 전에는 메인과 하위 에이전트 모두 [`/to-issue` 후속 작업 등록 판단](skills/to-issue/SKILL.md#후속-작업-등록-판단)을 따른다. `/to-issue` 를 거치지 않고 `gh issue create` 로 직접 등록할 때도 같다.
 

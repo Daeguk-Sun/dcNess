@@ -220,7 +220,7 @@ Epic·Story 완료 기준이 "실행 로그나 화면 캡처가 story 이슈 또
 
 ## target GitHub issue AC close audit
 
-진입 때 보관한 snapshot을 구현·명령·validator·acceptance 증거와 대조한다. 자동 판정 가능한 typed 항목만 충족 증거가 있을 때 체크하고, issue body write는 close 경계에서 issue별 한 번만 수행한다. Epic 마감이면 Epic issue도 대상이다. Epic 완료 기준을 체크한 본문으로 갱신하고 Epic 결과 요약을 Epic issue에 댓글로 남긴다. `Closes #epic`은 QA PR이 있으면 QA PR에만, 없으면 마지막 story PR에만 넣는다.
+진입 때 보관한 snapshot을 구현·명령·validator·acceptance 증거와 대조한다. 자동 판정 가능한 typed 항목만 충족 증거가 있을 때 체크한다. 증거가 없는 항목, 남은 사람 확인 항목, `human_verification` journey, build-worker·product-acceptance가 실행하지 못한 확인은 [에이전트 검증과 사용자 결정 구분](../../docs/plugin/issue-lifecycle.md#에이전트-검증과-사용자-결정-구분) 순서로 메인이 다시 본다. 관찰할 동작과 통과 조건이 있는 항목은 `human verification 대기`를 보고하기 전에 메인이 직접 확인한다. 화면 항목은 브라우저나 에뮬레이터를 띄워 확인한다. 프로젝트에 도구가 없으면 프로젝트 밖에 설치된 도구도 찾아 쓰며, 확인을 제안만 하고 멈추지 않는다. 확인한 사람 확인 안내 항목의 문구는 issue body 에서 고치지 않고 증거를 마감 보고에 남긴다. issue body write는 close 경계에서 issue별 한 번만 수행한다. Epic 마감이면 Epic issue도 대상이다. Epic 완료 기준을 체크한 본문으로 갱신하고 Epic 결과 요약을 Epic issue에 댓글로 남긴다. `Closes #epic`은 QA PR이 있으면 QA PR에만, 없으면 마지막 story PR에만 넣는다.
 
 ```bash
 node "$PLUGIN_ROOT/scripts/check_issue_body.mjs" \
@@ -229,7 +229,7 @@ node "$PLUGIN_ROOT/scripts/check_issue_body.mjs" \
   --require-complete
 ```
 
-미충족·미체크 typed AC, acceptance FAIL, Cartography freshness 미해소가 있으면 최초 PR이나 merge를 금지한다. 사람 판정은 체크하지 않고 `human verification 대기`로 보고한다.
+미충족·미체크 typed AC, 다시 본 확인의 실패, acceptance FAIL, Cartography freshness 미해소가 있으면 최초 PR이나 merge를 금지한다. 다시 본 뒤에도 사용자가 결정할 항목은 체크하지 않고 `human verification 대기`로 보고한다. 실행하지 못한 확인은 시도한 방법과 필요한 권한·환경을 함께 보고하고, 같은 대기처럼 merge 전에 멈춘다.
 
 ## PR stack과 merge
 
