@@ -29,7 +29,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
-from harness.context_docs import audit_claude_md_file
+from harness.context_docs import audit_claude_md_file, summarize_references
 from harness.report_conclusion import parse_report
 from harness.session_state import StateFormatError
 
@@ -320,7 +320,7 @@ def audit_context_docs(
                 pattern="CLAUDE_STALE_REFERENCE",
                 severity="CANDIDATE",
                 source="CLAUDE.md",
-                detail="존재하지 않는 path 참조: " + ", ".join(claude_audit.broken_references[:5]),
+                detail="존재하지 않는 path 참조: " + summarize_references(claude_audit.broken_references),
                 suggestion="path 를 현재 파일 구조와 맞추거나 참조가 필요 없으면 사용자 승인 후 제거합니다.",
             ))
 
