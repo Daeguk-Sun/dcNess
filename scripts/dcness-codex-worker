@@ -459,7 +459,7 @@ def file_size(path: str) -> int:
     except OSError:
         return 0
 
-def terminate(exit_code: int) -> None:
+def terminate() -> None:
     try:
         os.killpg(proc.pid, signal.SIGTERM)
     except ProcessLookupError:
@@ -473,7 +473,6 @@ def terminate(exit_code: int) -> None:
             pass
         proc.wait()
     diagnostics.forward()
-    sys.exit(exit_code)
 
 with open(prompt, "rb") as stdin, open(log, "ab") as raw, tempfile.TemporaryFile() as errors:
     raw.write(("COMMAND: " + " ".join(cmd) + "\n").encode("utf-8", "replace"))
@@ -519,12 +518,14 @@ with open(prompt, "rb") as stdin, open(log, "ab") as raw, tempfile.TemporaryFile
             last_status = status
 
         if now >= deadline:
+            terminate()
             raw.write(f"\n[dcness-codex-worker] total timeout after {timeout}s\n".encode())
             raw.flush()
             with open(failure_cause, "w", encoding="utf-8") as marker:
                 marker.write("timeout")
-            terminate(124)
+            sys.exit(124)
         if now - last_progress >= idle_timeout:
+            terminate()
             raw.write(
                 f"\n[dcness-codex-worker] idle timeout after {idle_timeout}s "
                 "(no stdout/prose/workspace progress)\n".encode()
@@ -532,7 +533,7 @@ with open(prompt, "rb") as stdin, open(log, "ab") as raw, tempfile.TemporaryFile
             raw.flush()
             with open(failure_cause, "w", encoding="utf-8") as marker:
                 marker.write("idle_timeout")
-            terminate(124)
+            sys.exit(124)
         sleep_for = min(1.0, max(0.05, deadline - now), max(0.05, idle_timeout - (now - last_progress)))
         time.sleep(sleep_for)
 ' "$SCRIPT_DIR/.." "$CODEX_TIMEOUT" "$CODEX_IDLE_TIMEOUT" "$PROJECT_ROOT" "$TMP_PROMPT" "$RAW_LOG" "$TMP_PROSE" "$TMP_FAILURE_CAUSE" "${CODEX_CMD[@]}" "${CODEX_ARGS[@]}"

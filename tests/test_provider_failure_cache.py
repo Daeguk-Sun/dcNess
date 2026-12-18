@@ -454,7 +454,9 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
                 "if sys.argv[0] == '-c':\n"
                 "    poll = subprocess.Popen.poll\n"
                 "    def first_poll(proc):\n"
+                "        if os.path.basename(proc.args[0]) != 'claude': return poll(proc)\n"
                 "        subprocess.Popen.poll = poll\n"
+                "        open(os.environ['POLL_HIT'], 'w').close()\n"
                 "        proc.wait()\n"
                 "        return None\n"
                 "    subprocess.Popen.poll = first_poll\n"
@@ -466,7 +468,9 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
                 "        return write(fd, data)\n"
                 "    os.write = append\n"
             )
-            fixture["env"].update(PYTHONPATH=td, WRITE_FAILED=str(tmp / "failed"))
+            fixture["env"].update(
+                PYTHONPATH=td, WRITE_FAILED=str(tmp / "failed"), POLL_HIT=str(tmp / "poll")
+            )
             write_claude_text_stub(tmp / "bin/claude", """\
                 #!/bin/sh
                 cat >/dev/null
@@ -476,6 +480,7 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
             (tmp / "bin/codex").unlink()
             result = self._run(fixture)
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((tmp / "poll").exists())
             self.assertTrue((tmp / "failed").exists())
             self.assertNotIn("FALLBACK_TO_CLAUDE_MAIN", result.stderr)
 

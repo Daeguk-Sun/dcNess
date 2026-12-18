@@ -411,7 +411,7 @@ def file_size(path):
     except OSError:
         return 0
 
-def terminate(exit_code):
+def terminate():
     try:
         os.killpg(proc.pid, signal.SIGTERM)
     except ProcessLookupError:
@@ -425,7 +425,6 @@ def terminate(exit_code):
             pass
         proc.wait()
     diagnostics.forward()
-    sys.exit(exit_code)
 
 with open(prompt, "rb") as stdin, os.fdopen(os.open(events, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as stdout, open(log, "ab") as raw, tempfile.TemporaryFile() as errors:
     raw.write(("COMMAND: " + " ".join(cmd) + "\n").encode("utf-8", "replace"))
@@ -477,12 +476,14 @@ with open(prompt, "rb") as stdin, os.fdopen(os.open(events, os.O_WRONLY | os.O_C
             last_status = status
 
         if now >= deadline:
+            terminate()
             raw.write(f"\n[dcness-claude-worker] total timeout after {timeout}s\n".encode())
             raw.flush()
             with open(failure_cause, "w", encoding="utf-8") as marker:
                 marker.write("timeout")
-            terminate(124)
+            sys.exit(124)
         if now - last_progress >= idle_timeout:
+            terminate()
             raw.write(
                 f"\n[dcness-claude-worker] idle timeout after {idle_timeout}s "
                 "(no stdout/stderr/workspace progress)\n".encode()
@@ -490,7 +491,7 @@ with open(prompt, "rb") as stdin, os.fdopen(os.open(events, os.O_WRONLY | os.O_C
             raw.flush()
             with open(failure_cause, "w", encoding="utf-8") as marker:
                 marker.write("idle_timeout")
-            terminate(124)
+            sys.exit(124)
         sleep_for = min(1.0, max(0.05, deadline - now), max(0.05, idle_timeout - (now - last_progress)))
         time.sleep(sleep_for)
 ' "$SCRIPT_DIR/.." "$CLAUDE_TIMEOUT" "$CLAUDE_IDLE_TIMEOUT" "$PROJECT_ROOT" "$TMP_PROMPT" "$TMP_PROSE" "$RAW_LOG" "$TMP_FAILURE_CAUSE" "$EVENTS_LOG" "${CLAUDE_CMD[@]}"
