@@ -1,0 +1,104 @@
+"""Run the installed local suite and consume its success once on push."""
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import stat
+import subprocess  # nosec B404
+import sys
+from pathlib import Path
+
+
+def git(*args: str) -> str:
+    return subprocess.check_output(  # nosec B603 B607
+        ["git", *args], text=True, stderr=subprocess.DEVNULL
+    ).strip()
+
+
+def snapshot(head: str) -> str | None:
+    """Reject ambiguous inputs. Include ignored settings and untracked sources."""
+    try:
+        if head != git("rev-parse", "HEAD") or git("status", "--porcelain", "-uno"):
+            return None
+        root = Path.cwd()
+        digest = hashlib.sha256()
+        digest.update(json.dumps(
+            [str(root), head, "sh .dcness/lint-build-test.sh", dict(os.environ)],
+            sort_keys=True,
+        ).encode())
+        pending = [root]
+        while pending:
+            for path in sorted(pending.pop().iterdir()):
+                if path == root / ".git":
+                    continue
+                info = path.lstat()
+                if stat.S_ISDIR(info.st_mode):
+                    pending.append(path)
+                elif stat.S_ISREG(info.st_mode):
+                    digest.update(json.dumps([str(path), info.st_mode, info.st_size]).encode())
+                    with path.open("rb") as source:
+                        while block := source.read(1024 * 1024):
+                            digest.update(block)
+                else:
+                    return None
+        return digest.hexdigest()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def run_suite() -> int:
+    return subprocess.call(  # nosec B603 B607
+        ["sh", ".dcness/lint-build-test.sh"], stdin=subprocess.DEVNULL
+    )
+
+
+def run(finish: bool, head: str) -> int:
+    try:
+        receipt = Path(git("rev-parse", "--absolute-git-dir")) / "dcness-local-checks"
+        handle = open(receipt,
+            "a+b", opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW, 0o600)
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return run_suite()
+
+    with handle:
+        if os.fstat(handle.fileno()).st_nlink != 1:
+            return run_suite()
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        handle.seek(0)
+        previous = handle.read(65)
+        handle.truncate(0)
+        if not finish:
+            if len(previous) == 64 and head and snapshot(head) == previous.decode("ascii", "replace"):
+                print("[pre-push] 동일한 작업 파일과 환경에서 로컬 검사를 통과했습니다.", file=sys.stderr)
+                return 0
+            return run_suite()
+
+        before = snapshot(head)
+        status = run_suite()
+        if status == 0 and before and before == snapshot(head):
+            handle.write(before.encode("ascii"))
+        return status
+
+
+if __name__ == "__main__":
+    # Git prepends its own command directory to PATH in a hook. Run the
+    # same shell with the same environment in both phases.
+    for key in ("_", "SHLVL", "OLDPWD", "GIT_PREFIX"):
+        os.environ.pop(key, None)
+    os.environ["PWD"] = os.getcwd()
+    exec_path = os.environ.pop("GIT_EXEC_PATH", "")
+    if exec_path:
+        os.environ["PATH"] = os.environ.get("PATH", "").removeprefix(exec_path + os.pathsep)
+    # Apple Git and Python can both prepend the same SDK manual directories.
+    if "MANPATH" in os.environ:
+        os.environ["MANPATH"] = os.pathsep.join(dict.fromkeys(os.environ["MANPATH"].split(os.pathsep)))
+    if sys.argv[1:] == ["finish"]:
+        try:
+            candidate = git("rev-parse", "HEAD")
+        except subprocess.CalledProcessError:
+            candidate = ""
+        sys.exit(run(True, candidate))
+    sys.exit(run(False, sys.argv[2]))

@@ -7,13 +7,13 @@
 - 테스트 가능한 변경은 RED→GREEN 실행 기록을 남긴다. docs-only·단순 설정은 TDD skip 사유를 남긴다.
 - 핵심 AC는 성격에 맞는 compile, 통합테스트, API/CLI smoke, 실제 앱 진입점 또는 UI 증거로 확인한다. mock-only green만으로 닫지 않는다.
 - 변경 파일이 scope와 hard boundary 안인지 확인한다.
-- runtime entrypoint, capability/state owner, dependency edge, public surface, 상태 before/after, 관련 epic/decision 변화 여부를 Cartography impact 자유 prose로 정리한다. 영향이 없으면 대조한 Root 좌표와 함께 `영향 없음`을 적는다.
+- 일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 대조할 때는 runtime entrypoint, capability/state owner, dependency edge, public surface, 상태 before/after, 관련 epic/decision 변화 여부를 Cartography impact 자유 prose로 정리한다. 대조한 결과 변경이 필요 없으면 해당 위치와 이유를 남깁니다.
 - 대상 GitHub issue가 있으면 진입 때 보관한 typed AC snapshot을 구현·명령·agent-read 증거와 대응시킨다.
 - `(JOURNEY)` 검증이 있으면 REQ 에 적힌 매니페스트를 그대로 전부 실행하지 않는다. 변경이 닿는 시나리오를 [`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md) 기준으로 골라 `--scenario` 로 실행하고, 닿지 않아 실행하지 않은 시나리오는 이유를 남긴다. 영향이 넓거나 판단할 수 없으면 전체로 올린다.
 
 ## Cartography freshness와 candidate freeze
 
-GREEN 뒤 final mutation owner인 메인 오케스트레이터가 merge candidate diff, Cartography impact, affected Root Cartography, 관련 epic/decision을 먼저 대조한다.
+구조도 대조가 필요하면 GREEN 뒤 final mutation owner인 메인 오케스트레이터가 merge candidate diff, Cartography impact, affected Root Cartography, 관련 epic/decision을 먼저 대조한다.
 
 - 영향 없음 또는 Root와 일치: no-op을 기록한다.
 - system boundary는 유지되지만 route/state/as-built edge가 stale: final mutation owner가 affected Root만 한 번 bounded sync한다. tracked 문서면 같은 branch에 commit한다.
@@ -22,13 +22,21 @@ GREEN 뒤 final mutation owner인 메인 오케스트레이터가 merge candidat
 `planned/stub → landed`는 실제 코드 경로와 제품 동작·검증 증거가 모두 있을 때만 반영한다.
 읽기 전용 validator와 headless build worker는 Cartography 문서를 직접 수정하지 않는다. 별도 module-architect 회귀 없이 final mutation owner가 정상 마감 sync를 소유한다. local-only/ignored Root는 code PR에 강제 포함하지 않되 canonical local Root를 갱신한다. durable impact handoff만으로 freshness가 해소되지는 않는다.
 
-Cartography sync/no-op과 의미 단위 commit이 끝나고 tracked tree가 clean할 때 HEAD와 `HEAD^{tree}`를 candidate identity로 freeze한다.
+필요한 Cartography sync/no-op과 의미 단위 commit이 끝나고 tracked tree가 clean할 때 HEAD와 `HEAD^{tree}`를 candidate identity로 freeze한다.
+
+## 마감 검사와 push
+
+최종 커밋을 확정한 뒤 필수 검사와 `.dcness/lint-build-test.sh`의 명령, 옵션, 대상 모듈과 범위를 비교합니다. 스크립트가 없으면 기존 필수 검사를 모두 실행합니다. 스크립트에 없는 검사와 범위가 다른 검사도 별도로 실행합니다.
+
+- 검증자가 push 전에 결과를 읽어야 하면 프로젝트 루트에서 `python3 "$PLUGIN_ROOT/harness/local_checks.py" finish`를 실행합니다. 실패하면 마감을 중단합니다. 성공하면 해당 명령과 결과를 검증자에게 전달합니다.
+- 결과가 push 전에 필요하지 않은 중복 검사는 pre-push 훅에서 한 번 실행합니다. 훅이 설치되지 않았으면 마감 때 직접 실행합니다.
+- 훅은 같은 커밋, 작업 파일, 설정, 명령과 환경에서 성공한 기록을 한 번만 사용합니다. 동일한 조건인지 확인할 수 없으면 다시 실행합니다. CI와 검토한 커밋의 일치 확인은 그대로 수행합니다.
 
 ## 격리 holistic `impl-validator`
 
 1. 검토 대상이 commit이면 commit id와 변경 파일 목록을 전달한다. uncommitted diff일 때만 diff 파일을 사용한다.
 2. [`agent-prompt-slots.md`](../../docs/plugin/templates/agent-prompt-slots.md)를 이 호출 직전에 읽는다.
-3. prompt에는 target/읽을 진본, review 대상, Cartography impact, affected Root 좌표, 관련 epic/decision, 진본에 없는 현재 finding만 넣는다. 구현 방법을 처방하거나 과거 대화 전체를 넣지 않는다.
+3. prompt에는 target/읽을 진본, review 대상, 진본에 없는 현재 finding을 넣는다. 대조가 필요하면 Cartography impact, affected Root 좌표, 관련 epic/decision도 전달한다. 구현 방법을 처방하거나 과거 대화 전체를 넣지 않는다.
 4. terminal receipt의 실제 구현 provider로 `dcness-helper routing resolve impl-validator --actual-implementation-provider <provider> --explain`을 한 번 호출한다. Codex면 `dcness-codex-validator impl-validator`, 그 밖에는 mode 없는 foreground `impl-validator`를 사용한다. 메인이 `begin-run` 으로 직접 연 run 이면 훅이 foreground 결과를 기록한다. implementation chain 이 연 run 처럼 메인 매핑이 없으면 훅이 기록하지 않으므로 메인이 `begin-step impl-validator` → Agent 호출 → Agent 결과 원문을 요약 없이 파일로 저장 → `end-step impl-validator --prose-file <파일>` 순서로 기록한다. Codex wrapper는 step 시작(`begin-step`)과 완료(`end-step`)를 직접 기록하므로 메인이 따로 부르지 않는다. 같은 step을 이미 열었으면 wrapper가 그 step을 이어 쓴다. validator wrapper, `begin-step`, chain 재호출, `end-run`에는 run을 연 출력(`begin-run` 또는 chain의 `run: DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid>`)의 값을 앞에 붙인다([run id 명시 전달](../../docs/plugin/loop-procedure.md#run-id-명시-전달)). validator wrapper 출력 끝에 `NOT RECORDED` 가 있으면 결과가 run 에 기록되지 않아 마감 근거가 아니므로 run id 를 붙여 다시 실행한다.
 5. validator는 read-only다. headless validator 출력에 `UNTRACKED_REMAINING`·`UNTRACKED_REMOVED` 목록이 있으면 결과를 쓰기 전에 파일마다 판단한다. 검증 명령이 만든 빌드 도구 산출물이면 경로·근거·`.gitignore` 보강 권고를 보고하고 진행한다. 그 밖의 파일은 사용자에게 넘긴다. 기준은 [`loop-procedure.md`](../../docs/plugin/loop-procedure.md)의 "headless validator 의 작업 공간 검사" 단락이다. 수정은 최초에 선택한 구현 owner가 한다. headless owner라면 새 slim rework prompt로 implementation chain에 `DCNESS_RUN_ID=<rid>`와 `--direct-run --rework --resume-provider <actual-provider>`를 주어 동일 provider·동일 workspace에서 고친다.
 
@@ -39,7 +47,7 @@ MUST FIX가 있으면 root-cause 수정 루프를 돈다. 횟수로 멈추지 �
 ## commit·PR·CI
 
 - [`git-spec.md`](../../docs/plugin/git-spec.md)를 이 commit 경계에서 처음 읽고 branch/commit/PR 이름과 의미 단위 분할을 맞춘다.
-- hook을 우회하지 않는다. 각 commit은 독립적으로 green이어야 한다. 커밋마다 실행할 검증은 그 커밋의 변경이 닿는 범위로 고르고, 프로젝트 전체 test·lint·build 는 마감 candidate 에서 1회 실행한다([`rerun-judgment.md` 테스트 범위](../../docs/plugin/agents/_shared/rerun-judgment.md#수정-중간-단계의-테스트-범위)).
+- hook을 우회하지 않는다. 각 commit은 독립적으로 green이어야 한다. 커밋마다 실행할 검증은 그 커밋의 변경이 닿는 범위로 고르고, 프로젝트 전체 test·lint·build 는 위 마감 검사 절차에 따라 최종 candidate에서 1회 실행한다([`rerun-judgment.md` 테스트 범위](../../docs/plugin/agents/_shared/rerun-judgment.md#수정-중간-단계의-테스트-범위)).
 - PR body는 저장소 template, 관련 issue trailer, 배경/문제, 원인, 작업내용, 결정 근거, Test Plan을 채운다.
 - dcNess 배포물 변경이면 외부 활성 프로젝트에 도달하는 배포 경로를 적는다.
 - PR 생성 후 CI를 확인하고 red면 원인을 수정해 다시 검증한다.

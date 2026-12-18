@@ -5,7 +5,7 @@
 ## merge candidate와 review 입력
 
 - 단일 story는 story branch vs main, 다중 story는 최종 stack tip vs main을 merge candidate로 고정한다.
-- task별 commit, 검증 명령, phase prose, build-worker Cartography impact, affected Root Cartography, 관련 epic/decision, target GitHub issue AC snapshot을 수집한다.
+- task별 commit, 검증 명령, phase prose, target GitHub issue AC snapshot을 수집한다. 구조도 대조가 필요하면 build-worker Cartography impact, affected Root Cartography, 관련 epic/decision도 수집한다.
 - review 대상이 commit이면 commit id와 변경 파일 목록을 선행한다. uncommitted diff일 때만 diff 파일을 쓴다.
 - 첫 라운드는 base..candidate 전체 holistic 입력을 준다. validator `FAIL` 뒤 재리뷰에서는 직전 `step_completed` receipt 식별자인 `prose_file` + `sha256`, receipt 전문, 직전 candidate HEAD/tree/workspace root, 현재 candidate HEAD/tree/workspace root, 직전 candidate HEAD..현재 candidate HEAD의 commit·변경 파일 목록을 함께 준다. history rewrite 등으로 두 candidate 사이 delta를 증명할 수 없으면 그 사실을 적고 전체 holistic 입력으로 되돌린다.
 - [`agent-prompt-slots.md`](../../docs/plugin/templates/agent-prompt-slots.md)는 validator/acceptance 호출 직전에만 읽는다.
@@ -15,7 +15,7 @@
 마감 순서는 다음과 같다.
 
 1. 자동 journey가 있으면 final tip에서 fresh context `JOURNEY_CONVERGENCE`
-2. `final mutation owner`가 Cartography route/state/as-built를 1회 동기화하거나 no-op 확인
+2. 대조가 필요하면 `final mutation owner`가 Cartography route/state/as-built를 1회 동기화하거나 no-op 확인
 3. tree-preserving 커밋 consolidate 후 HEAD/tree `candidate freeze`
 4. 같은 immutable candidate를 반대 진영 holistic `impl-validator`로 먼저 검증
 5. validator가 terminal `PASS`일 때만 `product-acceptance`의 sealed Journey 시작
@@ -92,6 +92,8 @@ Epic close의 dead code, stale registration, duplicate/example/scaffold, suppres
 
 ## Cartography freshness
 
+일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 최종 변경분을 기준으로 판단하며, 대조가 필요할 때만 다음 절차를 적용합니다.
+
 `JOURNEY_CONVERGENCE`가 끝난 뒤 final mutation owner인 메인 오케스트레이터가 build-worker Cartography impact와 affected Root Cartography를 merge candidate 및 관련 epic/decision과 대조한다. 이 단계는 별도 agent 호출이 아니라 마감 mutation을 소유한 메인의 bounded sync다.
 
 - 영향 없음/일치: 계속한다.
@@ -99,8 +101,16 @@ Epic close의 dead code, stale registration, duplicate/example/scaffold, suppres
 - system boundary/global decision 변경: `/design --revise` 또는 system checkpoint로 보낸다.
 
 `planned/stub → landed`는 실제 코드 경로와 제품 동작·검증 증거가 모두 있을 때만 반영한다.
-durable impact handoff만으로 freshness가 해소되지는 않는다. canonical Root sync/no-op 확인 뒤에만 candidate를 freeze한다.
+durable impact handoff만으로 freshness가 해소되지는 않는다. 대조가 필요한 경우 canonical Root sync/no-op 확인 뒤에만 candidate를 freeze한다.
 local-only/ignored Root는 code PR에 강제 포함하지 않고 canonical local Root에서 갱신한다.
+
+## 마감 검사와 push
+
+최종 커밋을 확정한 뒤 필수 검사와 `.dcness/lint-build-test.sh`의 명령, 옵션, 대상 모듈과 범위를 비교합니다. 스크립트가 없으면 기존 필수 검사를 모두 실행합니다. 스크립트에 없는 검사와 범위가 다른 검사도 별도로 실행합니다.
+
+- 검증자가 push 전에 결과를 읽어야 하면 프로젝트 루트에서 `python3 "$PLUGIN_ROOT/harness/local_checks.py" finish`를 실행합니다. 실패하면 마감을 중단합니다. 성공하면 해당 명령과 결과를 검증자에게 전달합니다.
+- 결과가 push 전에 필요하지 않은 중복 검사는 pre-push 훅에서 한 번 실행합니다. 훅이 설치되지 않았으면 마감 때 직접 실행합니다.
+- 훅은 같은 커밋, 작업 파일, 설정, 명령과 환경에서 성공한 기록을 한 번만 사용합니다. 동일한 조건인지 확인할 수 없으면 다시 실행합니다. CI와 검토한 커밋의 일치 확인은 그대로 수행합니다.
 
 ## fail-fast validation sequence와 product acceptance
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import subprocess
 import unittest
+import unittest.mock
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -54,6 +55,88 @@ class PrePushLocalChecksTests(unittest.TestCase):
             text=True,
             timeout=30,
         )
+
+    def _candidate(self) -> str:
+        self._script('set -e\nfor check in lint build test; do echo "$check" >> .git/counts; done\n')
+        (self.root / "code").write_text("original")
+        (self.root / ".gitignore").write_text("local.properties\n")
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base"],
+                       cwd=self.root, check=True)
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.root, text=True).strip()
+        return UPDATE.replace(" abc ", f" {head} ")
+
+    def _finish(self) -> None:
+        subprocess.run(["python3", str(ROOT / "harness/local_checks.py"), "finish"],
+                       cwd=self.root, env=_env(), check=True, stdin=subprocess.DEVNULL)
+
+    def _counts(self) -> list[str]:
+        return (self.root / ".git/counts").read_text().splitlines()
+
+    def test_finish_and_push_run_the_installed_suite_once(self) -> None:
+        refs = self._candidate()
+        self._finish()
+        pushed = self._push(refs)
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+        self.assertEqual(self._counts(), ["lint", "build", "test"], pushed.stderr)
+        self.assertEqual(self._push(refs).returncode, 0)
+        self.assertEqual(self._counts(), ["lint", "build", "test"] * 2)
+
+    def test_real_push_consumes_the_finish_result(self) -> None:
+        self._candidate()
+        with TemporaryDirectory() as bare:
+            remote = Path(bare)
+            subprocess.run(["git", "init", "--bare", "-q", str(remote)], check=True)
+            hook = self.root / ".git/hooks/pre-push"
+            hook.write_bytes(PRE_PUSH.read_bytes())
+            hook.chmod(0o755)
+            self._finish()
+            pushed = subprocess.run(
+                ["git", "push", str(remote), "HEAD:refs/heads/feature/local_checks"],
+                cwd=self.root, env=_env(), capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(pushed.returncode, 0, pushed.stderr)
+            self.assertEqual(self._counts(), ["lint", "build", "test"], pushed.stderr)
+
+    def test_ambiguous_or_failed_finish_cannot_leave_a_success(self) -> None:
+        refs = self._candidate()
+        self._finish()
+        script = self.root / LOCAL_SCRIPT
+        original = script.read_bytes()
+        self._script("exit 1\n")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self._finish()
+        script.write_bytes(original)
+        self.assertEqual(self._push(refs).returncode, 0)
+        self.assertEqual(self._counts(), ["lint", "build", "test"] * 2)
+        self._finish()
+        self.assertEqual(self._push(refs + UPDATE).returncode, 0)
+        self.assertEqual(self._counts(), ["lint", "build", "test"] * 4)
+
+    def test_worktree_inputs_or_ref_changes_force_rerun(self) -> None:
+        refs = self._candidate()
+        for i, name in enumerate(("code", "local.properties", "new-source", "ref"), 1):
+            with self.subTest(name=name):
+                self._finish()
+                if name != "ref":
+                    (self.root / name).write_text("change")
+                pushed = self._push(UPDATE if name == "ref" else refs)
+                self.assertEqual(pushed.returncode, 0, pushed.stderr)
+                self.assertEqual(self._counts(), ["lint", "build", "test"] * (2 * i))
+                if name == "code":
+                    (self.root / name).write_text("original")
+                elif name != "ref":
+                    (self.root / name).unlink()
+
+    def test_environment_change_and_failed_recheck_block_reuse(self) -> None:
+        refs = self._candidate()
+        self._finish()
+        with unittest.mock.patch.dict(os.environ, {"JAVA_HOME": "/different"}):
+            self.assertEqual(self._push(refs).returncode, 0)
+        self.assertEqual(self._counts(), ["lint", "build", "test"] * 2)
+        self._finish()
+        self._script("exit 3\n")
+        self.assertEqual(self._push(refs).returncode, 1)
 
     def test_runs_local_script_and_allows_push_on_success(self) -> None:
         self._script('touch "$(git rev-parse --show-toplevel)/ran"\n')

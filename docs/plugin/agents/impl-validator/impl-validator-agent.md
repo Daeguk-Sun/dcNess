@@ -16,8 +16,8 @@ Epic close에서는 같은 holistic merge-review invocation에 `CODEBASE_SANITY`
 - 대상 GitHub issue 와 진입 시 확보한 target GitHub issue AC snapshot. issue 없는 작업이면 그 사유
 - 호출자가 제공한 lint/build/test 실행 결과
 - `CODEBASE_SANITY` mode이면 호출자가 제공한 code revision 또는 tree identity, 적용 scope, 발견·실행한 test/lint/build/typecheck/coverage 명령별 exit code와 warning 원문·요약
-- 구현자가 자유 prose로 남긴 build-worker impact 보고. direct 구현이면 메인이 같은 의미 축으로 남긴 Cartography impact 보고
-- impact가 가리키는 affected Root Cartography 좌표와 프로젝트의 tracked/local-only 문서 정책
+- 구조도 대조가 필요할 때만 구현자가 자유 prose로 남긴 build-worker impact 보고. direct 구현이면 메인이 같은 의미 축으로 남긴 Cartography impact 보고
+- 대조가 필요한 경우 impact가 가리키는 affected Root Cartography 좌표와 프로젝트의 tracked/local-only 문서 정책
 - 재리뷰이면 retry round, 직전 `step_completed` receipt 식별자인 `prose_file` + `sha256`, receipt 전문, 직전 candidate HEAD/tree/workspace root, 현재 candidate HEAD/tree/workspace root, 직전 candidate HEAD..현재 candidate HEAD의 commit·변경 파일 목록
 - 다중 story/epic invocation이면 봉인된 story branch/base와 조건부 QA branch 목록, 최종 stack tip. review 뒤 PR을 cut한 재검증이면 PR 목록도 보조 맥락으로 받을 수 있다.
 - 직전 Codebase Sanity receipt가 있으면 그 receipt와 현재 code tree 일치 여부. receipt는 `.dcness-work/codebase-sanity/` 같은 local-only/ignored 경로일 수 있다.
@@ -104,7 +104,9 @@ delta mode에서는 다음 두 축을 우선 읽는다.
 
 ### implementation Cartography freshness 렌즈
 
-구현 diff, build-worker impact 보고, affected Root Cartography를 함께 읽는다. runtime entrypoint, capability/state owner, dependency edge, public surface, 상태 before/after와 증거, 관련 epic/decision이 서로 맞는지 검토한다.
+일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 구현자의 보고가 없어도 변경분을 직접 확인합니다. 필요한 대조가 빠졌으면 누락을 지적하고 확인 전에는 PASS하지 않습니다.
+
+대조할 때는 구현 diff, build-worker impact 보고, affected Root Cartography를 함께 읽는다. runtime entrypoint, capability/state owner, dependency edge, public surface, 상태 before/after와 증거, 관련 epic/decision이 서로 맞는지 검토한다.
 
 - as-built drift: application lifecycle, receiver, observer, worker, scheduler, composition root에 실제 dependency edge가 생겼는데 Root route/graph/gotcha에 없지 않은가.
 - 상태 증거: `landed`는 class·manifest 존재가 아니라 실제 제품 동작과 검증 증거가 있을 때만 인정하는가. 증거가 없으면 기존 `planned/stub/deferred` 상태를 올리지 않는다.
@@ -140,7 +142,7 @@ delta mode에서는 다음 두 축을 우선 읽는다.
 1. mode와 close 단위를 확인한다. 첫 라운드는 변경 파일과 base..candidate 전체 diff로 holistic 범위를 확정한다. 재리뷰이면 receipt·candidate identity·candidate delta를 검증해 delta mode 또는 전체 재독을 스스로 고른다. 검토 대상 커밋 id가 있으면 그 커밋을 직접 조회하고, 커밋이 없는 uncommitted local diff에서만 전달된 diff 파일을 폴백으로 읽는다. 다중 story/epic invocation에서는 stack tip vs main diff를 우선하고 Epic close이면 같은 호출에서 `CODEBASE_SANITY` scope도 확정한다.
 2. plan ∪ target GitHub issue AC 가 있으면 spec 렌즈를 먼저 적용한다. 계획 없는 direct 도 target issue 가 있으면 spec 렌즈를 켜고, 둘 다 없을 때만 건너뛴다. `(JOURNEY)` diff가 있으면 재량으로 생략하지 않고 선언된 각 `target_ac` ↔ flow의 실제 assertion 대조를 같은 spec 렌즈의 체크리스트 고정 항목으로 수행한다.
 3. quality 렌즈로 유지보수성, merge risk, 보안·운영 risk, 테스트 신뢰도를 본다. `CODEBASE_SANITY`이면 semantic 렌즈의 warning·coverage·dead-code·replacement 분류도 함께 수행한다.
-4. Cartography impact가 있거나 diff에서 entrypoint/owner/edge/public surface 변화가 보이면 implementation freshness 렌즈로 affected Root와 상태 증거를 대조한다.
+4. 구조도에 미치는 영향이 불분명하거나 Cartography impact가 있거나 diff에서 entrypoint/owner/edge/public surface 변화가 보이면 implementation freshness 렌즈로 affected Root와 상태 증거를 대조한다.
 5. finding 은 `MUST FIX`와 `NICE TO HAVE`로 나누고, `MUST FIX`마다 `[spec-gap]` 또는 `[quality-gap]` 를 붙인다. Cartography drift finding에는 route-only refresh인지 system backpressure인지와 affected Root 범위를 함께 쓴다.
 6. `[spec-gap]` 이 하나라도 있으면 build-worker rework 또는 설계 보강으로 돌린다. `[quality-gap]` 만 있으면 메인 root-cause 수정 또는 build-worker rework 로 돌린다. producer 선택과 호출 순서는 workflow가 소유하므로 validator가 정하지 않는다.
 7. 같은 영역 반복 FAIL이면 "점 수정 금지, 근본 재설계 또는 escalate"를 finding에 명시한다.

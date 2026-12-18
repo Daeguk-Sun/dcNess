@@ -9,7 +9,7 @@
 
 `/impl`의 공개 경로는 그대로 direct/design-doc 두 개다. 구현 엔진은 공개 축이 아니라 첫 source edit 전에 이미 보이는 task shape로 한 번 선택하는 내부 소유권이다. 단순·애매한 작업은 main-direct, 명확한 복잡 작업은 headless one-shot이다. 선택을 위해 추가 scan이나 질문을 하지 않으며 중간 handoff를 금지한다. deep task 파일 목록을 story/epic runner로 돌리는 흐름은 계속 [`/impl-loop`](../impl-loop/SKILL.md)의 영역이다.
 
-구현 후에는 메인의 자유 prose Cartography impact와 merge candidate diff, affected Root Cartography 좌표, 관련 epic/decision을 읽기 전용 `impl-validator`에 함께 전달한다. 이 freshness boundary는 direct와 design-doc 모두 동일하다.
+일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 대조가 필요한 경우 메인의 자유 prose Cartography impact와 merge candidate diff, affected Root Cartography 좌표, 관련 epic/decision을 읽기 전용 `impl-validator`에 함께 전달한다. 이 freshness boundary는 direct와 design-doc 모두 동일하다.
 
 ## 구현 경로 판정 그래프
 

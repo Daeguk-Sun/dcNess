@@ -434,7 +434,7 @@ git hook 차단도 같은 receipt 체계를 쓰되, 기록은 `is-active` 또는
 
 - `refs/heads/main` 으로 직접 push 하는 경우 차단
 - push 대상 브랜치명이 git-spec 을 어기면 차단
-- 저장소 루트에 `.dcness/lint-build-test.sh` 가 있으면 push 직전에 실행하고, 실패하면 차단. 브랜치 삭제만 하는 push 는 실행하지 않음. 비공개 저장소에서 `/init-dcness` 가 lint-build-test workflow 대신 설치함 ([`init-dcness.md`](init-dcness.md#lint-build-testyml))
+- 저장소 루트에 `.dcness/lint-build-test.sh`가 있으면 push 직전에 확인합니다. 마감 때 `harness/local_checks.py finish`로 실행해 통과했고 커밋과 검사 입력이 같으면 그 결과를 한 번 사용합니다. 기록이 없거나 입력이 달라졌으면 다시 실행하며 실패하면 차단합니다. 브랜치 삭제만 하는 push 는 실행하지 않음. 비공개 저장소에서 `/init-dcness` 가 lint-build-test workflow 대신 설치함 ([`init-dcness.md`](init-dcness.md#lint-build-testyml))
 
 **차단**: main push, 브랜치명 위반, 로컬 lint-build-test 실패 시 push 실패.
 차단 시 `guard-telemetry.jsonl` 에 `category=main_push_block`, `category=branch_naming`, `category=local_lint_build_test` 중 하나의 hit 가 남는다.
