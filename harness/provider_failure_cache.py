@@ -169,7 +169,8 @@ class WorkerDiagnostics:
 def startup_failure(stderr: bytes) -> str:
     """Only a standalone CLI diagnostic before any task output is conclusive."""
     message = stderr.decode("utf-8", errors="replace").strip().lower()
-    if message in {
+    if message.removeprefix("401 unauthorized: ") in {
+        "401 unauthorized",
         "authentication required: not logged in",
         "authentication required",
         "not logged in",
@@ -178,9 +179,18 @@ def startup_failure(stderr: bytes) -> str:
         "api key not set",
     }:
         return "auth_unavailable"
-    if re.fullmatch(
-        r"(?:failed to load configuration|error loading config(?:uration)?|"
-        r"failed to parse config)(?:: [^\r\n]+)?",
+    # A generic load error can come from a transient dependency. Require
+    # a standalone diagnostic or evidence of invalid local configuration.
+    if message in {
+        "failed to load configuration",
+        "invalid configuration",
+        "malformed config",
+        "failed to parse config",
+        "configuration parse error",
+    } or re.fullmatch(
+        r"(?:failed to load configuration|error loading config(?:uration)?): "
+        r"(?:malformed config|invalid configuration|configuration parse error|"
+        r"[^\r\n]+\.toml:\d+(?::\d+)?: [^\r\n]+)",
         message,
     ):
         return "config_unavailable"

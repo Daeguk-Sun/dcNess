@@ -472,6 +472,7 @@ def terminate(exit_code: int) -> None:
         except ProcessLookupError:
             pass
         proc.wait()
+    diagnostics.forward()
     sys.exit(exit_code)
 
 with open(prompt, "rb") as stdin, open(log, "ab") as raw, tempfile.TemporaryFile() as errors:

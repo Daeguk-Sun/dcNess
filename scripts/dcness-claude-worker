@@ -424,6 +424,7 @@ def terminate(exit_code):
         except ProcessLookupError:
             pass
         proc.wait()
+    diagnostics.forward()
     sys.exit(exit_code)
 
 with open(prompt, "rb") as stdin, os.fdopen(os.open(events, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as stdout, open(log, "ab") as raw, tempfile.TemporaryFile() as errors:

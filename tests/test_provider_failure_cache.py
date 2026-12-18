@@ -76,11 +76,13 @@ class ProviderFailureCacheStateTests(unittest.TestCase):
 
     def test_startup_diagnostics_and_explicit_cause(self) -> None:
         self.assertEqual(
-            startup_failure(b"Error loading configuration: /tmp/config.toml:1: unclosed array"),
+            startup_failure(b"Error loading configuration: /tmp/config.toml:1:12: unclosed array"),
             "config_unavailable",
         )
+        self.assertEqual(startup_failure(b"401 Unauthorized: authentication required"), "auth_unavailable")
+        self.assertEqual(startup_failure(b"Failed to load configuration: connection reset by peer"), "")
         self.assertEqual(startup_failure(b"test authentication required"), "")
-        self.assertEqual(startup_failure(b"not logged in\\nconnection reset"), "")
+        self.assertEqual(startup_failure(b"not logged in\nconnection reset"), "")
         self.assertEqual(
             classify_failure(provider="claude-headless", exit_code=1, raw_log=Path("missing"),
                              cause="idle_timeout"),
@@ -359,6 +361,7 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
             ("mixed", "connection reset\ntest invalid configuration passed", "network_transient"),
             ("mixed", 'example: "Authentication required: not logged in"', "provider_error"),
             ("mixed", "exec\nFailed to load configuration: malformed config", "provider_error"),
+            ("mixed", "Failed to load configuration: connection reset by peer", "network_transient"),
             ("quoted", "", "provider_error"),
         ):
             with self.subTest(log=log), tempfile.TemporaryDirectory() as td:
@@ -381,6 +384,7 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
             ({"type": "result", "result": config}, "connection reset", "network_transient"),
             ({"type": "assistant", "message": {"content": []}}, auth, "provider_error"),
             (None, auth, "auth_unavailable"),
+            (None, "401 Unauthorized: authentication required", "auth_unavailable"),
             (None, config, "config_unavailable"),
         ):
             with self.subTest(event=event, error=error), tempfile.TemporaryDirectory() as td:
