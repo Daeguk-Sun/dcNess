@@ -21,7 +21,7 @@
 6. deep impl task 파일 목록/story/epic 을 headless 로 처리하는 요청인가? → `/impl-loop`
 7. 구현 완료 후 제품 관점 검수인가? → `/acceptance`
 
-자연어뿐이어도 구현 의도와 기대 결과가 충분하면 `/impl` 이 관련 파일과 테스트를 찾아 direct 로 시작한다. issue 등록은 사용자가 이슈 초안·등록을 요청했을 때만 `/to-issue` 로 분기한다. 제품 의미가 실제로 둘 이상이라 구현 결과가 달라질 때만 짧게 한 번 묻는다.
+자연어뿐이어도 구현 의도와 기대 결과가 충분하면 `/impl` 이 관련 파일과 테스트를 찾아 direct 로 시작한다. 사용자의 이슈 초안·등록 요청은 `/to-issue` 로 분기한다. 구현 중 현재 issue AC 밖의 새 수정 지시는 사용자 요청이 없어도 메인이 `/to-issue` 로 별도 issue 를 등록한다([`/impl` 작업 중 새 수정 지시](../../skills/impl/impl-routing.md#작업-중-새-수정-지시)). 제품 의미가 실제로 둘 이상이라 구현 결과가 달라질 때만 짧게 한 번 묻는다.
 
 ## high-risk 신호 — warn-don't-block
 

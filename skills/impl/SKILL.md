@@ -78,6 +78,7 @@ resume 시 같은 제목의 기존 `/impl` task가 있으면 id와 상태를 재
 - concrete issue/handoff/design-doc에 target·scope·검증이 이미 확정된 경우
 - 관련 파일과 test seam 탐색, 구현 방식 선택, 기계적 경로 오타 교정
 - 미래 story·out-of-scope 대안·후기 review/close 요구
+- 작업 중 새 수정 지시의 범위([기준](impl-routing.md#작업-중-새-수정-지시))
 - 일반 test/lint 실패와 같은 범위의 재시도
 
 한 번 질문하는 경우는 제품 의미가 실제 결과를 둘 이상으로 가르거나, repo 밖 접근·새 dependency/secret·보안·데이터 파괴·hard boundary 변경처럼 새 권한이 필요한 때뿐이다. merge 승인은 사용자가 소유한다. 확정된 handoff나 사용자 선택을 다시 열어 wiki/web 조사나 설계 선택지로 되돌리지 않는다.

@@ -222,7 +222,7 @@ mark에 쓸 commit sha를 읽을 때 worker 보고의 `JOURNEY_ENV_PREFLIGHT` �
 
 ## 질문 budget과 안전
 
-관련 코드 선택, scope 오타, 일반 test/lint 실패, timeout/empty prose, 같은 workspace recovery는 묻지 않는다. 제품 의미·새 권한·hard boundary·데이터 파괴·복구 한도 소진·merge 승인만 묻는다.
+관련 코드 선택, scope 오타, 일반 test/lint 실패, timeout/empty prose, 같은 workspace recovery는 묻지 않는다. 제품 의미·새 권한·hard boundary·데이터 파괴·복구 한도 소진·merge 승인만 묻는다. 진행 중 들어온 새 수정 지시는 [`/impl` 작업 중 새 수정 지시](../impl/impl-routing.md#작업-중-새-수정-지시) 기준으로 묻지 않고 범위를 판단한다.
 
 - hard boundary 자동 확대, `tdd-exempt`, provider 간 dirty diff 인계 금지
 - build-worker의 push/PR/merge/issue mutation 금지

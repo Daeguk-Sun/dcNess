@@ -108,6 +108,18 @@ Cartography freshness 결과는 위 PASS/FAIL 의미 안에서 다음처럼 결�
 
 tracked docs는 branch/PR에 포함할 수 있지만 local-only/ignored private docs는 code PR에 강제 포함하지 않는다. canonical local Root 갱신이 불가능하면 affected 좌표, before/after 상태, 증거, 다음 producer를 durable impact handoff로 보존한다. durable impact handoff만으로 freshness가 해소되지는 않으므로 canonical local Root sync 확인 전에는 candidate를 freeze하지 않는다. 읽기 전용 validator는 어느 경우에도 문서를 직접 수정하지 않는다.
 
+## 작업 중 새 수정 지시
+
+구현 중 사용자가 새 수정을 지시하면 메인이 범위를 판단하고 사용자에게 묻지 않는다. 기준은 주제가 관련 있는지가 아니라 target GitHub issue AC snapshot 과 `Out of scope` 섹션이다. design-doc 경로면 받은 구현 계획과 해당 Story AC 도 기준에 넣는다. issue 가 없는 direct 작업이면 처음 받은 요청의 기대 결과를 기준으로 쓴다. `/impl-loop` 처럼 여러 Story 를 이어 처리하는 작업이면 같은 묶음의 다른 Story AC 도 기준에 넣는다.
+
+- 기준 질문: 이 지시를 반영하려면 새 AC 를 추가해야 하는가?
+- 새 AC 가 필요하거나(새 입력 항목, 새 동작, 새 화면) `Out of scope` 에 해당하면 범위 밖이다. `/to-issue` 로 별도 issue 를 등록하고 현재 브랜치에 섞지 않는다. 새 화면처럼 등록에 UI 기준이 필요한데 없으면 `/to-issue` 의 UI 기준 확인 1회를 따른다. 등록한 issue 는 별도 브랜치·PR 로 진행하며, 기본 순서는 현재 작업을 마친 뒤다.
+- 현재 Story 범위 밖이어도 뒤에 예정된 Story 의 AC 에 이미 있는 요구사항이면 새 issue 를 만들지 않고, 그 Story 차례에 처리한다고 알린다.
+- 앞서 구현해 봉인한 Story 의 AC 결함이면 chain 안에서 자동으로 고치지 않는다. 어느 Story 의 어느 AC 인지 보고하고 사용자 결정을 받는다.
+- 기존 AC 를 충족하는 데 필요한 수정(구현 결함, 같은 AC 의 표시 보완)이거나 판단이 애매하면 현재 issue 에서 계속 진행한다.
+- 예외: 보안·권한 누락·개인정보 노출처럼 공개되면 위험한 지시는 자동 등록하지 않는다. 등록 전에 사용자에게 등록 여부와 공개 범위를 확인한다.
+- 판단 결과는 한 줄로 알린다. 예: "AC 에 없는 새 입력 항목이라 #N 으로 분리했습니다. 현재 작업을 마친 뒤 진행합니다."
+
 ## 재시도 판단
 
 rework 와 root-cause 수정은 횟수로 멈추지 않는다. 다시 돌기 전에 [`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md) 기준으로 수렴 여부를 읽는다. 같은 실패·같은 영역 finding 이 반복되면 점 수정으로 다시 돌지 않고 근본 원인이나 실패 신호 자체를 다시 본다.
