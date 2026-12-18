@@ -209,6 +209,20 @@ class BashPipelineSmokeTests(unittest.TestCase):
         self.assertNotIn("개조식 명사형 종결", ctx)
         self.assertIn("## 머지된 설계의 제품 동작 정정", ctx)
 
+    def test_session_start_injects_agent_verification_guidance(self) -> None:
+        """skill 밖 일반 세션에도 에이전트가 실행할 수 있는 확인을 직접 하도록 안내한다."""
+        result = _run_bash_hook(
+            "session-start.sh",
+            {"sessionId": "smoke-ses-verify"},
+            cwd=self.cwd,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ctx = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+
+        self.assertIn("## 에이전트가 할 수 있는 검증", ctx)
+        self.assertIn("선호도, 제품 정책 결정, 운영 승인", ctx)
+        self.assertIn("실행하지 못한 검증을 통과로 기록하지 않는다", ctx)
+
     def test_session_start_injects_merged_design_correction(self) -> None:
         """머지된 설계의 제품 동작을 정정할 때 영향 문서 목록 → 수정 뒤 점검 → 범위가 크면
         설계 검증 재실행 선택지 순서를 안내한다. 재실행은 강제하지 않는다 (#1328)."""

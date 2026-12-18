@@ -81,6 +81,24 @@ class IssueAcceptanceCloseContractTests(unittest.TestCase):
         self.assertIn("target GitHub issue AC", repo_contract)
         self.assertIn("require-complete", repo_contract)
 
+    def test_agent_verifiable_items_are_not_left_to_humans(self) -> None:
+        anchor = "issue-lifecycle.md#에이전트-검증과-사용자-결정-구분"
+        lifecycle = self.read("docs/plugin/issue-lifecycle.md")
+
+        self.assertIn("## 에이전트 검증과 사용자 결정 구분", lifecycle)
+        self.assertIn("automation: human_verification", lifecycle)
+        self.assertIn("실행하지 못한 검증을 통과로 기록하거나", lifecycle)
+        for path in (
+            "skills/to-issue/SKILL.md",
+            "skills/impl/impl-finish.md",
+            "skills/impl-loop/impl-loop-finish.md",
+            "skills/acceptance/SKILL.md",
+            "docs/plugin/loop-procedure.md",
+            "CLAUDE.md",
+        ):
+            self.assertIn(anchor, self.read(path), path)
+        self.assertIn("CLAUDE.md#작업-절차-모든-변경-공통", self.read("AGENTS.md"))
+
     def test_impl_validator_eval_prompts_declare_issue_absence(self) -> None:
         prompts = (
             self.read("evals/cases/flow-ownership-entrypoint-bad/prompt.md"),

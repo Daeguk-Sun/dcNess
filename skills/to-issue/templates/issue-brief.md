@@ -27,7 +27,7 @@
 - [ ] [agent-read] {{agent 가 산출물·diff·계약을 읽어 독립적으로 검증할 구체적인 완료 조건}}
 
 **Human verification / 사람 확인 안내:**
-- {{사람의 시각·취향·운영 승인 등이 필요하면 체크박스 없이 적는다. 없으면 `없음`}}
+- {{선호도·제품 정책 결정·운영 승인처럼 사용자만 결정할 수 있는 항목만 체크박스 없이 적는다. 화면 가림처럼 관찰할 수 있는 항목은 Acceptance criteria 에 쓴다. 없으면 `없음`}}
 
 **Blocked by:**
 None - can start immediately

@@ -57,6 +57,27 @@ gh issue create --title "<title>" --body-file <brief.md> --label "<IssueType>"
 
 reader 결과는 한 경계에서 해석한다. 전항목이 `[command]`/`[agent-read]` 인 body만 정확한 `PASS`로 close를 허용한다. 검증 주체 미기재 AC 또는 Acceptance criteria가 없는 body는 실패하며 close 전에 현행 typed checklist로 갱신한다. agent는 항목 의미를 임의 추론해 체크·재분류하지 않는다. 실제 미체크 항목도 실패한다. 일반론 AC의 품질은 정규식으로 판정하지 않으며, 작성 시 관측 대상과 통과 조건을 구체화하는 지침은 [`/to-issue`](../../skills/to-issue/SKILL.md)를 따른다.
 
+## 에이전트 검증과 사용자 결정 구분
+
+이슈·설계 작성부터 구현·마감까지 확인 항목마다 이 기준으로 에이전트가 검증할지, 사용자가 결정할지 정한다. 검증 증거는 사용자 승인이 아니다. 에이전트는 사용자 승인을 대신 기록하지 않고 완료 기준의 의미도 바꾸지 않는다.
+
+사용자에게 남기는 항목:
+- 선호도(시안 선택, 문구 어조), 제품 정책 결정, 운영 승인
+- 사용자가 직접 하겠다고 했거나 명시적으로 미룬 검수
+- 기존 권한 경계 밖의 작업(외부 게시, 실제 서비스 데이터 변경 등)
+
+나머지 항목은 관찰할 동작과 통과 조건을 먼저 구체화하고 에이전트가 검증한다. 자동화 스크립트가 없거나 검증 방법이 바로 떠오르지 않는다는 이유로 사람 확인으로 분류하지 않는다.
+- 예: 버튼이 다른 요소에 가려지는지는 브라우저나 에뮬레이터로 실제 화면을 띄워 확인한다. 어느 시안이 나은지는 사용자가 정한다.
+- 두 판단이 섞여 있으면 에이전트가 확인한 결과를 먼저 제시하고 사용자 선택만 남긴다.
+
+구현과 마감 때 메인은 다음 순서로 남은 항목을 다시 본다.
+1. 기존 분류와 관계없이 남은 항목을 위 기준으로 다시 본다. `사람 확인 안내`와 `automation: human_verification`으로 선언된 항목도 포함한다.
+2. 유효한 증거가 있으면 재사용한다. 부족하면 현재 권한으로 직접 확인한다. 확인을 제안만 하고 멈추지 않는다.
+3. 하위 에이전트나 읽기 전용 검증기가 실행하지 못한 확인은 메인 세션에서 할 수 있는지 확인하고 이어서 실행한다.
+4. 실행 환경이나 권한이 부족하면 안전한 대안을 먼저 시도한다. 프로젝트에 도구가 없으면 프로젝트 밖에 설치된 도구(전역 설치된 브라우저 자동화 도구, 브라우저, 에뮬레이터 등)도 찾아 쓴다. 그래도 막히면 시도한 방법, 막힌 이유, 필요한 권한이나 환경을 보고한다. 실행하지 못한 검증을 통과로 기록하거나 사용자 판단으로 넘기지 않는다.
+5. 확인 결과가 실패면 결함이다. 구현 수정과 재검증으로 돌아가며, 실패나 실행 불가가 남은 상태로 clean 마감하거나 issue를 닫지 않는다.
+6. 에이전트가 통과를 확인한 `사람 확인 안내` 항목은 지우거나 체크박스로 바꾸지 않는다. 증거를 마감 보고에 붙이고, 그 항목만으로 `human verification 대기`에 들어가지 않는다.
+
 ## Issue/label Status lifecycle
 
 계약 축 정의의 SSOT 는 [`github-project.md`](github-project.md) 이다. 본 절은 issue 등록, `/spec`, `/design`, `/impl`, `/ux`, PR merge 후처리가 issue/label 상태를 어떻게 갱신하는지만 다룬다. GitHub Project v2 보드는 선택적 사람용 파생 뷰이며, 기계 필수 경로가 아니다.
@@ -115,7 +136,7 @@ node "$PLUGIN_ROOT/scripts/check_issue_body.mjs" \
   --require-complete
 ```
 
-정확한 `PASS`면 typed 자동 항목의 close 감사가 끝난다. AC 부재·검증 주체 미기재·미체크 항목은 실패하고 body 갱신 전 merge를 정지한다. 사람 판정은 checklist와 분리한 human verification 목록으로 보고하며, 이는 구현 실패인 `blocked`가 아니라 `human verification 대기`다.
+정확한 `PASS`면 typed 자동 항목의 close 감사가 끝난다. AC 부재·검증 주체 미기재·미체크 항목은 실패하고 body 갱신 전 merge를 정지한다. 남은 사람 확인 항목은 [에이전트 검증과 사용자 결정 구분](#에이전트-검증과-사용자-결정-구분) 순서로 다시 본 뒤, 실제로 사용자가 결정할 항목만 checklist와 분리한 human verification 목록으로 보고하며, 이는 구현 실패인 `blocked`가 아니라 `human verification 대기`다.
 
 default branch 로 PR merge 가 끝난 뒤 GitHub closing reference 가 issue close 를 발동한다. 후처리 경로는 PR body 또는 GitHub closing issue reference 에서 완료 후보 issue 를 찾고, `in-progress` label 을 제거한다. Project 좌표가 설정된 repo 에서는 label 제거 뒤에 Project item `Status=Done` 이동을 best-effort 로 1회 시도한다. 보드 미러 실패는 warning 으로만 보고하고 label cleanup 성공을 실패로 바꾸지 않는다.
 
