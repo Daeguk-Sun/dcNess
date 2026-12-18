@@ -24,7 +24,7 @@ UI 기준을 `docs/design-variants/`에 남긴다. 사람은 후보를 PICK하�
 1. `templates/design-variants/` seed가 없을 때만 복사한다. 기존 파일은 보존한다. 단 `_lib/` 엔진 4개 파일(`canvas.js`, `only-variant.js`, `report-size.js`, `show-ids.js`)이 배포본과 다르면 배포본으로 교체하고 교체한 파일을 보고한다. 프로젝트는 `_lib/`를 수정하지 않으므로 교체로 잃는 내용이 없고, 교체하지 않으면 엔진 수정이 기존 프로젝트에 도달하지 않는다.
 2. 기존 확정본·사용자 기준·신규 draft·skip 중 경로를 정한다.
 3. draft가 필요하면 foreground designer를 호출한다. designer는 `drafts/`에 확정본과 같은 형식의 후보만 만든다.
-4. 후보를 사용자에게 제시해 PICK을 받는다. NG면 다시 만들고, OK면 선택본을 같은 이름의 `screens/<screen-id>.html`로 이동한다.
+4. 후보를 사용자에게 제시해 PICK을 받는다. NG면 다시 만들고(UX_FLOW·UX_REFINE 에서 호출됐고 화면 흐름·와이어프레임 수정 요청이면 시안을 다시 만들지 않고 호출자 skill 이 ux-architect 로 되돌린다), OK면 선택본을 같은 이름의 `screens/<screen-id>.html`로 이동한다.
 5. 같은 화면의 탈락 후보만 제거한다. 다른 화면 후보는 보존한다.
 6. 메인이 [작성 전 확인](../../docs/plugin/design-variants.md#작성-전-확인)을 따른다. 확정 목업 개정이 필요하면 3~5단계 경로를 쓴다. 이어서 designer 또는 메인이 확정 목업·ux-flow를 읽어 `prototype.html`을 작성한 뒤 `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root .`로 검증하고 실패를 수정한다. 가능한 환경에서는 `--browser`로 핵심 여정·뒤로 실행 검사를 하고, ux-flow 전이와 연결을 대조한 미연결·도달 불가 화면, [작성 규칙](../../docs/plugin/design-variants.md#작성-규칙)의 작성자 확인 결과, 미실행 이유를 호출자에게 반환한다. 마지막으로 메인이 확정 목업과 모든 ux-flow를 읽어 보드·입구 페이지를 LLM으로 작성하고 `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-boards.mjs" --project-root .` 실행 → 실패 수정 → 재검증한다. 화면 그림은 확정 목업 iframe만 쓴다. 보드 검증은 확정 목업과 ux-flow의 해시를 기록하므로, 프로토타입 작성 중 승격이 생겨도 보드는 마지막 진본으로 작성된다.
 7. 확정본 경로, 보드 경로, 핵심 node-id, 의도적 차이를 호출자에게 반환한다.

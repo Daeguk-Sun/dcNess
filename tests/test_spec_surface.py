@@ -48,17 +48,22 @@ class SpecSurfaceContractTests(unittest.TestCase):
             self.assertIn("full E2E", text)
             self.assertIn("범위 밖", text)
 
-        self.assertIn("PR 머지 → 이슈 등록 여부 확인 → `/design`", self.skill)
+        self.assertIn("PR 머지 → 이슈 등록 → `/design`", self.skill)
         self.assertIn("이슈 등록 완료 또는 보류 marker 확인 후", self.skill)
-        self.assertIn("PR 머지 → 이슈 등록 여부 확인 → `/design`", self.routing)
+        self.assertIn("PR 머지 → 이슈 등록 → `/design`", self.routing)
+        self.assertIn("묻지 않고 GitHub epic + story 이슈를 등록한다", self.skill)
+        self.assertNotIn("이슈를 등록할까요?", self.skill)
         self.assertIn("이슈 등록 보류 시", self.routing)
         self.assertIn("`미등록 (사유: …)` marker", self.routing)
         self.assertNotIn("PR 머지 + 이슈 등록", self.routing)
 
-    def test_spec_flow_keeps_prd_draft_review_before_tech_review(self) -> None:
+    def test_spec_flow_confirms_once_at_final_ok(self) -> None:
+        self.assertNotIn("사용자 PRD 초안 확인", self.skill)
+        final_ok = self.skill.index("### Step 7 — 사용자 최종 OK 체크포인트")
+        self.assertGreater(self.skill.index("이해의 증거로 보지 않"), final_ok)
         expected_order = [
             "PRD 초안 작성",
-            "사용자 PRD 초안 확인",
+            "PRD 초안 공유",
             "tech-review preflight",
             "PRD 최종화",
             "stories.md 작성",
@@ -123,7 +128,7 @@ class SpecSurfaceContractTests(unittest.TestCase):
             flags=re.S,
         )
         step4 = re.search(
-            r"### Step 4 — tech-review preflight 확인과 실행(?P<body>.*?)### Step 5",
+            r"### Step 4 — tech-review preflight 실행(?P<body>.*?)### Step 5",
             self.skill,
             flags=re.S,
         )
@@ -146,6 +151,8 @@ class SpecSurfaceContractTests(unittest.TestCase):
         self.assertIn('검토 항목 0 개 또는 "해당 없음"', step4_body)
         self.assertIn("검토 항목 1 개 이상", step4_body)
         self.assertNotIn("trigger 기준은", step4_body)
+        self.assertIn("진행 여부를 묻지 않고", step4_body)
+        self.assertNotIn("(Y/n)", step4_body)
 
     def test_grillme_reference_defines_contextual_decisions_exit_and_scaling(self) -> None:
         for phrase in (

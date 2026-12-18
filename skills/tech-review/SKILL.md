@@ -1,7 +1,7 @@
 ---
 name: tech-review
 description: >
-  PRD 초안 작성 + 사용자 초안 OK 후, PRD의 기술 검토 필요 영역을 바탕으로 *기술 검토* 단계를
+  PRD 초안 작성 후, PRD의 기술 검토 필요 영역을 바탕으로 *기술 검토* 단계를
   진행하는 스킬. tech-reviewer 서브에이전트 호출 + return 결과 사용자에 echo + 사용자
   2차 OK 체크포인트 + 재호출 cycle 관리. `/design` 진입 후 본 스킬 재호출은 비권장
   (단방향 관례 — 코드 강제 아님). 사용자가 "tech-review", "기술 검토 가자", "이거 진짜 되는지
@@ -21,7 +21,6 @@ description: >
 **전역 preflight 모드** (`/spec` 내부):
 1. `docs/prd.md` 존재 + PRD 초안 작성 완료 (`/spec` Step 2 결과)
 2. `docs/prd.md` 에 **기술 검토 필요 영역** 존재 + 검토 질문 / PRD 근거 / 성공·실패 시 PRD 영향이 명시됨
-3. 사용자 PRD 초안 OK 완료 (`/spec` Step 3 — PRD 초안 검토 후 진행 결정)
 
 **epic option 4 모드** (`/design` 중 `NEW_DEP_ESCALATE` option 4):
 1. `docs/prd.md` 존재

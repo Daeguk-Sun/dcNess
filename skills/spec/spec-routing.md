@@ -1,7 +1,7 @@
 # spec 분기 규칙 SSOT
 
 > **Status**: ACTIVE
-> **Scope**: `/spec` 공개 진입점의 skill 간 이동·재진입·escalate·단방향 관례·비대상 추천 진본. 본 skill 은 **메인 Claude 직접 작업** 이라 내부 구현 agent 매핑은 거의 없다. 단 `/spec` 이행 기준 검수로 `product-acceptance:SPEC_ACCEPTANCE` 를 호출한다. skill 간 시퀀스는 PRD 초안 → 사용자 초안 확인 → 기술 검토 필요 영역에 항목이 있으면 `/tech-review` preflight → PRD 최종화 → stories.md → SPEC_ACCEPTANCE → PR 머지 → 이슈 등록 여부 확인 → `/design` → `/impl` → `/acceptance` 다. 진행 절차(Step) 는 [`SKILL.md`](SKILL.md).
+> **Scope**: `/spec` 공개 진입점의 skill 간 이동·재진입·escalate·단방향 관례·비대상 추천 진본. 본 skill 은 **메인 Claude 직접 작업** 이라 내부 구현 agent 매핑은 거의 없다. 단 `/spec` 이행 기준 검수로 `product-acceptance:SPEC_ACCEPTANCE` 를 호출한다. skill 간 시퀀스는 PRD 초안 → 기술 검토 필요 영역에 항목이 있으면 `/tech-review` preflight → PRD 최종화 → stories.md → 사용자 최종 OK → SPEC_ACCEPTANCE → PR 머지 → 이슈 등록 → `/design` → `/impl` → `/acceptance` 다. 진행 절차(Step) 는 [`SKILL.md`](SKILL.md).
 > **Cross-ref**: 순서 차단 훅 보존 = [`hooks.md`](../../docs/plugin/hooks.md#catastrophic-gatesh) · 강제 영역 = [`CLAUDE.md`](https://github.com/Daeguk-Sun/dcNess/blob/main/CLAUDE.md) · 용어 기준 = [`terms.md`](../../docs/plugin/terms.md).
 
 ## 읽는 법
@@ -10,7 +10,7 @@
 
 ## 소유권 분리
 
-- **Step 내부 분기** — [`SKILL.md`](SKILL.md)가 소유한다. PRD 초안 확인, tech-review preflight 실행 여부, 최종 OK, SPEC_ACCEPTANCE 결과 처리, PR 머지, 이슈 등록 marker 기록은 Step 절차 안에서 판단한다.
+- **Step 내부 분기** — [`SKILL.md`](SKILL.md)가 소유한다. PRD 초안 공유, tech-review preflight 실행 여부, 최종 OK, SPEC_ACCEPTANCE 결과 처리, PR 머지, 이슈 등록 marker 기록은 Step 절차 안에서 판단한다.
 - **skill 간 이동** — 이 문서가 소유한다. `/tech-review` preflight, `product-acceptance:SPEC_ACCEPTANCE`, `/design`, `/impl`, `/acceptance` 로 넘어가는 경계를 설명한다.
 - **PRD 작성 기준** — [`spec-prd-reference.md`](spec-prd-reference.md)가 소유한다. 그릴미 질문 축, PRD 기록 위치, 기능 나열·유저 시나리오, 기술 검토 필요 영역 기준은 여기서 반복하지 않는다. Story AC 작성 기준은 [`spec-stories-reference.md`](spec-stories-reference.md)가 소유한다.
 
@@ -18,7 +18,7 @@
 
 - `/tech-review` 는 PRD 최종화 / stories 작성 / PR 머지 / 이슈 등록 전에 실행되는 preflight 다. PRD 초안의 기술 검토 필요 영역에 검토 항목이 없으면 skip 하고 PRD 최종화로 간다. **`/design` 진입 후 `/tech-review` 재호출은 비권장** (단방향 관례 — 코드 강제 아님, [escalate · 재진입 · 단방향 관례](#escalate-재진입-단방향-관례)).
 - `product-acceptance:SPEC_ACCEPTANCE` 는 PRD 최종본 + stories.md + 필요한 tech-review 산출물이 이후 설계/구현/검수에 충분히 닫혔는지 확인한다. 좋은 아이디어인지 평가하지 않고, full E2E 검증은 MVP `/spec` 이행 범위 밖이다.
-- `/spec` 종료 경로는 PR 머지 → 이슈 등록 여부 확인 → `/design` 권고다. 이슈 등록 보류 시, 이슈 등록 보류 marker 는 stories.md 의 `미등록 (사유: …)` marker 로 남겨 `/design` pre-flight 와 정합시킨다. 다음 명시 호출은 사용자 trigger (`/design`) — 자동 진입 X.
+- `/spec` 종료 경로는 PR 머지 → 이슈 등록 → `/design` 권고다. 이슈는 묻지 않고 등록한다. 사용자가 등록하지 말라고 밝혀 이슈 등록 보류 시, 이슈 등록 보류 marker 는 stories.md 의 `미등록 (사유: …)` marker 로 남겨 `/design` pre-flight 와 정합시킨다. 다음 명시 호출은 사용자 trigger (`/design`) — 자동 진입 X.
 - `/design` 이후 구현 진입은 `/impl`, story/epic 구현 완료 후 제품 검수는 `/acceptance` 가 담당한다.
 
 ## escalate · 재진입 · 단방향 관례
@@ -42,7 +42,7 @@ escalate 계열 수신 시 **메인이 즉시 사용자 보고 후 대기** (자
 
 ## 후속 (skill 종료 후)
 
-- PRD 최종본 + stories.md + 필요한 tech-review 산출물 완성 + PR 머지 → 이슈 등록 여부 확인 → `/design` → `/impl` → `/acceptance`
+- PRD 최종본 + stories.md + 필요한 tech-review 산출물 완성 + PR 머지 → 이슈 등록 → `/design` → `/impl` → `/acceptance`
 - 기술 검토 필요 영역이 "해당 없음" 인 PRD → `/tech-review` skip + PRD 최종화 + stories.md 작성
 - 기존 PRD 변경 → 본 skill 재진입 (`Edit` 섹션 단위 patch 의무)
 

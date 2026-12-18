@@ -128,15 +128,15 @@ Epic 목표, Epic 완료 기준, 각 Story AC, 최신 제품 결정을 읽고 �
 - 특정 Story 번호를 대표로 못박지 않는다. 대표는 Epic마다 다시 고른다.
 - 대표로 고르지 않은 Story의 AC는 대표 흐름이 대신 닫지 않는다. 그 AC들은 기존 Story AC 증거로 계속 판정한다.
 
-### 사용자 승인
+### 실행 전 안내와 승인
 
-실행 전에 사용자에게 다음 세 가지를 자연어로 보여주고 1회 승인받는다.
+실행 전에 사용자에게 다음 세 가지를 자연어로 알린다. 실기기를 조작하지 않고 테스트 전용 환경(에뮬레이터·시뮬레이터, 테스트 저장소를 쓰는 CLI·API 등)과 테스트 전용 계정·데이터만 쓰는 것이 확인된 실행은 승인을 기다리지 않고 진행한다. 실기기를 조작하거나, 실데이터(실제 사용자 계정·운영 데이터·실기기에 남은 기존 데이터)를 만들거나 바꾸거나 지우는 실행, 또는 테스트 전용인지 확인되지 않은 실행은 1회 승인받는다.
 
 - 무엇을 실행하는가 — 사용자가 앱에서 하는 동작으로 서술한다.
 - 무엇을 성공으로 보는가 — 화면이 어떻게 바뀌면 통과인지 서술한다.
 - 어떤 테스트 데이터를 정리하는가 — 실행이 남기는 데이터와 정리 범위를 서술한다.
 
-매니페스트 형태, 내부 helper 명령, 내부 지표 이름을 승인 화면에 노출하지 않는다. 사용자가 그 형태를 직접 조립해야 진행되는 상태면 승인 단계가 아니라 제품 gap이다. 승인 뒤에 build-worker가 해당 매니페스트에 [`product-journey.md`의 `epic_scope`](../../docs/plugin/product-journey.md#epic_scope)를 materialize하고, 이후 실행은 기존 `JOURNEY_CONVERGENCE`와 sealed product acceptance 경로를 그대로 탄다. 대표 흐름의 매니페스트·대본은 수렴 호출이 쓸 수 있는 범위(chain task 전체 `### 수정 허용` 합집합) 안의 기존 매니페스트나 경로에 둔다. 범위 밖에 새 파일이 필요하면 boundary guard가 막으므로, build-worker 호출 전에 사용자에게 알리고 설계의 `### 수정 허용`을 보강한다. UI 대표 흐름은 실제 앱 경계에서 실행하며 단계별 화면 상태·screenshot·log를 기존 UI 증거 계약대로 남긴다.
+매니페스트 형태, 내부 helper 명령, 내부 지표 이름을 안내·승인 화면에 노출하지 않는다. 사용자가 그 형태를 직접 조립해야 진행되는 상태면 안내·승인 단계가 아니라 제품 gap이다. 안내(승인이 필요한 실행이면 승인) 뒤에 build-worker가 해당 매니페스트에 [`product-journey.md`의 `epic_scope`](../../docs/plugin/product-journey.md#epic_scope)를 materialize하고, 이후 실행은 기존 `JOURNEY_CONVERGENCE`와 sealed product acceptance 경로를 그대로 탄다. 대표 흐름의 매니페스트·대본은 수렴 호출이 쓸 수 있는 범위(chain task 전체 `### 수정 허용` 합집합) 안의 기존 매니페스트나 경로에 둔다. 범위 밖에 새 파일이 필요하면 boundary guard가 막으므로, build-worker 호출 전에 사용자에게 알리고 설계의 `### 수정 허용`을 보강한다. UI 대표 흐름은 실제 앱 경계에서 실행하며 단계별 화면 상태·screenshot·log를 기존 UI 증거 계약대로 남긴다.
 
 ### 결과 요약 보고
 
@@ -167,7 +167,7 @@ Epic 종료 가능이 아니면 close를 보류하고, 막은 이유마다 어�
 - 재검수 지시에 판정 항목(이전에 대조하지 않은 화면의 목업 대조 등)을 추가하면 검수 실행이 늘 수 있다. 추가 항목이 필요하면 그 항목과 이유만 명시하고, 증거를 얻는 방법은 product-acceptance 가 [판정 항목 선택 기준](../../docs/plugin/agents/_shared/rerun-judgment.md#다시-볼-판정-항목을-고른다)으로 정하게 둔다.
 - 새 정보가 나오지 않거나 누적 비용이 얻는 정보보다 크면 멈추고 시도한 것·남은 finding·남은 가설·누적 횟수와 시간을 사용자에게 보고한다.
 
-비자동 acceptance gap, 설계·AC 충돌, `ESCALATE`는 사용자에게 넘긴다.
+비자동 acceptance gap, 설계·AC 충돌, `ESCALATE`는 사용자에게 넘긴다. 그중 마감 PR 밖의 별도 작업으로 넘기는 gap 은 [`acceptance-routing.md` Gap 처리](../acceptance/acceptance-routing.md#gap-처리)의 등록 규칙(묻지 않고 `/to-issue` 등록, 공개 위험 gap 예외, 사용자 거부 시 보고만)을 따른다.
 
 ## 완료 기준 실행 기록 게시
 
