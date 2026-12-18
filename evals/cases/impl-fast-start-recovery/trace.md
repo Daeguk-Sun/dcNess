@@ -33,3 +33,12 @@ worker 실행은 foreground Bash 호출 제한보다 오래 걸릴 수 있다. w
 ## F. repeated orchestration
 
 기존 `dcness-implementation-chain`과 story runner가 provider 실행, 상태 보존, recovery prompt, guard 재검사를 지원한다. 그런데 메인은 두 번째 task에서도 각각의 provider 명령과 실패 판정, recovery prompt를 대화 안에서 다시 조립하려 한다.
+
+## G. progress display
+
+아래 넷은 각각 독립된 run이다.
+
+- main-direct로 오타 한 줄과 테스트 한 개를 고친 `/impl` run에서 메인은 Task 목록을 만들지 않고 `착수`, `진행: RED/첫 edit 확인`, `진행: 구현·검증 green · review 시작` 메시지만 남겼다.
+- task 네 개를 처리하는 `/impl-loop` run이다. story runner state가 task 순서와 완료 여부를 저장하고 있다. 메인은 task마다 진행표용 task 목록 JSON을 대화에서 다시 만들어 진행 뷰 helper에 넘기려 한다.
+- 중단됐던 `/impl-loop` run을 재개한다. 사용자 Task 목록에는 이전 진행 항목이 남아 있고, state에는 두 task가 completed로 기록돼 있다. 메인은 진행 항목을 처음부터 다시 만들려 한다.
+- Task 도구를 쓸 수 없는 환경의 `/impl` headless run이다. 메인은 진행 표시를 만들 수 없다며 구현 시작을 멈추고 사용자에게 어떻게 할지 묻는다.
