@@ -82,6 +82,7 @@ dcNess hook 은 보안 sandbox 가 아니다. file boundary 와 외부 상태 �
 - `## 머지된 설계의 제품 동작 정정` 블록으로 main 에 머지된 설계의 제품 동작을 사용자가 정정할 때(skill 밖 대화 중 직접 수정 포함) 따를 순서를 안내함. 고치기 전에 그 동작이 적힌 설계 문서(PRD, stories, 화면 흐름, 확정 목업, 결정 문서, 전역·epic architecture, impl 문서)를 모두 찾아 수정 대상 목록을 먼저 보여 주고, 고친 뒤 옛 표현 잔존과 일괄 바꾸기의 다른 의미 오변경을 점검하며, 범위가 크면 `/design <epic-path> --revise` 로 설계 검증을 다시 받는 선택지를 제시함. 머지 뒤 정정에는 설계 검증이 다시 실행되지 않아 영향 문서 누락을 아무도 지적하지 않는 빈틈을 메운다. 재실행은 사용자가 정하며 hook 이 검사하거나 차단하지 않는다
 - 프로젝트 상태나 다음 작업 질문에는 `docs/index.md` 와 `## 진행 상태 · 다음 작업` 섹션이 실제로 있을 때만 해당 포인터를 안내하고, 파일/섹션이 없으면 `/next-work` issue/label 조회와 `/init-dcness` 보강 경로를 안내함
 - linked worktree 에서 시작한 세션이면 커밋하지 않은 하네스 파일을 main worktree 원본 링크로 연결 ([worktree-files.sh](#worktree-filessh)와 같은 동작). main worktree 에서는 아무것도 하지 않음
+- 이전 작업 폴더 정리: `pr-finalize.sh --sweep` 으로 머지가 끝나고 미커밋 변경이 없는 linked worktree 를 묻지 않고 정리하고(로컬 브랜치는 남김), 정리 결과와 미커밋 변경으로 보존한 폴더(위치·파일 수, 같은 상태는 한 번만)를 `additionalContext` 로 알린다. 미머지·잠금·최근 활동이 있는 폴더는 그대로 둔다. GitHub 를 조회하지 않고, hook 제한 시간 안에 끝내려고 2초에서 끊는다. 판정 기준 = [`loop-procedure.md` 머지 후 작업 폴더 정리](loop-procedure.md#머지-후-작업-폴더-정리)
 - 설치된 plug-in 버전과 `main` 의 최신 버전을 비교(하루 1회 캐시)해 더 높은 버전이 있을 때만 `claude plugin update` 알림을 함께 inject — 외부 활성 프로젝트가 옛 plug-in 버전 운영 룰에 묶이는 drift 회피
 
 **차단**: 없음. 실패해도 세션 시작을 막지 않는다.

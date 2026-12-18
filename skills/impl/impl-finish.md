@@ -77,6 +77,6 @@ node "$PLUGIN_ROOT/scripts/check_issue_body.mjs" \
 helper 기반 run이면 대표 workflow 종료 시 `dcness-helper end-run`을 호출한다. `end-run`은 마지막 validator 재검증과 PR 마감이 모두 끝난 뒤에만 호출한다. `end-run` 뒤 같은 PR에 commit을 추가해 validator를 다시 돌려야 하면 닫힌 run에 이어 기록하지 않고 `begin-run`으로 새 run을 연 뒤 재검증한다. 최종 보고에는 구현 경로, review provider, 변경 요약, 검증 명령과 종료코드, review round 수, PR URL, AC close audit 결과, 남은 위험 또는 사람 확인을 포함한다.
 구현·검증·candidate freeze·필수 review·AC audit 중 하나라도 증거가 없으면 clean으로 보고하지 않는다.
 
-PR/merge handoff가 끝나기 전에는 worktree를 유지한다. 종료 시점에만 [`loop-procedure.md` worktree 분기](../../docs/plugin/loop-procedure.md#worktree-분기-action-루프-한정)를 읽고, 커밋 흡수와 clean 상태가 모두 증명되면 remove를 검토하며 dirty/unmerged 상태는 keep한다.
+PR/merge handoff가 끝나기 전에는 worktree를 유지한다. 종료 시점에만 [`loop-procedure.md` worktree 분기](../../docs/plugin/loop-procedure.md#worktree-분기-action-루프-한정)를 읽고, 커밋 흡수와 clean 상태가 모두 증명되면 remove를 검토하며 dirty/unmerged 상태는 keep한다. `pr-finalize.sh` 결과 줄의 `preserved` 에 현재 작업 폴더가 `current worktree kept` 로 남으면 [머지 후 작업 폴더 정리](../../docs/plugin/loop-procedure.md#머지-후-작업-폴더-정리)대로 EnterWorktree 세션은 `ExitWorktree(action="remove")`, 수동으로 만든 폴더는 원래 저장소로 이동한 뒤 같은 PR 번호로 다시 실행해 정리한다.
 
 완료 뒤 별도 자율 작업으로 이어갈 때만 `dcness-helper post-task-begin --reason <사유>`를 호출해 task ROI와 분리한다. 이 #472 marker는 구현 착수 preflight가 아니다.
