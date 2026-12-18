@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import unittest
 import unittest.mock
@@ -195,6 +196,22 @@ class PrePushLocalChecksTests(unittest.TestCase):
         self._finish()
         self.assertEqual(self._push(refs + UPDATE).returncode, 0)
         self.assertEqual(self._counts(), TASKS * 4)
+
+    def test_interrupted_finish_cannot_leave_a_success(self) -> None:
+        refs = self._candidate()
+        self._finish()
+        script = self.root / LOCAL_SCRIPT
+        original = script.read_bytes()
+        # 검사 도중 마감 프로세스가 종료되면 이전 성공 기록도 남지 않아야 한다.
+        self._script("kill -TERM $PPID $$\n")
+        interrupted = subprocess.run(
+            ["python3", str(ROOT / "harness/local_checks.py"), "finish", "--project-inputs"],
+            cwd=self.root, env=_env(), stdin=subprocess.DEVNULL, timeout=30,
+        )
+        self.assertEqual(interrupted.returncode, -signal.SIGTERM)
+        script.write_bytes(original)
+        self.assertEqual(self._push(refs).returncode, 0)
+        self.assertEqual(self._counts(), TASKS * 2)
 
     def test_worktree_inputs_or_ref_changes_force_rerun(self) -> None:
         refs = self._candidate()
