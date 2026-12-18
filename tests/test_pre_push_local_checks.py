@@ -73,6 +73,9 @@ class PrePushLocalChecksTests(unittest.TestCase):
         )
         wrapper.chmod(0o755)
         (self.root / "code").write_text("original")
+        (self.root / "settings.gradle.kts").write_text('apply(from = ".gradle/local.gradle.kts")')
+        (self.root / ".gradle").mkdir()
+        (self.root / ".gradle/local.gradle.kts").write_text("// local config")
         (self.root / ".gitignore").write_text("local.properties\napp/build/\n.gradle/\n.claude/harness-state/\n")
         subprocess.run(["git", "add", "."], cwd=self.root, check=True)
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base"],
@@ -114,6 +117,13 @@ class PrePushLocalChecksTests(unittest.TestCase):
             )
             self.assertEqual(pushed.returncode, 0, pushed.stderr)
             self.assertEqual(self._counts(), TASKS, pushed.stderr)
+
+    def test_project_gradle_settings_in_a_generated_directory_force_a_rerun(self) -> None:
+        refs = self._candidate()
+        self._finish()
+        (self.root / ".gradle/local.gradle.kts").write_text("error(\"changed\")")
+        self.assertEqual(self._push(refs).returncode, 0)
+        self.assertEqual(self._counts(), TASKS * 2)
 
     def test_gradle_user_settings_invalidate_the_result(self) -> None:
         refs = self._candidate()

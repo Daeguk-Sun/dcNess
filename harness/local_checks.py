@@ -25,7 +25,7 @@ def gradle_inputs() -> list[Path]:
     return files
 
 
-def snapshot(head: str) -> str | None:
+def snapshot(head: str, *, before_run: bool = False) -> tuple[str, str] | None:
     """Reject ambiguous inputs. Include ignored settings and untracked sources."""
     try:
         if head != git("rev-parse", "HEAD") or git("status", "--porcelain", "-uno"):
@@ -35,15 +35,19 @@ def snapshot(head: str) -> str | None:
         template = Path(__file__).resolve().parents[1] / "templates/local-checks/lint-build-test/android.sh"
         if (root / ".dcness/lint-build-test.sh").read_bytes() != template.read_bytes():
             return None
-        outputs = ("app/build", "build", ".gradle", ".claude/harness-state", ".dcness-work")
-        if git("ls-files", "--", *outputs):
+        outputs = ("app/build", "build", ".gradle")
+        if git("ls-files", "--", *outputs, ".claude/harness-state"):
             return None
-        excluded = {root / ".git", *(root / name for name in outputs)}
+        excluded = {root / ".git", root / ".claude/harness-state"}
+        generated = {root / name for name in outputs}
         digest = hashlib.sha256()
         digest.update(json.dumps(
             [str(root), head, "sh .dcness/lint-build-test.sh", dict(os.environ)],
             sort_keys=True,
         ).encode())
+        # Gradle may produce files during the check. Compare these directories
+        # from completion to push, including any ignored project settings.
+        result = hashlib.sha256()
         pending = [root]
         for path in gradle_inputs():
             try:
@@ -53,17 +57,22 @@ def snapshot(head: str) -> str | None:
             pending.append(path)
         while pending:
             path = pending.pop()
+            in_output = path in generated or not generated.isdisjoint(path.parents)
+            if before_run and in_output:
+                continue
             info = path.lstat()
             if stat.S_ISDIR(info.st_mode):
                 pending.extend(sorted(child for child in path.iterdir() if child not in excluded))
             elif stat.S_ISREG(info.st_mode):
-                digest.update(json.dumps([str(path), info.st_mode, info.st_size]).encode())
+                target = result if in_output else digest
+                target.update(json.dumps([str(path), info.st_mode, info.st_size]).encode())
                 with path.open("rb") as source:
                     while block := source.read(1024 * 1024):
-                        digest.update(block)
+                        target.update(block)
             else:
                 return None
-        return digest.hexdigest()
+        result.update(digest.digest())
+        return digest.hexdigest(), result.hexdigest()
     except (OSError, subprocess.CalledProcessError):
         return None
 
@@ -91,15 +100,17 @@ def run(finish: bool, head: str) -> int:
         previous = handle.read(65)
         handle.truncate(0)
         if not finish:
-            if len(previous) == 64 and head and snapshot(head) == previous.decode("ascii", "replace"):
+            current = snapshot(head) if len(previous) == 64 and head else None
+            if current and current[1].encode("ascii") == previous:
                 print("[pre-push] 동일한 작업 파일과 환경에서 로컬 검사를 통과했습니다.", file=sys.stderr)
                 return 0
             return run_suite()
 
-        before = snapshot(head)
+        before = snapshot(head, before_run=True)
         status = run_suite()
-        if status == 0 and before and before == snapshot(head):
-            handle.write(before.encode("ascii"))
+        after = snapshot(head) if status == 0 and before else None
+        if before and after and before[0] == after[0]:
+            handle.write(after[1].encode("ascii"))
         return status
 
 
