@@ -233,16 +233,22 @@ class PrFinalizePostMergeWorktreeTests(unittest.TestCase):
             checks_branch = f"  'pr checks 123 --json bucket') cat '{checks_json}' ;;\n"
             watch_exit = 0 if all(b in ("pass", "skipping") for b in buckets) else 1
         gh_log = bin_dir / "gh.log"
+        state_marker = bin_dir / "state-checked"
         gh = bin_dir / "gh"
         gh.write_text(
             "#!/bin/sh\n"
-            f"echo \"$*\" >> '{gh_log}'\n"
+            # PR head 는 실제 feature/a 커밋이다 (정리 단계가 작업 폴더 HEAD 와 비교).
+            # 호출 기록에는 그 값을 abc123 으로 적어 머지 명령 비교를 단순하게 한다.
+            "HEAD_OID=$(git rev-parse --verify -q refs/heads/feature/a || echo abc123)\n"
+            f"echo \"$*\" | sed \"s/$HEAD_OID/abc123/\" >> '{gh_log}'\n"
             "case \"$*\" in\n"
             "  'repo view --json defaultBranchRef -q .defaultBranchRef.name') echo main ;;\n"
             "  'pr view 123 --json baseRefName -q .baseRefName') echo main ;;\n"
             "  'pr view 123 --json headRefName -q .headRefName') echo feature/a ;;\n"
-            "  'pr view 123 --json headRefOid -q .headRefOid') echo abc123 ;;\n"
-            "  'pr view 123 --json state -q .state') echo MERGED ;;\n"
+            "  'pr view 123 --json headRefOid -q .headRefOid') echo \"$HEAD_OID\" ;;\n"
+            # 첫 상태 조회(이미 머지됐는지 확인)는 OPEN, 그 뒤는 MERGED — 머지 경로를 탄다.
+            f"  'pr view 123 --json state -q .state') if [ -f '{state_marker}' ]; then echo MERGED;"
+            f" else touch '{state_marker}'; echo OPEN; fi ;;\n"
             "  'pr view 123 --json url -q .url') echo https://example.test/pull/123 ;;\n"
             "  'pr view 123 --json statusCheckRollup -q .statusCheckRollup|length')"
             f" echo {rollup_len} ;;\n"
@@ -286,8 +292,8 @@ class PrFinalizePostMergeWorktreeTests(unittest.TestCase):
             self.assertIn("feature-wt: current worktree kept", result.stdout)
             self.assertNotIn("CI FAIL", result.stderr)
 
-    def test_cleanup_keeps_the_merged_branch(self) -> None:
-        """워크트리만 정리하고 브랜치는 남긴다 — git-spec 의 브랜치 보존 규칙."""
+    def test_cleanup_deletes_merged_local_branch_but_keeps_remote(self) -> None:
+        """머지가 반영된 작업 폴더와 로컬 작업 브랜치를 정리한다. 원격 브랜치는 지우지 않는다."""
         with tempfile.TemporaryDirectory() as td:
             root, feature, _origin, _origin_head = self._init_repo_with_remote_ahead(td)
             bin_dir = Path(td) / "bin"
@@ -309,7 +315,9 @@ class PrFinalizePostMergeWorktreeTests(unittest.TestCase):
             branches = subprocess.check_output(
                 ["git", "branch", "--list", "feature/a"], cwd=root, text=True
             )
-            self.assertIn("feature/a", branches)
+            self.assertEqual(branches.strip(), "")
+            self.assertIn("local branch feature/a deleted", result.stdout)
+            self.assertNotIn("git push", SCRIPT_PATH.read_text(encoding="utf-8"))
 
     def test_passing_checks_merge_the_checked_head_commit(self) -> None:
         """검사 결과를 먼저 확인하고, 확인한 head commit 에 고정해 머지한다."""
@@ -649,11 +657,12 @@ class PrFinalizePostMergeWorktreeTests(unittest.TestCase):
                 subprocess.check_output(["git", "branch", "--show-current"], cwd=feature, text=True).strip(),
                 "feature/a",
             )
-            self.assertIn("default_path=", result.stdout)
+            self.assertIn("default_sync=worktree:", result.stdout)
             self.assertIn("feature-wt: current worktree kept", result.stdout)
             self.assertNotIn("removed merged feature worktree", result.stdout)
 
-    def test_switches_clean_current_worktree_when_no_default_worktree_exists(self) -> None:
+    def test_no_default_worktree_updates_local_main_ref_without_switching(self) -> None:
+        """기본 브랜치를 쓰는 worktree 가 없으면 현재 폴더를 전환하지 않고 참조만 갱신한다."""
         with tempfile.TemporaryDirectory() as td:
             root, origin_head = self._init_single_feature_worktree_with_remote_ahead(td)
             bin_dir = Path(td) / "bin"
@@ -673,13 +682,13 @@ class PrFinalizePostMergeWorktreeTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(
                 subprocess.check_output(["git", "branch", "--show-current"], cwd=root, text=True).strip(),
-                "main",
+                "feature/a",
             )
             self.assertEqual(
-                subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip(),
+                subprocess.check_output(["git", "rev-parse", "main"], cwd=root, text=True).strip(),
                 origin_head,
             )
-            self.assertIn("default_path=", result.stdout)
+            self.assertIn("default_sync=ref:refs/heads/main", result.stdout)
 
     def test_explicit_pr_uses_head_ref_when_called_from_default_worktree(self) -> None:
         with tempfile.TemporaryDirectory() as td:

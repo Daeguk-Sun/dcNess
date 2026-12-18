@@ -26,6 +26,16 @@ python3 -m harness.hooks session-start --cc-pid "$CC_PID"
 # linked worktree 에서 시작한 세션이면 로컬 전용 하네스 파일을 연결한다 (main worktree 는 no-op).
 python3 -m harness.worktree_files sync < /dev/null >/dev/null 2>&1 || true
 
+# 이전 작업 폴더 정리 — 머지가 끝나고 변경이 없는 linked worktree 를 묻지 않고 정리한다 (로컬 브랜치는 남긴다).
+# 미커밋 변경은 보존하고 위치·파일 수를 한 번만 알린다. 미머지·다른 세션의 잠금·최근 활동은 그대로 둔다.
+# hook 제한 시간(5초) 안에 활성 안내를 내보내도록 정리는 2초에서 끊는다. 남은 폴더는 다음 세션이 이어서 정리한다.
+SWEEP_CMD=(bash "${CLAUDE_PLUGIN_ROOT:-.}/scripts/pr-finalize.sh" --sweep)
+if command -v perl >/dev/null 2>&1; then
+  SWEEP_CMD=(perl -e 'alarm shift; exec @ARGV' 2 "${SWEEP_CMD[@]}")
+fi
+DCNESS_WORKTREE_SWEEP_MSG=$("${SWEEP_CMD[@]}" < /dev/null 2>/dev/null || true)
+export DCNESS_WORKTREE_SWEEP_MSG
+
 # === plug-in update 알림 (1회 / 일 캐싱, #376) ===
 # 외부 활성 프로젝트가 옛 dcness plug-in 버전 잔재로 운영 룰 drift 되는 문제 회피.
 # main branch 의 plugin.json version 과 비교 → 다르면 알림 씀.
@@ -142,6 +152,9 @@ if handoff_msg:
         + handoff_msg + '\n\n---\n\n'
     )
 header = (update_msg + '\n\n---\n\n') if update_msg else ''
+sweep_msg = os.environ.get('DCNESS_WORKTREE_SWEEP_MSG', '').strip()
+if sweep_msg:
+    header += '## 이전 작업 폴더 정리 결과\n\n첫 응답에서 사용자에게 아래 내용을 그대로 짧게 알린다.\n\n' + sweep_msg + '\n\n---\n\n'
 msg = handoff_block + header + f'''## [dcness 활성 환경]
 
 첫 응답 첫 줄에 \`[dcness 활성 확인]\` 토큰 출력 (활성 신호 — 부재 시 사용자가 룰 미적용을 즉시 인지).

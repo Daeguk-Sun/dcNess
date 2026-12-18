@@ -27,8 +27,53 @@ EnterWorktree(name="<skill>-{ts_short}")   # action 루프 (impl / impl-loop / d
 ```
 
 - **사용자가 워크트리를 빼라고 했을 때만 건너뜀** — 판단 기준은 아래 [절차 생략 지시 판단](#절차-생략-지시-판단)이다. 건너뛰면 EnterWorktree 를 호출하지 않고 일반 cwd 에서 진행한다.
-- 수동 `git worktree add` 우회 금지 — CC permission 시스템이 EnterWorktree 만 자동 권한 처리. 수동 워크트리는 sub-agent Write 거부 회귀 (#255 W1).
+- 수동 `git worktree add` 우회 금지 — CC permission 시스템이 EnterWorktree 만 자동 권한 처리. 수동 워크트리는 sub-agent Write 거부 회귀 (#255 W1). 로컬 전용 파일(`.env`, `local.properties` 등)이 필요해서 수동으로 만들던 프로젝트는 아래 [로컬 전용 파일이 필요한 프로젝트](#로컬-전용-파일이-필요한-프로젝트)를 따른다.
 - **종료 시 ExitWorktree (커밋 diff 흡수 + clean worktree 자동 분기)** — 자동 remove/discard 조건은 **커밋 diff 흡수 확인 + working tree clean** 둘 다다. 먼저 `main..<worktree-branch>` diff (`.claude` 제외) 가 비어 이미 머지 흡수됐는지 확인하고, 이어서 worktree cwd 에서 `git status --porcelain --untracked-files=all` 이 빈 값인지 확인한다. 두 조건을 모두 만족할 때만 `ExitWorktree(action="remove", discard_changes=true)` 를 호출한다. 커밋 diff 가 남아 있거나 `uncommitted/untracked` 파일이 하나라도 있으면 `ExitWorktree(action="keep")` 으로 강등하며, dirty 상태 자동 discard 금지.
+
+### 머지 후 작업 폴더 정리
+
+`pr-finalize.sh` 가 머지 뒤 기본 브랜치를 갱신하고 작업 폴더를 정리한다. 어떤 경우에도 작업 폴더나 원래 저장소를 기본 브랜치로 전환하지 않는다.
+
+**기본 브랜치 갱신** — 결과 줄의 `default_sync=` 값으로 알린다.
+
+| 상황 | 동작 | `default_sync=` |
+|---|---|---|
+| 기본 브랜치를 쓰는 worktree 가 있음 | 그 worktree 를 `merge --ff-only` | `worktree:<경로>` |
+| 그런 worktree 가 없고 로컬 기본 브랜치가 있음 | 체크아웃 없이 로컬 기본 브랜치 참조만 fast-forward | `ref:refs/heads/<기본 브랜치>` |
+| 로컬 기본 브랜치가 없음 | 새로 만들지 않음 | `skipped (no local <기본 브랜치> branch)` |
+| 로컬 커밋이 원격과 갈라짐, 또는 기본 브랜치 worktree 에 미커밋 변경 | 갱신하지 않고 `preserved` 에 이유를 남김 | `not updated` |
+
+**마감 단계 정리** — 이번 PR 의 작업 폴더와 로컬 작업 브랜치를 정리한다. EnterWorktree 로 만들었든 `git worktree add` 로 만들었든 같다.
+
+1. 작업 폴더의 HEAD 가 머지한 PR head 와 같고 미커밋 변경(미추적 파일 포함)이 없으면 `git worktree remove` 로 지운다. 머지 뒤 커밋을 더 쌓았거나 같은 이름으로 새로 만든 브랜치의 폴더는 보존한다. 여정 증거(`.dcness-work/product-journey/`)는 지우기 전에 기본 브랜치 worktree, 없으면 원래 저장소로 복사한다.
+2. 로컬 작업 브랜치의 끝 커밋이 머지한 PR head 와 같으면 `git branch -D` 로 지운다. 다른 worktree 에서 체크아웃·rebase·bisect 중인 브랜치는 Git 이 거부하므로 남는다. 원격 브랜치는 지우지 않는다.
+3. 호출한 세션이 그 작업 폴더 안에 있으면 지우지 않는다. 세션의 작업 위치가 사라지기 때문이다. 결과 줄의 `preserved` 에 `current worktree kept` 와 원래 저장소 경로, 다시 실행할 명령이 나온다. 이 문구가 아니라 미커밋 변경·여정 증거 충돌·미반영 커밋 때문에 보존했다면 `ExitWorktree(action="keep")` 으로 남긴다.
+   - EnterWorktree 세션: 아래 종료 규칙대로 `ExitWorktree(action="remove")` 를 호출한다. 작업 폴더와 로컬 브랜치가 함께 지워진다.
+   - 수동으로 만든 폴더: 세션이 원래 저장소로 이동한 뒤 같은 PR 번호로 다시 실행한다. 이미 머지된 PR 이면 검사·머지 없이 동기화와 정리만 한다.
+
+     ```bash
+     cd <원래 저장소> && "$PLUGIN_ROOT/scripts/pr-finalize.sh" <PR 번호>
+     ```
+
+4. 미커밋 변경이 있거나, 다른 세션이 잠근(`git worktree lock`) 폴더거나, 폴더 안에 다른 worktree 가 있으면 지우지 않고 `preserved` 에 이유를 남긴다.
+
+**세션 시작 정리** — [`session-start.sh`](hooks.md#session-startsh) 가 `pr-finalize.sh --sweep` 으로 이전 작업 폴더를 확인한다. GitHub 를 조회하지 않고 로컬 git 정보만 쓴다. `origin/HEAD` 로 기본 브랜치를 확인할 수 없으면 아무것도 지우지 않는다. hook 제한 시간 안에 끝내려고 2초에서 끊고, 남은 폴더는 다음 세션이 이어서 확인한다. 아래 조건을 모두 충족한 폴더만 묻지 않고 정리하고, 정리한 결과만 알린다. 작업 폴더만 지우고 로컬 브랜치는 남긴다. 브랜치 정리는 마감 단계에서만 한다.
+
+- 원래 저장소도, 지금 세션의 폴더도 아님. 기본 브랜치나 detached HEAD 폴더는 대상이 아님
+- 브랜치 끝 커밋이 `origin/<기본 브랜치>` 에 머지 커밋으로 들어갔고, 같은 이름의 원격 브랜치(`origin/<브랜치>`)가 같은 커밋을 가리킴. 아직 push 하지 않은 새 브랜치, 머지되지 않은 커밋이 있는 브랜치(열린 PR 포함), squash·rebase 로 머지됐거나 원격 브랜치를 지운 브랜치는 판정할 수 없어 보존한다. 마지막 `git fetch` 이후 머지된 것은 다음 fetch 뒤에 정리된다.
+- 잠금(`git worktree lock`)이 없음. Claude Code 는 세션이 쓰는 작업 폴더를 잠그므로 잠긴 폴더는 보존한다. 그런 폴더는 해당 세션의 `ExitWorktree` 가 정리한다.
+- 최근 60분 안에 활동 흔적(HEAD·index·폴더 변경)이 없고, 읽지 않은 인계 문서(`.dcness-work/handoffs/next-session.md`)가 없음
+- 폴더 안에 다른 worktree 가 없음
+- 미커밋 변경이 없음. 있으면 보존하고 위치·파일 수를 한 번만 알린다. 같은 폴더의 같은 상태는 다시 알리지 않는다.
+
+### 로컬 전용 파일이 필요한 프로젝트
+
+커밋하지 않는 로컬 설정이나 심볼릭 링크가 필요한 프로젝트도 EnterWorktree 로 작업 폴더를 만든다.
+
+1. 원래 저장소에 `.dcness/worktree-files.json` 을 두고 대상을 적는다. 예: `{"link": ["app/qa/.env"], "copy": ["local.properties"]}`. `link` 는 원래 저장소 원본을 가리키는 심볼릭 링크, `copy` 는 폴더마다 값이 달라질 수 있는 파일용이다.
+2. 대상 경로를 `.gitignore` 또는 `.git/info/exclude` 로 무시 대상에 넣는다. 무시 대상이 아니면 연결하지 않는다.
+3. 작업 폴더를 만들면 [`worktree-files.sh`](hooks.md#worktree-filessh)(EnterWorktree)나 [post-checkout](hooks.md#githookspost-checkout)(`git worktree add`)이 자동으로 연결한다.
+4. 정리할 때는 작업 폴더 안의 링크와 복사본만 함께 지워진다. 원래 저장소의 원본은 남는다. 무시 대상 파일은 미커밋 변경으로 세지 않으므로 정리를 막지 않는다. 복사본을 작업 폴더에서 고친 내용은 정리 때 사라진다.
 
 ### 절차 생략 지시 판단
 

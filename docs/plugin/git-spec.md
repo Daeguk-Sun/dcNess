@@ -21,7 +21,7 @@
 - `feature/{desc}` 는 story가 없는 단발 feature에 사용한다. `/impl-loop` 다중 story는 long-lived 누적 브랜치를 만들지 않고 아래 [story 브랜치 스택](#story-브랜치-스택) 규칙을 따른다.
 - **공통 task 묶음 (epic 단위, story 없음)**: `feature/epic{N}_common_{desc}` — `feature/{desc}` 의 epic-traceable 특수형 (module-architect 공통 호출 산출물 = `story: 공통` / `task_index: —`). 게이트는 generic feature 로 통과 (`_common` 은 `_story` 가 아니라 위 부정선행에 안 걸림). 예: `feature/epic7_common_theme_tokens`. 제목 = `[feature] {설명}`, PR 트레일러 = `Part of #<epic>` ([기본 룰](#기본-룰)).
 - main 직접 push 금지. 항상 branch → PR → merge.
-- 브랜치는 merge 후에도 삭제하지 않는다.
+- 원격 브랜치는 merge 후에도 삭제하지 않는다. 로컬 작업 브랜치는 머지 반영을 확인한 뒤 `pr-finalize.sh` 또는 `ExitWorktree(action="remove")` 가 작업 폴더와 함께 정리한다 ([`loop-procedure.md` 머지 후 작업 폴더 정리](loop-procedure.md#머지-후-작업-폴더-정리)).
 
 ## 커밋 제목
 
@@ -175,8 +175,9 @@ Part of #N
   - 그 밖의 알 수 없는 거부는 머지하지 않는다.
 - 머지 완료 대기 (리뷰 필수 등으로 auto-merge 가 예약된 경우의 GitHub 백그라운드 lag)
 - peer claim 이 있으면 completed 기록 (`merge-lock complete`)
-- `git fetch origin <default>` 후 default branch worktree fast-forward
-- clean linked feature worktree 와 stale worktree admin entry 를 안전 조건 안에서 정리하고 (feature worktree 의 `.dcness-work/product-journey/` 여정 증거는 삭제 전에 default branch worktree 로 복사, 같은 경로에 내용이 다른 파일이 있으면 worktree 삭제 보류), 호출한 현재 worktree 는 지우지 않고 `preserved` 목록에 남긴다 (삭제는 ExitWorktree 가 맡음). dirty/non-fast-forward/checkout 충돌은 `preserved` 목록에 이유와 함께 남긴다.
+- `git fetch origin <default>` 후 기본 브랜치 갱신 — default branch worktree 가 있으면 fast-forward, 없으면 로컬 기본 브랜치 참조만 체크아웃 없이 fast-forward. 어떤 worktree 도 기본 브랜치로 전환하지 않는다. 결과 줄의 `default_sync=` 가 갱신 여부와 대상(worktree 경로 또는 브랜치 참조)을 알린다.
+- 이번 PR 의 clean linked feature worktree 와 반영이 확인된 로컬 작업 브랜치, stale worktree admin entry 를 정리한다 (feature worktree 의 `.dcness-work/product-journey/` 여정 증거는 삭제 전에 default branch worktree, 없으면 원래 저장소로 복사, 같은 경로에 내용이 다른 파일이 있으면 worktree 삭제 보류). 호출한 현재 worktree 와 다른 세션이 잠근 worktree 는 지우지 않는다. dirty/non-fast-forward/분기된 로컬 기본 브랜치는 `preserved` 목록에 이유와 함께 남긴다. 상세 = [`loop-procedure.md` 머지 후 작업 폴더 정리](loop-procedure.md#머지-후-작업-폴더-정리).
+- 이미 머지된 PR 번호로 다시 실행하면 검사·머지 없이 동기화와 정리만 한다. 현재 작업 폴더에서 마감한 세션이 원래 저장소로 이동한 뒤 쓰는 경로다.
 - **base ≠ default branch PR 거부** — `pr-finalize.sh`는 merge 전에 fail-fast한다. `/impl-loop` story PR은 사용자 승인 뒤 main으로 리타겟·리베이스해야만 helper를 호출할 수 있다.
 - (예정) Test Plan 종합 — 하위 commit 들의 `## Test Plan` 자동 수집·중복 제거·PR body 갱신
 

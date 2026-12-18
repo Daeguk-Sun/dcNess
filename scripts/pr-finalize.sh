@@ -8,16 +8,19 @@
 #      (필수 검사 지정 여부와 무관. 검사가 0개인 저장소만 검사 없이 진행)
 #   2. gh pr merge --auto --merge --match-head-commit <검사한 head> (머지 또는 auto-merge 예약)
 #   3. 머지 완료 대기 (리뷰 필수 등으로 auto-merge 가 예약된 경우의 GitHub 백그라운드 lag)
-#   4. git fetch origin <default> + default branch worktree fast-forward
-#   5. clean feature worktree / stale worktree admin entry 정리
-#      (feature worktree 의 .dcness-work/product-journey/ 여정 증거는 삭제 전에 default worktree 로 복사)
+#   4. git fetch origin <default> + 기본 브랜치 갱신
+#      (기본 브랜치 worktree 가 있으면 fast-forward, 없으면 로컬 기본 브랜치 참조만 체크아웃 없이 fast-forward)
+#   5. 머지된 작업 worktree + 로컬 작업 브랜치 / stale worktree admin entry 정리
+#      (feature worktree 의 .dcness-work/product-journey/ 여정 증거는 삭제 전에 기본 브랜치 worktree,
+#       없으면 원래 저장소로 복사)
 #
 # base ≠ default branch PR은 merge 전에 거부한다. story stack PR은 사용자의 merge
 # 승인 뒤 default branch로 리타겟·리베이스한 다음 이 helper를 호출해야 한다.
 #
 # 사용:
 #   pr-finalize.sh                # current branch 의 open PR 자동 검출
-#   pr-finalize.sh <PR_NUMBER>    # 명시 PR 번호
+#   pr-finalize.sh <PR_NUMBER>    # 명시 PR 번호 (이미 머지된 PR 이면 동기화·정리만 진행)
+#   pr-finalize.sh --sweep        # 이전 작업 폴더 정리만 (세션 시작 hook 이 호출, GitHub 조회 없음)
 #
 # 안전:
 #   - 현재/대상 working tree dirty 면 강제 reset/stash 없이 preserved 목록에 이유 출력
@@ -26,8 +29,11 @@
 #
 # 멀티 worktree 호환:
 #   - default branch 가 다른 worktree 에 checkout 되어 있으면 그 worktree 를 fast-forward.
-#   - default branch worktree 가 없고 현재 worktree 가 clean 이면 현재 worktree 를 default 로 전환.
-#   - clean linked feature worktree 만 `git worktree remove` 로 정리. 호출한 현재 worktree 는 지우지 않고 preserved 로 보고.
+#   - default branch worktree 가 없으면 어떤 worktree 도 default 로 전환하지 않는다.
+#     로컬 default 브랜치가 있으면 참조만 fast-forward 하고, 분기된 커밋이 있으면 보존한다.
+#   - clean linked feature worktree 만 `git worktree remove` 로 정리하고, 반영이 확인된 로컬 작업 브랜치를 지운다.
+#     원격 브랜치는 지우지 않는다. 다른 세션이 잠근 worktree 는 보존한다.
+#   - 호출한 현재 worktree 는 지우지 않는다. 세션이 원래 저장소로 이동한 뒤 같은 PR 로 다시 실행하면 정리된다.
 #
 # stdout / stderr 분리:
 #   - stdout = 최종 1줄 (PR URL + sync/cleanup summary) — 메인 Claude / 사용자에게 필요한 정보.
@@ -46,6 +52,7 @@ MERGE_CLAIM_KEY=""
 CURRENT_WORKTREE=""
 SYNCED_DEFAULT_PATH=""
 SYNCED_DEFAULT_HEAD=""
+DEFAULT_SYNC=""
 ORIGIN_DEFAULT_HEAD=""
 CLEANED_ITEMS=""
 PRESERVED_ITEMS=""
@@ -152,8 +159,22 @@ same_path() {
   [ "$(canonical_path "$1")" = "$(canonical_path "$2")" ]
 }
 
+# 미추적 파일을 개별로 센다. 상태 조회에 실패하면 1 이상을 돌려 보존 쪽으로 판정한다.
+uncommitted_count() {
+  local out
+  if ! out=$(git -C "$1" status --porcelain --untracked-files=all 2>/dev/null); then
+    echo unknown
+    return 0
+  fi
+  if [ -z "$out" ]; then
+    echo 0
+  else
+    printf '%s\n' "$out" | wc -l | tr -d ' '
+  fi
+}
+
 worktree_is_clean() {
-  [ -z "$(git -C "$1" status --porcelain)" ]
+  [ "$(uncommitted_count "$1")" = "0" ]
 }
 
 find_worktree_by_branch() {
@@ -188,30 +209,38 @@ sync_default_worktree() {
 
   SYNCED_DEFAULT_PATH="$path"
   SYNCED_DEFAULT_HEAD=$(git -C "$path" rev-parse HEAD 2>/dev/null || true)
+  DEFAULT_SYNC="worktree:$path"
   return 0
 }
 
-switch_current_to_default_worktree() {
-  local path="$1"
-  if ! worktree_is_clean "$path"; then
-    add_preserved "$path: dirty current worktree; no default branch worktree exists, so default sync requires manual cleanup first"
+# 기본 브랜치를 쓰는 worktree 가 없으면 작업 폴더를 기본 브랜치로 바꾸지 않는다.
+# 로컬 기본 브랜치 참조만 체크아웃 없이 fast-forward 한다. 그래야 원래 저장소가 나중에
+# 기본 브랜치로 전환할 수 있다. 로컬 기본 브랜치가 없으면 만들지 않고, 분기된 커밋은 덮어쓰지 않는다.
+sync_default_ref_without_checkout() {
+  local ref="refs/heads/$DEFAULT_REF"
+  local local_head
+  if ! local_head=$(git rev-parse --verify -q "$ref"); then
+    DEFAULT_SYNC="skipped (no local $DEFAULT_REF branch)"
+    return 0
+  fi
+  if [ -z "$ORIGIN_DEFAULT_HEAD" ]; then
+    add_preserved "$ref: origin/$DEFAULT_REF unresolved; local $DEFAULT_REF not updated"
     return 1
   fi
-
-  echo "[pr-finalize] default worktree 없음 — 현재 clean worktree 를 $DEFAULT_REF 로 전환" >&2
-  if git -C "$path" show-ref --verify --quiet "refs/heads/$DEFAULT_REF"; then
-    git -C "$path" switch "$DEFAULT_REF" >&2 || {
-      add_preserved "$path: checkout conflict switching to $DEFAULT_REF"
+  if [ "$local_head" != "$ORIGIN_DEFAULT_HEAD" ]; then
+    if ! git merge-base --is-ancestor "$local_head" "$ORIGIN_DEFAULT_HEAD"; then
+      add_preserved "$ref: local $DEFAULT_REF has commits not on origin/$DEFAULT_REF; not updated (inspect git log origin/$DEFAULT_REF..$DEFAULT_REF)"
       return 1
-    }
-  else
-    git -C "$path" switch -c "$DEFAULT_REF" --track "origin/$DEFAULT_REF" >&2 || {
-      add_preserved "$path: checkout conflict creating $DEFAULT_REF from origin/$DEFAULT_REF"
+    fi
+    echo "[pr-finalize] $DEFAULT_REF 을 쓰는 worktree 없음 — $ref 만 체크아웃 없이 fast-forward" >&2
+    if ! git update-ref -m "pr-finalize: fast-forward to origin/$DEFAULT_REF" "$ref" "$ORIGIN_DEFAULT_HEAD" "$local_head"; then
+      add_preserved "$ref: update-ref failed; local $DEFAULT_REF not updated"
       return 1
-    }
+    fi
   fi
-
-  sync_default_worktree "$path"
+  DEFAULT_SYNC="ref:$ref"
+  SYNCED_DEFAULT_HEAD="$ORIGIN_DEFAULT_HEAD"
+  return 0
 }
 
 # product-acceptance 여정 증거(.dcness-work/product-journey/)는 git 이 추적하지 않아
@@ -246,46 +275,117 @@ preserve_journey_evidence() {
   return 0
 }
 
+# 폴더 안에 등록된 다른 worktree 가 있으면 참. 상위 폴더를 지우면 함께 지워진다.
+contains_other_worktree() {
+  git worktree list --porcelain | awk -v prefix="$1/" '$1 == "worktree" && index(substr($0, 10), prefix) == 1 { found = 1 } END { exit !found }'
+}
+
+main_worktree_path() {
+  git worktree list --porcelain | awk '$1 == "worktree" { print substr($0, 10); exit }'
+}
+
+worktree_lock_reason() {
+  local target
+  target=$(canonical_path "$1")
+  git worktree list --porcelain | while IFS= read -r line; do
+    case "$line" in
+      "worktree "*) current=$(canonical_path "${line#worktree }") ;;
+      locked*)
+        if [ "$current" = "$target" ]; then
+          reason="${line#locked}"
+          printf 'locked%s\n' "$reason"
+          break
+        fi
+        ;;
+    esac
+  done
+}
+
+# 작업 브랜치 끝 커밋이 머지를 확인한 커밋(merged_head)과 같을 때만 로컬 브랜치를 지운다.
+# git branch -D 는 다른 worktree 에서 체크아웃·rebase·bisect 중인 브랜치를 거부한다. 원격 브랜치는 건드리지 않는다.
+delete_merged_local_branch() {
+  local branch="$1"
+  local merged_head="$2"
+  local tip
+  if ! tip=$(git rev-parse --verify -q "refs/heads/$branch"); then
+    return 0
+  fi
+  if [ -n "$(find_worktree_by_branch "$branch")" ]; then
+    return 0
+  fi
+  if [ -n "$merged_head" ] && [ "$tip" = "$merged_head" ]; then
+    if git branch -D "$branch" >/dev/null 2>&1; then
+      add_cleaned "local branch $branch deleted (merged into $DEFAULT_REF)"
+    else
+      add_preserved "local branch $branch: git branch -D refused (in use by another worktree?); kept"
+    fi
+  else
+    add_preserved "local branch $branch: tip differs from merged PR head; kept"
+  fi
+}
+
 cleanup_merged_feature_worktree() {
   local feature_path
   local anchor
-  feature_path=$(find_worktree_by_branch "$BRANCH")
+  local main_path
+  local lock_reason
 
-  if [ "$STATE" != "MERGED" ] || [ -z "$feature_path" ] || [ "$BRANCH" = "$DEFAULT_REF" ]; then
+  if [ "$STATE" != "MERGED" ] || [ "$BRANCH" = "$DEFAULT_REF" ]; then
+    return 0
+  fi
+  feature_path=$(find_worktree_by_branch "$BRANCH")
+  if [ -z "$feature_path" ]; then
+    delete_merged_local_branch "$BRANCH" "$HEAD_SHA"
     return 0
   fi
   if [ -n "$SYNCED_DEFAULT_PATH" ] && same_path "$feature_path" "$SYNCED_DEFAULT_PATH"; then
     return 0
   fi
   if ! is_linked_worktree "$feature_path"; then
-    add_preserved "$feature_path: feature branch is not a linked worktree"
+    add_preserved "$feature_path: feature branch is checked out in the main worktree; branch switch is left to you"
+    return 0
+  fi
+  if [ -z "$HEAD_SHA" ] || [ "$(git -C "$feature_path" rev-parse HEAD 2>/dev/null || true)" != "$HEAD_SHA" ]; then
+    add_preserved "$feature_path: HEAD differs from merged PR head; kept"
+    return 0
+  fi
+  if contains_other_worktree "$feature_path"; then
+    add_preserved "$feature_path: contains another worktree; kept"
     return 0
   fi
   if ! worktree_is_clean "$feature_path"; then
-    add_preserved "$feature_path: dirty merged feature worktree"
+    add_preserved "$feature_path: dirty merged feature worktree ($(uncommitted_count "$feature_path") uncommitted files)"
     return 0
   fi
 
+  # 여정 증거 복사 대상: 기본 브랜치 worktree, 없으면 원래 저장소(main worktree).
+  main_path=$(main_worktree_path)
   anchor="$SYNCED_DEFAULT_PATH"
   if [ -z "$anchor" ]; then
     anchor=$(find_worktree_by_branch "$DEFAULT_REF")
   fi
   if [ -z "$anchor" ]; then
-    add_preserved "$feature_path: no default worktree anchor available for safe removal"
-    return 0
+    anchor="$main_path"
   fi
 
   if ! preserve_journey_evidence "$feature_path" "$anchor"; then
     return 0
   fi
 
-  # 호출 세션의 현재 worktree 를 지우면 그 세션의 cwd 가 사라진다. 삭제는 ExitWorktree 가 맡는다.
+  # 호출 세션의 현재 worktree 를 지우면 그 세션의 cwd 가 사라진다.
+  # 세션이 원래 저장소로 이동한 뒤 같은 PR 로 다시 실행하면 이 worktree 와 로컬 브랜치를 정리한다.
   if [ -n "$CURRENT_WORKTREE" ] && same_path "$CURRENT_WORKTREE" "$feature_path"; then
-    add_preserved "$feature_path: current worktree kept; remove it with ExitWorktree after confirming the merge"
+    add_preserved "$feature_path: current worktree kept; move the session to $main_path (ExitWorktree remove for an EnterWorktree session), or run: cd '$main_path' && '$SCRIPT_DIR/pr-finalize.sh' $PR"
+    return 0
+  fi
+  lock_reason=$(worktree_lock_reason "$feature_path")
+  if [ -n "$lock_reason" ]; then
+    add_preserved "$feature_path: $lock_reason; kept (owned by another session; ExitWorktree in that session removes it)"
     return 0
   fi
   if git -C "$anchor" worktree remove "$feature_path" >&2; then
     add_cleaned "$feature_path: removed merged feature worktree"
+    delete_merged_local_branch "$BRANCH" "$HEAD_SHA"
   else
     add_preserved "$feature_path: git worktree remove failed"
   fi
@@ -318,7 +418,7 @@ post_merge_sync_and_cleanup() {
   if [ -n "$default_path" ]; then
     sync_default_worktree "$default_path" || true
   else
-    switch_current_to_default_worktree "$CURRENT_WORKTREE" || true
+    sync_default_ref_without_checkout || true
   fi
 
   cleanup_merged_feature_worktree
@@ -332,7 +432,151 @@ emit_final_summary() {
   if [ -n "$SYNCED_DEFAULT_PATH" ] && [ -z "$SYNCED_DEFAULT_HEAD" ]; then
     SYNCED_DEFAULT_HEAD=$(git -C "$SYNCED_DEFAULT_PATH" rev-parse HEAD 2>/dev/null || true)
   fi
-  echo "[pr-finalize] PR #$PR merged · $PR_URL · default_path=${SYNCED_DEFAULT_PATH:-none} · HEAD=${SYNCED_DEFAULT_HEAD:-none} · origin/$DEFAULT_REF=${ORIGIN_DEFAULT_HEAD:-unknown} · cleaned=$(format_items "$CLEANED_ITEMS") · preserved=$(format_items "$PRESERVED_ITEMS")"
+  echo "[pr-finalize] PR #$PR merged · $PR_URL · default_sync=${DEFAULT_SYNC:-not updated} · HEAD=${SYNCED_DEFAULT_HEAD:-none} · origin/$DEFAULT_REF=${ORIGIN_DEFAULT_HEAD:-unknown} · cleaned=$(format_items "$CLEANED_ITEMS") · preserved=$(format_items "$PRESERVED_ITEMS")"
+}
+
+# --- 이전 작업 폴더 정리 (--sweep) ---
+# 세션 시작 hook 이 호출한다. GitHub 조회 없이 로컬 git 정보만 쓴다.
+# 정리 조건 (모두 충족해야 정리):
+#   - linked worktree 이고 호출한 현재 폴더가 아님. 기본 브랜치·detached HEAD 는 대상 아님
+#   - 브랜치 끝 커밋이 origin/<default> 에 머지 커밋으로 반영됨
+#     (origin/<default> 의 조상이면서 first-parent 줄기 위의 커밋이 아님)
+#   - 같은 이름의 원격 브랜치가 같은 커밋을 가리킴 (push 하지 않은 새 브랜치 제외)
+#   - 읽지 않은 인계 문서(.dcness-work/handoffs/next-session.md)가 없음
+#   - 잠금(git worktree lock)이 없음. Claude Code 는 세션이 쓰는 폴더를 잠그므로 잠긴 폴더는 보존
+#   - 최근 SWEEP_RECENT_MINUTES 분 안에 활동 흔적(HEAD·index·폴더 변경)이 없음
+#   - 폴더 안에 다른 worktree 가 없음
+#   - 미커밋 변경이 없음. 있으면 보존하고 위치·파일 수를 한 번만 알림
+# 작업 폴더만 지운다. 로컬 브랜치는 지우지 않는다 (브랜치 정리는 PR 마감 경로만).
+SWEEP_RECENT_MINUTES=60
+
+append_line() {
+  if [ -z "$1" ]; then
+    printf '%s' "$2"
+  else
+    printf '%s\n%s' "$1" "$2"
+  fi
+}
+
+on_first_parent_line() {
+  local tip="$1"
+  local head="$2"
+  local last
+  if [ "$tip" = "$head" ]; then
+    return 0
+  fi
+  last=$(git rev-list --first-parent "$tip..$head" | tail -1)
+  [ -n "$last" ] && [ "$(git rev-parse "$last^1" 2>/dev/null)" = "$tip" ]
+}
+
+merged_by_merge_commit() {
+  git merge-base --is-ancestor "$1" "$2" 2>/dev/null && ! on_first_parent_line "$1" "$2"
+}
+
+recently_active() {
+  local path="$1"
+  local git_dir
+  local f
+  git_dir=$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null || true)
+  for f in "$path" "$git_dir/HEAD" "$git_dir/index" "$git_dir/logs/HEAD"; do
+    if [ -e "$f" ] && [ -n "$(find "$f" -maxdepth 0 -mmin "-$SWEEP_RECENT_MINUTES" 2>/dev/null)" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+list_worktrees_tsv() {
+  git worktree list --porcelain | awk '
+    function flush() { if (path != "") printf "%s\t%s\t%s\n", path, branch, lock }
+    $1 == "worktree" { flush(); path = substr($0, 10); branch = ""; lock = "" }
+    $1 == "branch" { branch = $2; sub(/^refs\/heads\//, "", branch) }
+    $1 == "locked" { lock = ($0 == "locked") ? "locked" : substr($0, 8) }
+    END { flush() }
+  '
+}
+
+run_sweep() {
+  local origin_head main_path current anchor common_dir notice_file old_notices new_notices examined
+  local path branch lock tip count key worktrees tab
+  # GitHub 를 조회하지 않으므로 origin/HEAD 로 기본 브랜치를 확인할 수 없으면 아무것도 지우지 않는다.
+  DEFAULT_REF=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)
+  DEFAULT_REF="${DEFAULT_REF#origin/}"
+  if [ -z "$DEFAULT_REF" ]; then
+    return 0
+  fi
+  origin_head=$(git rev-parse --verify -q "origin/$DEFAULT_REF" || true)
+  if [ -z "$origin_head" ]; then
+    return 0
+  fi
+  main_path=$(main_worktree_path)
+  current=$(git rev-parse --show-toplevel)
+  anchor=$(find_worktree_by_branch "$DEFAULT_REF")
+  anchor="${anchor:-$main_path}"
+  common_dir=$(cd "$(git rev-parse --git-common-dir)" && pwd -P)
+  notice_file="$common_dir/dcness-worktree-notices"
+  old_notices=$(cat "$notice_file" 2>/dev/null || true)
+  new_notices=""
+  examined=""
+  tab="$(printf '\t')"
+  worktrees=$(list_worktrees_tsv)
+
+  while IFS="$(printf '\t')" read -r path branch lock; do
+    [ -n "$path" ] || continue
+    if same_path "$path" "$main_path" || same_path "$path" "$current"; then
+      continue
+    fi
+    if [ -z "$branch" ] || [ "$branch" = "$DEFAULT_REF" ] || [ ! -d "$path" ]; then
+      continue
+    fi
+    tip=$(git rev-parse --verify -q "refs/heads/$branch" || true)
+    if [ -z "$tip" ] || [ "$(git rev-parse --verify -q "refs/remotes/origin/$branch" || true)" != "$tip" ] \
+      || ! merged_by_merge_commit "$tip" "$origin_head"; then
+      continue
+    fi
+    if [ -n "$lock" ]; then
+      continue
+    fi
+    if recently_active "$path" || [ -e "$path/.dcness-work/handoffs/next-session.md" ]; then
+      continue
+    fi
+    if contains_other_worktree "$path"; then
+      continue
+    fi
+    examined=$(append_line "$examined" "$path")
+    count=$(uncommitted_count "$path")
+    if [ "$count" != "0" ]; then
+      key="$path$tab$tip$tab$count"
+      new_notices=$(append_line "$new_notices" "$key")
+      if ! printf '%s\n' "$old_notices" | grep -Fqx "$key"; then
+        printf '%s\n' "머지된 작업 폴더에 미커밋 변경이 있어 보존: $path (브랜치 $branch, 파일 ${count}개)"
+      fi
+      continue
+    fi
+    if ! preserve_journey_evidence "$path" "$anchor"; then
+      continue
+    fi
+    if git -C "$anchor" worktree remove "$path" >/dev/null 2>&1; then
+      printf '%s\n' "머지된 작업 폴더 정리: $path (브랜치 $branch)"
+    fi
+  done <<EOF
+$worktrees
+EOF
+
+  # 이번에 검사한 폴더의 기록만 바꾼다. 건너뛴 폴더(현재 폴더·잠금·최근 활동)의 기록은 유지한다.
+  while IFS= read -r key; do
+    [ -n "$key" ] || continue
+    if ! printf '%s\n' "$examined" | grep -Fqx "${key%%"$tab"*}"; then
+      new_notices=$(append_line "$new_notices" "$key")
+    fi
+  done <<EOF
+$old_notices
+EOF
+  if [ -n "$new_notices" ]; then
+    printf '%s\n' "$new_notices" > "$notice_file" 2>/dev/null || true
+  else
+    rm -f "$notice_file"
+  fi
 }
 
 cleanup_merge_lock() {
@@ -353,6 +597,11 @@ cleanup_merge_lock() {
   fi
 }
 trap cleanup_merge_lock EXIT
+
+if [ "$PR" = "--sweep" ]; then
+  run_sweep
+  exit 0
+fi
 
 # PR 번호 자동 검출 — current branch
 if [ -z "$PR" ]; then
@@ -385,6 +634,19 @@ if [ -z "$DEFAULT_REF" ]; then
   DEFAULT_REF=main
 fi
 require_default_base
+
+# 이미 머지된 PR 이면 검사·머지 단계를 건너뛰고 동기화와 정리만 한다.
+# 작업 폴더 안에서 마감한 세션이 원래 저장소로 이동한 뒤 같은 PR 로 다시 실행하는 경로다.
+if [ "$(gh pr view "$PR" --json state -q .state 2>/dev/null || true)" = "MERGED" ]; then
+  echo "[pr-finalize] PR #$PR 은 이미 머지됨 — 동기화와 작업 폴더 정리만 진행" >&2
+  STATE=MERGED
+  HEAD_SHA=$(gh pr view "$PR" --json headRefOid -q .headRefOid 2>/dev/null || true)
+  PR_URL=$(gh pr view "$PR" --json url -q .url 2>/dev/null || true)
+  record_pr_merged "$PR" "$PR_URL" "$HEAD_SHA"
+  post_merge_sync_and_cleanup
+  emit_final_summary
+  exit 0
+fi
 
 # working tree dirty check
 if [ -n "$(git status --porcelain)" ]; then
