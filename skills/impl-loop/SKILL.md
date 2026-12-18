@@ -125,7 +125,7 @@ prompt에는 다음만 둔다.
 - 확정된 사용자 선택이 있으면 그 선택 한 줄
 - 진본에 없는 scope/test 제약
 
-과거 transcript, review/close 절차, provider 설명, worktree 경로, `[PREVIOUS_TASKS]`를 복사하지 않는다. wrapper가 worktree와 이전 task 요약을 동적으로 합성한다. 구현 방법·assert 방식·알고리즘을 처방하지 않는다.
+과거 transcript, review/close 절차, provider 설명, worktree 경로, `[PREVIOUS_TASKS]`를 복사하지 않는다. wrapper가 worktree와 이전 task 요약을 동적으로 합성한다. chain이 `FALLBACK_TO_CLAUDE_MAIN`으로 끝났을 때만 chain이 출력한 `CHAIN CONTEXT` 블록을 build-worker prompt에 그대로 넣는다. 구현 방법·assert 방식·알고리즘을 처방하지 않는다.
 
 ### 4. one-shot launch
 
