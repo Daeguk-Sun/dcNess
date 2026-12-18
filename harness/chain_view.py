@@ -6,9 +6,9 @@
 
 성격 — **도구이지 게이트 아님**:
 
-- 입력은 task list(메인이 만든 chain task 메타) + current task index 뿐이다.
-  run state 를 읽거나 쓰지 않는 **순수 변환**이라, 미사용해도 chain 진행을
-  막지 않고 메인이 수동 rebuild 로 폴백할 수 있다 (AC: 폴백 보장).
+- 입력은 story runner state(`.dcness-work/story-run.json`) 또는 task list +
+  current task index 다. state 는 읽기만 하고 쓰지 않으므로, 미사용해도 chain
+  진행을 막지 않고 메인이 수동 rebuild 로 폴백할 수 있다 (AC: 폴백 보장).
 - 출력은 (1) 사용자 가시용 ASCII 진행 뷰 `view`, (2) 메인이 Task 시스템에
   적용할 선언적 operation 시퀀스 `operations`, (3) 비용 분기 `strategy` 다.
   메인은 그 출력을 *적용만* 하고 들여쓰기·완료/현재/예정 마킹·sub-step 펼침
@@ -49,6 +49,7 @@ __all__ = [
     "transition_operations",
     "initial_operations",
     "parse_tasks",
+    "tasks_from_state",
     "build_chain_view",
 ]
 
@@ -448,6 +449,56 @@ def parse_tasks(raw: Any) -> List[ChainTask]:
     return tasks
 
 
+def tasks_from_state(state: Any, ui_task_ids: Sequence[str] = ()) -> tuple:
+    """story runner state → (ChainTask 목록, current index).
+
+    task 순서·이름·완료 여부는 state 가 진본이다. 이름은 title(없으면 slug),
+    engine 은 build-worker(UI checkpoint 를 연 task id 는 ui-build-worker),
+    마지막 task 만 state scope(story/epic)로 마감한다.
+    current 는 story runner `next_action()` 판정을 따른다(story-pr 경계는 다음
+    task, 모두 완료면 task 총수). blocked/error 가 있거나 current 앞이 모두 완료,
+    뒤가 모두 미완료가 아니면 진행 목록으로 표현할 수 없으므로 ValueError —
+    메인은 수동 뷰로 대체한다.
+    """
+    from harness.story_runner import next_action
+
+    if not isinstance(state, dict):
+        raise ValueError("state JSON 은 객체여야 한다")
+    raw = state.get("tasks")
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("state.tasks 가 비어있다")
+    closes = "epic" if state.get("scope") == "epic" else "story"
+    tasks: List[ChainTask] = []
+    for i, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise ValueError(f"state.tasks[{i}] 는 객체여야 한다")
+        name = str(item.get("title") or item.get("slug") or "").strip()
+        if not name:
+            raise ValueError(f"state.tasks[{i}] 에 title/slug 가 없다")
+        tasks.append(
+            ChainTask(
+                name=name,
+                engine=(
+                    "ui-build-worker"
+                    if str(item.get("id")) in set(ui_task_ids)
+                    else "build-worker"
+                ),
+                closes=closes if i == len(raw) - 1 else None,
+            )
+        )
+    action = next_action(state)
+    if action.get("action") in {"blocked", "error"}:
+        raise ValueError(f"state 에 {action['action']} task 가 있어 진행 목록으로 그리지 않는다")
+    target = action.get("next_task") if action.get("action") == "story-pr" else action.get("task")
+    current = next(
+        (i for i, item in enumerate(raw) if item is target), len(tasks)
+    )
+    done = [item.get("status") == "completed" for item in raw]
+    if not all(done[:current]) or any(done[current:]):
+        raise ValueError("state task 순서와 완료 상태가 진행 목록으로 표현되지 않는다")
+    return tasks, current
+
+
 def _load_input(source: str) -> Dict[str, Any]:
     """--tasks 입력 로드. '-' 면 stdin, 아니면 파일 경로."""
     if source == "-":
@@ -479,8 +530,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="task list JSON 경로 ('-' = stdin). {tasks:[{name,engine,closes?}], current?}",
     )
     source.add_argument(
-        "--tasks-json",
-        help="task list inline JSON. 별도 파일 없이 first tool batch에서 사용.",
+        "--state",
+        help="story runner state JSON 경로. task 목록과 current 를 state 에서 읽는다.",
+    )
+    parser.add_argument(
+        "--ui-task",
+        action="append",
+        default=[],
+        help="--state 와 함께: UI checkpoint(canvas-design)를 여는 task id. 반복 가능.",
     )
     parser.add_argument(
         "--current",
@@ -508,18 +565,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        if args.tasks_json is not None:
-            data = json.loads(args.tasks_json)
-            if not isinstance(data, dict):
-                raise ValueError("입력 JSON 은 {tasks, current} 객체여야 한다")
+        if args.state is not None:
+            from pathlib import Path
+
+            from harness.story_runner import load_state
+
+            state = load_state(Path(args.state))
+            if args.current is not None or args.prev is not None:
+                raise ValueError("--state 는 current/prev 를 state 에서 계산한다")
+            tasks, current = tasks_from_state(state, args.ui_task)
         else:
             data = _load_input(args.tasks)
-        tasks = parse_tasks(data.get("tasks", []))
-        current = (
-            args.current
-            if args.current is not None
-            else int(data.get("current", 0))
-        )
+            tasks = parse_tasks(data.get("tasks", []))
+            current = (
+                args.current
+                if args.current is not None
+                else int(data.get("current", 0))
+            )
         payload = build_chain_view(
             tasks, current, prev=args.prev, initial=args.initial
         )

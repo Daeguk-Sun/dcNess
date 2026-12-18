@@ -32,50 +32,43 @@ target/AC snapshot → worktree → implementation-chain 한 호출 → worker
 진본이고, 진행 뷰는 그 상태를 사용자 UI에 투영하는 표시다. 둘은 대체 관계가
 아니다.
 
-확정된 순서의 전체 target task는
-`{"tasks":[{"name":"<task>","engine":"build-worker","closes":"story"}]}`
-형태로 한 번 만들고 run 동안 재사용한다. 별도 파일은 만들지 않고
-`chain-view --tasks-json '<json>' --compact`로 넘긴다. UI checkpoint가 있는 task만
-`engine: "ui-build-worker"`를 쓴다. `closes`는 마감 task에만 지정한다.
-epic 마감이면 값은 `"epic"`이다.
-메인이 완료·현재·예정 글리프, 들여쓰기, sub-step 또는 task 수별 다시 그리기
-전략을 다시 계산하지 않는다.
+task 목록·순서·완료 여부는 story runner state에서 읽는다. 메인은 task 목록
+JSON을 따로 만들지 않고 `chain-view --state .dcness-work/story-run.json --compact`
+를 호출한다. helper가 state에서 현재 task를 계산하고 마지막 task에 state scope의
+마감 sub-step을 붙인다. 메인이 완료·현재·예정 글리프, 들여쓰기, sub-step 또는
+task 수별 다시 그리기 전략을 다시 계산하지 않는다. UI checkpoint를 여는 task는
+`--ui-task <id>`(state의 task id, 반복 가능)를 붙여 `canvas-design` 단계를 보인다.
 
-정상 fast-start에서는 `chain-view`와 background `dcness-implementation-chain`을
-같은 assistant turn의 독립 tool batch로 발행한다. 두 호출은 서로 결과를 입력으로
-쓰지 않는다. implementation-chain은 chain-view 결과나 TaskCreate/TaskUpdate
-완료를 기다리지 않는다. batch를 지원하지 않으면 chain-view를 독립 호출하지 않는다.
-implementation-chain을 먼저 launch하고 같은 진행 메시지에
-수동 완료/현재/예정 view를 붙인다. 이후 경계도 진행 뷰 때문에
-별도 직렬 tool call을 추가하지 않는다.
-helper 결과가 돌아오면 worker가 실행되는 동안 `operations`를
-순서 그대로 Task 시스템에 적용하고 `view`를 사용자에게 진행 메시지로 표시한다.
+진행 뷰는 worker 착수를 늦추지 않는다. state는 chain이 만들므로 첫 launch와 같은
+batch에서 읽지 않는다. 각 경계에서 이미 실행하는 호출 뒤에 붙인다.
 
-호출 경계는 다음 세 곳이다.
-
-1. **chain 진입**: worktree 진입 뒤
-   `chain-view --tasks-json '<json>' --current 0 --initial --compact`와 one-shot
-   implementation-chain을 같은 첫 tool-bearing turn에 발행한다. worker launch가
-   진행 뷰 렌더를 기다리지 않는다.
-2. **task 완료마다**: task `i`를 completed로 mark하고 `next-action`을 받은 뒤
-   다음 task가 있으면 `chain-view --prev <i> --current <i+1>`과 다음
-   implementation-chain을 같은 assistant turn에 발행한다. story branch 전환이
-   필요하면 branch를 만든 직후 이 batch를 발행한다. resume처럼 사용자 Task
-   목록이 비어 있으면 `--initial`로 현재 index 전체를 다시 그린다.
+1. **chain 진입**: background implementation-chain launch 결과가 돌아오면
+   `chain-view --state .dcness-work/story-run.json --initial --compact`를 한 번
+   호출한다. worker는 이미 실행 중이다. 재개라서 사용자 Task 목록에 이 run의 진행
+   항목이 이미 있으면 그 항목을 TaskUpdate로 삭제한 뒤 이 payload를 적용한다.
+   기존 표시가 state와 어긋났어도 state 기준으로 한 벌만 남고 중복되지 않는다.
+2. **task 완료마다**: 아래 [worker task loop](#5-worker-task-loop)의
+   `mark && next-action` Bash 호출 끝에 `chain-view --state ... --compact`를 함께
+   묶는다. 직전 task 완료와 다음 task 진입을 state에서 계산한다. resume처럼
+   사용자 Task 목록이 비어 있으면 `--initial`을 붙여 현재 state 전체를 다시 그린다.
+   `action=story-pr`이면 메인이 곧바로 봉인·브랜치 전환·다음 chain 호출을 이어서
+   하므로 다음 task를 현재로 표시해도 된다. `action=done`이면 함께 나온 payload는
+   적용하지 않고 3번을 따른다.
 3. **마감 시퀀스 진입**: 마지막 build-worker가 끝나 `action=done`이면 이미
    펼쳐진 마감 task에서 `build-worker` sub-step을 completed,
-   `validation-sequence:STORY|EPIC`을 in_progress로 TaskUpdate하고 그 `view`를
+   `validation-sequence:STORY|EPIC`을 in_progress로 TaskUpdate하고 그 view를
    다시 표시한 뒤 `impl-loop-finish.md`로 이동한다. `--initial`을 기존
    Task 목록 위에 다시 적용해 중복 생성하지 않는다. 마감 시퀀스까지 PASS한
-   뒤에만 `--prev <last-index> --current <task-total>` payload를 적용해 전체
-   완료를 표시한다.
+   뒤에만 `chain-view --state ... --compact` payload를 적용해 전체 완료를 표시한다.
 
-각 payload의 `create_header`·`create_substep`은 TaskCreate, 상태 변경과 삭제는
-TaskUpdate로 적용한다. Task tool이 없거나 helper가 실패하면 같은 완료/현재/예정
-표현을 수동으로 다시 만들고 run은 계속한다. helper는 도구이지 gate가 아니며
-run state를 변경하지 않는다. 현재 run에 `journey_deferred`가 있으면 렌더된
-`view` 바로 아래에 해당 journey id 목록을 유지하고 이후 worker prompt에도
-같은 목록을 전달한다.
+helper 결과의 `operations`를 순서 그대로 Task 시스템에 적용하고 `view`를
+사용자에게 진행 메시지로 표시한다. `create_header`·`create_substep`은
+TaskCreate, 상태 변경과 삭제는 TaskUpdate로 적용한다. Task tool이 없거나
+helper가 실패하면(state가 아직 없거나 blocked/error task가 있을 때 포함) 같은 완료/현재/예정 표현을 진행
+메시지에 직접 쓰고 run은 계속한다. helper는 도구이지 gate가 아니며 run state를
+변경하지 않는다. 현재 run에 `journey_deferred`가 있으면 렌더된 `view` 바로
+아래에 해당 journey id 목록을 유지하고 이후 worker prompt에도 같은 목록을
+전달한다.
 
 ## Fast start
 
@@ -83,9 +76,8 @@ run state를 변경하지 않는다. 현재 run에 `journey_deferred`가 있으�
 
 warm handoff나 사용자 입력이 exact task path·AC snapshot pointer·slim prompt와
 feature worktree 상태를 이미 확정했으면 이 snapshot을 다시 `ls`/`find`/`cat`하지
-않는다. one-shot launch가 첫 tool-bearing turn의 독립 batch에 포함된다. 같은
-turn의 chain-view는 launch를 기다리게 하는 선행 호출이 아니다.
-worktree/default-branch 정합은 chain이 mutation 전에 검증한다.
+않는다. one-shot launch가 첫 tool-bearing turn에 포함된다. 진행 뷰는 launch 뒤에
+그린다. worktree/default-branch 정합은 chain이 mutation 전에 검증한다.
 
 1. `stories.md`의 parent epic/story issue pointer를 확인한다.
 2. 대상 issue 본문을 한 번 읽어 target GitHub issue AC snapshot을 보관한다. 진행 중 재조회하지 않는다.
@@ -203,14 +195,16 @@ mark에 쓸 commit sha를 읽을 때 worker 보고의 `JOURNEY_ENV_PREFLIGHT` �
   근거만 보고하고 같은 호출에서 구현을 계속한다. 환경 처분은 마감의 수렴 직전에
   메인이 사용자에게 1회 확인한다.
 
-성공 뒤 task commit을 mark하고 `next-action`을 같은 Bash 호출로 묶는다.
+성공 뒤 task commit mark, `next-action`, 진행 뷰 갱신을 같은 Bash 호출로 묶는다.
+진행 뷰 실패가 mark·next-action 종료 코드를 바꾸지 않도록 chain-view 실패는 흡수한다.
 
 ```bash
 "$PLUGIN_ROOT/scripts/dcness-story-runner" mark \
   --state .dcness-work/story-run.json \
   --task <id> --status completed --commit <sha> &&
 "$PLUGIN_ROOT/scripts/dcness-story-runner" next-action \
-  --state .dcness-work/story-run.json
+  --state .dcness-work/story-run.json &&
+{ "$HELPER" chain-view --state .dcness-work/story-run.json --compact || true; }
 ```
 
 - `action=task`: 다음 task용 slim prompt로 chain을 다시 호출한다. 기존 state이므로 `--init-path`는 생략하며, chain이 이전 run 종료와 새 run 시작을 같은 호출 안에서 처리한다.

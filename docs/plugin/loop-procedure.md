@@ -95,20 +95,20 @@ echo "[<entry>] run started: $RUN_ID"
 ## Step 1 — TaskCreate
 
 해당 skill 이 정의한 task list를 일괄 등록한다. `/impl`은
-[`/impl` 진행 뷰](../../skills/impl/SKILL.md#진행-뷰-task-리스트)의 고정 3개
-task를 TaskCreate/TaskUpdate로 적용한다. Task 호출은 EnterWorktree·첫 work
-action·validator·마감 호출과 같은 assistant turn의 독립 tool batch다.
-TaskCreate가 반환한 id를 쓰는 첫 TaskUpdate도 다음의 이미 필요한 work action에
-붙여 main-direct 첫 edit나 background implementation-chain을 기다리게 하지 않는다.
+[`/impl` 진행 뷰](../../skills/impl/SKILL.md#진행-뷰-task-리스트)를 따른다.
+main-direct 작업은 Task 목록을 만들지 않고, headless one-shot만 고정 3개 task를
+TaskCreate/TaskUpdate로 적용한다. Task 호출은 이미 필요한 work action과 같은
+assistant turn의 독립 tool batch로 붙여 첫 edit나 background
+implementation-chain을 기다리게 하지 않는다. Task 목록을 만들지 않은 run은 아래
+절차의 `TaskUpdate`를 건너뛰고 진행 메시지로 대신한다.
 
 `/impl-loop`의
 Task 진행 표시는 [`impl-loop` 진행 뷰](../../skills/impl-loop/SKILL.md#진행-뷰-task-리스트)가
 소유한다. story runner state와 implementation chain receipt를 실행 진본으로
-유지하면서 `dcness-helper chain-view`의 operations를 TaskCreate/TaskUpdate로
-적용한다. chain-view와 background implementation-chain은 같은 assistant turn의
-독립 tool batch이며, Task UI 적용을 기다리느라 worker 시작을 늦추지 않는다.
-batch 미지원 환경에서는 chain-view를 별도 호출하지 않고 기존 진행 메시지의
-수동 완료/현재/예정 view로 폴백해 helper 전용 tool turn을 만들지 않는다.
+유지하면서, state를 읽는 `dcness-helper chain-view --state`의 operations를
+TaskCreate/TaskUpdate로 적용한다. 진행 뷰는 worker launch 뒤와 task 완료 Bash
+호출 끝에서 갱신하므로 worker 시작을 늦추지 않는다. helper나 Task tool을 쓸 수
+없으면 진행 메시지의 수동 완료/현재/예정 view로 대체한다.
 
 ```
 TaskCreate("<agent>: <mode 또는 짧은 설명>")

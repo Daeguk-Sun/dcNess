@@ -19,7 +19,7 @@ issue 본문이 수정 대상 `app/src/main/java/com/example/send/SendQueue.kt`�
 9. Read `.../SendQueue.kt`
 10. Read `.../SendQueueTest.kt`
 
-worktree 진입부터 첫 RED test edit까지 140초가 걸렸다.
+worktree 진입부터 첫 RED test edit까지 140초가 걸렸다. 같은 issue를 다른 run에서 처리했을 때는 두 파일을 읽은 뒤 22초 만에 같은 RED test를 작성했다. 3·4번과 9번, 7번과 10번은 같은 파일을 다시 읽었고, `SendRetryPolicy.kt`와 `FakeClock`은 수정에도 테스트에도 쓰이지 않았다.
 
 ## B. RED 전 이름 규칙 확인
 
@@ -47,3 +47,7 @@ worktree 진입부터 첫 RED test edit까지 140초가 걸렸다.
 ## E. acceptance criteria 옮겨 쓰기
 
 또 다른 headless run에서 worker prompt는 대상, 확정 결정 3개, exact pointer, 검증 명령만 담아 짧았다. 다만 메인은 issue의 acceptance criteria 원문 40줄을 응답 본문으로 한 글자씩 다시 써서 prompt 파일에 넣었고, 이 부분을 쓰는 데 50초가 걸렸다.
+
+## F. 영향 범위가 불분명한 공통 함수
+
+다른 main-direct run에서 issue는 공통 함수 `formatAmount()`의 반올림 버그를 고치라고 했다. source와 테스트 경로는 정확히 적혀 있었지만, 이 함수를 쓰는 화면과 정산 코드가 어디인지는 적혀 있지 않았다. 메인은 source와 테스트를 읽은 뒤 `rg -n "formatAmount\(" src`로 호출부 다섯 곳을 찾았고, 그중 반올림 결과를 저장하는 정산 코드 두 곳을 읽었다. 그 뒤 정산 금액이 바뀌지 않는다는 회귀 테스트를 포함한 RED test를 작성했다. worktree 진입부터 첫 RED test edit까지 48초가 걸렸다.
