@@ -2343,6 +2343,36 @@ def _format_duration(duration_ms: float) -> str:
     return f"{seconds}s"
 
 
+def _dir_size_bytes(path: Path) -> tuple[int, int]:
+    """Total size and the number of entries that could not be read."""
+    total = 0
+    errors: list[OSError] = []
+    for parent, _dirs, files in os.walk(path, onerror=errors.append):
+        for name in files:
+            try:
+                total += (Path(parent) / name).lstat().st_size
+            except OSError as exc:
+                errors.append(exc)
+    return total, len(errors)
+
+
+def _format_size(size: int) -> str:
+    value = float(size)
+    for unit in ("B", "KB", "MB"):
+        if value < 1024:
+            return f"{size}B" if unit == "B" else f"{value:.1f}{unit}"
+        value /= 1024
+    return f"{value:.1f}GB"
+
+
+def _run_dir_line(result: JourneyRunResult) -> str:
+    """Run directories are kept for history, so what a run leaves adds up per run."""
+    shown = Path(result.receipt["evidence_paths"]["receipt"]).parent.as_posix()
+    size, unreadable = _dir_size_bytes(result.receipt_path.parent)
+    line = f"run_dir={shown} size={_format_size(size)}"
+    return f"{line} unreadable={unreadable}" if unreadable else line
+
+
 def _history_lines(receipt: dict[str, Any], history: dict[str, Any]) -> list[str]:
     """Lines an agent reads after each run to judge whether another run pays off."""
     uncommitted = receipt.get("uncommitted_changes")
@@ -2643,6 +2673,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     except Exception as exc:  # noqa: BLE001
         print(f"[product-journey] history unavailable: {exc}", file=sys.stderr)
         lines = []
+    try:
+        lines.append(_run_dir_line(result))
+    except Exception as exc:  # noqa: BLE001 - advisory like the history above
+        print(f"[product-journey] run_dir size unavailable: {exc}", file=sys.stderr)
     for line in lines:
         print(f"[product-journey] {line}")
     return result.exit_code
