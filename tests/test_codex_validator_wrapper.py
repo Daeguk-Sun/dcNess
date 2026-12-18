@@ -631,7 +631,12 @@ class CodexValidatorStepLifecycleTests(unittest.TestCase):
     )
 
     def _run(
-        self, *, begin_first: bool, mutation: str = ""
+        self,
+        *,
+        begin_first: bool,
+        mutation: str = "",
+        setup: str = "",
+        extra_env: dict[str, str] | None = None,
     ) -> tuple[subprocess.CompletedProcess, list[dict]]:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -645,6 +650,8 @@ class CodexValidatorStepLifecycleTests(unittest.TestCase):
                 cwd=project,
                 check=True,
             )
+            if setup:
+                subprocess.run(["/bin/sh", "-c", setup], cwd=project, check=True)
             state_base = project / ".claude" / "harness-state"
             sid, rid = "sid-lifecycle", "run-1349abcd"
             transition(
@@ -679,6 +686,7 @@ class CodexValidatorStepLifecycleTests(unittest.TestCase):
             env["CLAUDE_CODE_SESSION_ID"] = sid
             env["DCNESS_RUN_ID"] = rid
             env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
+            env.update(extra_env or {})
             result = subprocess.run(
                 [
                     str(WRAPPER),
@@ -692,6 +700,7 @@ class CodexValidatorStepLifecycleTests(unittest.TestCase):
                 env=env,
                 text=True,
                 cwd=project,
+                timeout=120,
             )
             ledger_file = state_base / ".sessions" / sid / "runs" / rid / "ledger.jsonl"
             events = []
@@ -758,6 +767,90 @@ class CodexValidatorStepLifecycleTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("changed git status", result.stderr)
         self.assertEqual(len(self._validator_events(events, "step_completed")), 0)
+
+    def test_rewriting_preexisting_change_blocks(self) -> None:
+        # 시작 전부터 수정·스테이징된 파일을 다시 고치면 git status 표시가 같아도 차단한다.
+        cases = {
+            "modified": ("printf 'dirty\\n' >> tracked.txt", "printf 'again\\n' >> tracked.txt"),
+            "staged": (
+                "printf 'dirty\\n' >> tracked.txt && git add tracked.txt",
+                "printf 'again\\n' >> tracked.txt && git add tracked.txt",
+            ),
+        }
+        for name, (setup, mutation) in cases.items():
+            with self.subTest(case=name):
+                result, events = self._run(begin_first=False, setup=setup, mutation=mutation)
+
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("BLOCKED", result.stderr)
+                self.assertEqual(len(self._validator_events(events, "step_completed")), 0)
+
+    def test_new_commit_with_clean_tree_blocks(self) -> None:
+        result, events = self._run(
+            begin_first=False,
+            mutation=(
+                "printf 'x\\n' >> tracked.txt && git add tracked.txt && "
+                "git -c user.name=v -c user.email=v@v commit -qm sneaky"
+            ),
+        )
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("BLOCKED", result.stderr)
+        self.assertEqual(len(self._validator_events(events, "step_completed")), 0)
+
+    def test_timeout_after_change_blocks_without_step_record(self) -> None:
+        # 시간 초과로 끝나도 작업 공간이 바뀌었으면 완료 기록 없이 차단한다.
+        result, events = self._run(
+            begin_first=False,
+            setup="printf 'dirty\\n' >> tracked.txt",
+            mutation="printf 'again\\n' >> tracked.txt; sleep 30",
+            extra_env={"DCNESS_CODEX_TIMEOUT": "1"},
+        )
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("BLOCKED", result.stderr)
+        self.assertEqual(len(self._validator_events(events, "step_completed")), 0)
+
+    def test_failure_or_empty_prose_after_change_reports_blocked(self) -> None:
+        # 실행 실패나 빈 응답으로 끝나도 작업 공간을 바꿨으면 차단 진단을 남긴다.
+        for name, tail in (("failure", "exit 3"), ("empty-prose", "exit 0")):
+            with self.subTest(case=name):
+                result, events = self._run(
+                    begin_first=False,
+                    setup="printf 'dirty\\n' >> tracked.txt",
+                    mutation=f"printf 'again\\n' >> tracked.txt; {tail}",
+                )
+
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("BLOCKED", result.stderr)
+                self.assertEqual(len(self._validator_events(events, "step_completed")), 0)
+
+    def test_timed_out_attempt_that_changed_files_is_not_retried(self) -> None:
+        # 재시도가 첫 시도의 변경을 되돌려도 첫 시도의 변경을 놓치지 않는다.
+        mutation = (
+            "n=$(cat .git/attempts 2>/dev/null || echo 0); n=$((n + 1)); "
+            "printf '%s' \"$n\" > .git/attempts; "
+            "if [ \"$n\" = 1 ]; then printf 'again\\n' >> tracked.txt; sleep 30; fi; "
+            "printf 'before\\ndirty\\n' > tracked.txt"
+        )
+        result, events = self._run(
+            begin_first=False,
+            setup="printf 'dirty\\n' >> tracked.txt",
+            mutation=mutation,
+            extra_env={"DCNESS_CODEX_TIMEOUT": "1"},
+        )
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("BLOCKED", result.stderr)
+        self.assertNotIn("attempt 2/2", result.stderr)
+        self.assertEqual(len(self._validator_events(events, "step_completed")), 0)
+
+    def test_untouched_preexisting_change_is_not_blocked(self) -> None:
+        result, events = self._run(begin_first=False, setup="printf 'dirty\\n' >> tracked.txt")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("BLOCKED", result.stderr)
+        self.assertEqual(len(self._validator_events(events, "step_completed")), 1)
 
     def test_staged_new_file_still_blocks(self) -> None:
         result, events = self._run(

@@ -35,8 +35,9 @@ Before Claude starts, the wrapper records begin-step <agent> [MODE] unless the
 caller already started the same agent/mode step in this run.
 
 It stores raw headless logs under the active run directory and only sends the
-final prose through end-step. If git status other than untracked ("??") lines
-changes, the wrapper exits non-zero. Untracked files that appear or
+final prose through end-step. If git status other than untracked ("??") lines,
+HEAD, staged content or tracked file content changes, or git cannot be read,
+the wrapper exits non-zero. Untracked files that appear or
 disappear are listed as UNTRACKED_REMAINING / UNTRACKED_REMOVED for the main
 session to judge.
 USAGE
@@ -171,8 +172,15 @@ if ! dcness_ensure_validator_step; then
   exit 1
 fi
 
-BEFORE_GIT_STATUS="$(dcness_validator_git_status "$PROJECT_ROOT")"
+STATUS_READ_FAILED=0
+BEFORE_GIT_STATUS="$(dcness_validator_git_status "$PROJECT_ROOT")" || STATUS_READ_FAILED=1
 BEFORE_STATUS="$(dcness_validator_blocking_lines "$BEFORE_GIT_STATUS")"
+BEFORE_FINGERPRINT="$(dcness_workspace_fingerprint "$PROJECT_ROOT")" || BEFORE_FINGERPRINT=""
+if [ "$STATUS_READ_FAILED" = "1" ] || [ -z "$BEFORE_FINGERPRINT" ]; then
+  # Without a baseline no result can be accepted, so do not start Claude.
+  echo "[dcness-claude-validator] BLOCKED: git workspace state could not be read before validation; Claude was not started." >&2
+  exit 1
+fi
 BASELINE_CLEAN=0
 if git -C "$PROJECT_ROOT" diff --quiet --no-ext-diff 2>/dev/null \
   && git -C "$PROJECT_ROOT" diff --cached --quiet --no-ext-diff 2>/dev/null; then
@@ -402,12 +410,18 @@ CLAUDE_RC=$?
   cat "$TMP_PROSE" 2>/dev/null || true
 } >> "$RAW_LOG"
 
-AFTER_GIT_STATUS="$(dcness_validator_git_status "$PROJECT_ROOT")"
+AFTER_GIT_STATUS="$(dcness_validator_git_status "$PROJECT_ROOT")" || STATUS_READ_FAILED=1
 AFTER_STATUS="$(dcness_validator_blocking_lines "$AFTER_GIT_STATUS")"
+AFTER_FINGERPRINT="$(dcness_workspace_fingerprint "$PROJECT_ROOT")" || AFTER_FINGERPRINT=""
+TRACKED_CHANGED=0
+if [ "$STATUS_READ_FAILED" = "1" ] || [ "$BEFORE_STATUS" != "$AFTER_STATUS" ] \
+  || dcness_workspace_fingerprint_changed "$BEFORE_FINGERPRINT" "$AFTER_FINGERPRINT"; then
+  TRACKED_CHANGED=1
+fi
 dcness_report_validator_untracked_change "dcness-claude-validator" "$BEFORE_GIT_STATUS" "$AFTER_GIT_STATUS" "$RAW_LOG"
 
 if [ "$CLAUDE_RC" -ne 0 ]; then
-  if [ "$BEFORE_STATUS" != "$AFTER_STATUS" ]; then
+  if [ "$TRACKED_CHANGED" = "1" ]; then
     echo "[dcness-claude-validator] BLOCKED: Claude failed after changing git status. Automatic revert is forbidden." >&2
     echo "[dcness-claude-validator] raw log: $RAW_LOG" >&2
     git -C "$PROJECT_ROOT" status --short >&2 || true
@@ -427,7 +441,7 @@ if [ "$CLAUDE_RC" -ne 0 ]; then
 fi
 
 if [ ! -s "$TMP_PROSE" ]; then
-  if [ "$BEFORE_STATUS" != "$AFTER_STATUS" ]; then
+  if [ "$TRACKED_CHANGED" = "1" ]; then
     echo "[dcness-claude-validator] BLOCKED: Claude changed git status but produced empty prose." >&2
     echo "[dcness-claude-validator] raw log: $RAW_LOG" >&2
     git -C "$PROJECT_ROOT" status --short >&2 || true
@@ -437,7 +451,7 @@ if [ ! -s "$TMP_PROSE" ]; then
   exit 1
 fi
 
-if [ "$BEFORE_STATUS" != "$AFTER_STATUS" ]; then
+if [ "$TRACKED_CHANGED" = "1" ]; then
   echo "[dcness-claude-validator] BLOCKED: Claude run changed git status. Automatic revert is forbidden." >&2
   echo "[dcness-claude-validator] raw log: $RAW_LOG" >&2
   git -C "$PROJECT_ROOT" status --short >&2 || true

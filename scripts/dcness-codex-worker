@@ -258,16 +258,8 @@ print(json.dumps(roots, ensure_ascii=False))
   CODEX_WRITABLE_ROOTS_CONFIG="sandbox_workspace_write.writable_roots=$CODEX_WRITABLE_ROOTS_TOML"
 fi
 
-git_status_without_harness_state() {
-  git -C "$PROJECT_ROOT" status --porcelain=v1 -uall 2>/dev/null \
-    | sed '/^.. \.claude\/harness-state\//d' \
-    | sed '/^.. \.dcness-work\/headless-logs\//d' \
-    | sed '/^.. \.dcness-work\/provider-failure-cache\//d' \
-    | sed '/^.. \.dcness-work\/story-run/d' || true
-}
-
-BEFORE_STATUS="$(git_status_without_harness_state)"
 BEFORE_HEAD="$(git -C "$PROJECT_ROOT" rev-parse --verify HEAD 2>/dev/null || true)"
+BEFORE_FINGERPRINT="$(dcness_workspace_fingerprint "$PROJECT_ROOT" untracked)" || BEFORE_FINGERPRINT=""
 GUARD_BASE_HEAD="${DCNESS_MUTATION_BASE_HEAD:-$BEFORE_HEAD}"
 if [ -n "$GUARD_BASE_HEAD" ]; then
   case "$GUARD_BASE_HEAD" in
@@ -293,6 +285,7 @@ DETECTED_PERMISSION_RECEIPT=""
 emit_provider_failure() {
   local rc="$1"
   local cause="${2:-}"
+  local changed="${3:-}"
   local args=()
   [ -n "$PROVIDER_FAILURE_FILE" ] || return 0
   args=(
@@ -307,6 +300,11 @@ emit_provider_failure() {
   fi
   if [ -n "$DETECTED_PERMISSION_RECEIPT" ]; then
     args+=(--permission-receipt "$DETECTED_PERMISSION_RECEIPT")
+  fi
+  # A worker that could not read the workspace before the run cannot tell
+  # that nothing changed.
+  if [ "$changed" = "changed" ] || [ -z "$BEFORE_FINGERPRINT" ]; then
+    args+=(--workspace-changed)
   fi
   PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
     python3 -m harness.provider_failure_cache "${args[@]}" >/dev/null 2>&1 || true
@@ -536,10 +534,11 @@ with open(prompt, "rb") as stdin, open(log, "ab") as raw:
 ' "$CODEX_TIMEOUT" "$CODEX_IDLE_TIMEOUT" "$PROJECT_ROOT" "$TMP_PROMPT" "$RAW_LOG" "$TMP_PROSE" "$TMP_FAILURE_CAUSE" "${CODEX_CMD[@]}" "${CODEX_ARGS[@]}"
 }
 
+# The fingerprint covers git status, HEAD and content; a failed read counts
+# as changed.
 workspace_changed() {
-  AFTER_STATUS="$(git_status_without_harness_state)"
-  AFTER_HEAD="$(git -C "$PROJECT_ROOT" rev-parse --verify HEAD 2>/dev/null || true)"
-  [ "$BEFORE_STATUS" != "$AFTER_STATUS" ] || [ "$BEFORE_HEAD" != "$AFTER_HEAD" ]
+  AFTER_FINGERPRINT="$(dcness_workspace_fingerprint "$PROJECT_ROOT" untracked)" || AFTER_FINGERPRINT=""
+  dcness_workspace_fingerprint_changed "$BEFORE_FINGERPRINT" "$AFTER_FINGERPRINT"
 }
 
 record_boundary_block() {
@@ -579,7 +578,7 @@ CODEX_RC=$?
 if [ "$CODEX_RC" -ne 0 ]; then
   FAILURE_CAUSE="$(cat "$TMP_FAILURE_CAUSE" 2>/dev/null || true)"
   if workspace_changed; then
-    emit_provider_failure "$CODEX_RC" "$FAILURE_CAUSE"
+    emit_provider_failure "$CODEX_RC" "$FAILURE_CAUSE" changed
     echo "[dcness-codex-worker] RECOVERY_REQUIRED: Codex failed after changing workspace. Diff preserved; cross-provider fallback/revert is forbidden." >&2
     echo "[dcness-codex-worker] raw log: $RAW_LOG" >&2
     git -C "$PROJECT_ROOT" status --short >&2 || true
@@ -592,13 +591,14 @@ fi
 
 if [ ! -s "$TMP_PROSE" ]; then
   printf '\n[dcness-codex-worker] empty final prose\n' >> "$RAW_LOG"
-  emit_provider_failure 1 empty_output
   if workspace_changed; then
+    emit_provider_failure 1 empty_output changed
     echo "[dcness-codex-worker] RECOVERY_REQUIRED: Codex changed workspace but produced empty prose. Diff preserved." >&2
     echo "[dcness-codex-worker] raw log: $RAW_LOG" >&2
     git -C "$PROJECT_ROOT" status --short >&2 || true
     exit 1
   fi
+  emit_provider_failure 1 empty_output
   echo "[dcness-codex-worker] Codex produced empty prose; raw log: $RAW_LOG" >&2
   exit 1
 fi

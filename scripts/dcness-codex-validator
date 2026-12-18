@@ -177,8 +177,15 @@ if ! dcness_ensure_validator_step; then
   exit 1
 fi
 
-BEFORE_GIT_STATUS="$(dcness_validator_git_status "$PROJECT_ROOT")"
+STATUS_READ_FAILED=0
+BEFORE_GIT_STATUS="$(dcness_validator_git_status "$PROJECT_ROOT")" || STATUS_READ_FAILED=1
 BEFORE_STATUS="$(dcness_validator_blocking_lines "$BEFORE_GIT_STATUS")"
+BEFORE_FINGERPRINT="$(dcness_workspace_fingerprint "$PROJECT_ROOT")" || BEFORE_FINGERPRINT=""
+if [ "$STATUS_READ_FAILED" = "1" ] || [ -z "$BEFORE_FINGERPRINT" ]; then
+  # Without a baseline no result can be accepted, so do not start Codex.
+  echo "[dcness-codex-validator] BLOCKED: git workspace state could not be read before validation; Codex was not started." >&2
+  exit 1
+fi
 BASELINE_CLEAN=0
 if git -C "$PROJECT_ROOT" diff --quiet --no-ext-diff 2>/dev/null \
   && git -C "$PROJECT_ROOT" diff --cached --quiet --no-ext-diff 2>/dev/null; then
@@ -383,6 +390,7 @@ CODEX_RC=0
 TIMED_OUT=0
 CODEX_FAILED=0
 TIMEOUT_CAUSE=""
+ATTEMPT_CHANGED=0
 while [ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]; do
   : > "$TMP_PROSE"
   : > "$TMP_FAILURE_CAUSE"
@@ -400,6 +408,13 @@ while [ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]; do
       echo "[dcness-codex-validator] codex exec total timeout after ${CODEX_TIMEOUT}s; timed out after ${CODEX_TIMEOUT}s (attempt ${ATTEMPT}/${MAX_ATTEMPTS}); raw log: $RAW_LOG" >&2
     fi
     if [ "$ATTEMPT" -lt "$MAX_ATTEMPTS" ]; then
+      # A retry would read files the timed-out attempt changed; block instead.
+      RETRY_FINGERPRINT="$(dcness_workspace_fingerprint "$PROJECT_ROOT")" || RETRY_FINGERPRINT=""
+      if dcness_workspace_fingerprint_changed "$BEFORE_FINGERPRINT" "$RETRY_FINGERPRINT"; then
+        ATTEMPT_CHANGED=1
+        TIMED_OUT=1
+        break
+      fi
       ATTEMPT=$((ATTEMPT + 1))
       continue
     fi
@@ -413,9 +428,26 @@ done
 
 # Report untracked changes on every exit path so a retry does not hide files
 # the failed attempt left behind.
-AFTER_GIT_STATUS="$(dcness_validator_git_status "$PROJECT_ROOT")"
+AFTER_GIT_STATUS="$(dcness_validator_git_status "$PROJECT_ROOT")" || STATUS_READ_FAILED=1
 AFTER_STATUS="$(dcness_validator_blocking_lines "$AFTER_GIT_STATUS")"
+AFTER_FINGERPRINT="$(dcness_workspace_fingerprint "$PROJECT_ROOT")" || AFTER_FINGERPRINT=""
+TRACKED_CHANGED=0
+if [ "$ATTEMPT_CHANGED" = "1" ] || [ "$STATUS_READ_FAILED" = "1" ] || [ "$BEFORE_STATUS" != "$AFTER_STATUS" ] \
+  || dcness_workspace_fingerprint_changed "$BEFORE_FINGERPRINT" "$AFTER_FINGERPRINT"; then
+  TRACKED_CHANGED=1
+fi
 dcness_report_validator_untracked_change "dcness-codex-validator" "$BEFORE_GIT_STATUS" "$AFTER_GIT_STATUS" "$RAW_LOG"
+# A changed workspace blocks on every exit path (failure, timeout, empty or
+# normal prose), before any step record.
+if [ "$TRACKED_CHANGED" = "1" ]; then
+  if [ -s "$TMP_PROSE" ]; then
+    dcness_append_final_prose_to_raw_log "CODEX OUTPUT-LAST-MESSAGE" "$TMP_PROSE" "$RAW_LOG"
+  fi
+  echo "[dcness-codex-validator] BLOCKED: Codex run changed git status. Automatic revert is forbidden." >&2
+  echo "[dcness-codex-validator] raw log: $RAW_LOG" >&2
+  git -C "$PROJECT_ROOT" status --short >&2 || true
+  exit 1
+fi
 if [ "$CODEX_FAILED" = "1" ]; then
   exit 1
 fi
@@ -436,13 +468,6 @@ if [ ! -s "$TMP_PROSE" ]; then
   exit 1
 fi
 dcness_append_final_prose_to_raw_log "CODEX OUTPUT-LAST-MESSAGE" "$TMP_PROSE" "$RAW_LOG"
-
-if [ "$BEFORE_STATUS" != "$AFTER_STATUS" ]; then
-  echo "[dcness-codex-validator] BLOCKED: Codex run changed git status. Automatic revert is forbidden." >&2
-  echo "[dcness-codex-validator] raw log: $RAW_LOG" >&2
-  git -C "$PROJECT_ROOT" status --short >&2 || true
-  exit 1
-fi
 
 if [ "$BASELINE_CLEAN" = "1" ]; then
   if ! git -C "$PROJECT_ROOT" diff --quiet --no-ext-diff \
