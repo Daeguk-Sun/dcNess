@@ -205,6 +205,8 @@ chain은 `headless-chain`(Codex headless → Claude headless → Claude main), `
 
 `/impl-loop`는 single/chain 모두 implementation chain에 `--chain-state`와 전체 `--init-path`를 넘긴다. chain이 missing state를 story runner로 한 번 초기화하고, 같은 task 목록·project root 재호출은 기존 state를 재사용한다. state의 `chain_id`가 수명 진본이며 cache sidecar는 같은 state 디렉터리의 `provider-failure-cache/<chain_id>.json`이다. 완료 chain은 cache를 소비하지 않으며 archive/force init 시 기존 sidecar를 무효화한다. state의 `project_root`가 현재 project/worktree와 다르면 provider fork 전에 거부한다.
 
+인증·설정 오류는 작업 출력이 없고 CLI의 표준 오류에 시작 실패 원인만 있을 때 기록합니다. Codex의 표준 출력과 최종 답변, Claude의 이벤트가 있으면 다음 작업에서 다시 시도합니다. 테스트 로그나 답변에 인용된 문구로는 다음 호출을 생략하지 않습니다. 실행기가 명시한 실패 원인을 우선합니다.
+
 worker가 `DCNESS_PROVIDER_FAILURE_FILE` 내부 JSON으로 전달하는 failure category 중 `cli_missing`, `auth_unavailable`, `config_unavailable`만 같은 chain에서 재시도 가치가 없는 cacheable capability 실패다. `timeout`, `idle_timeout`, `empty_output`, `boundary_violation`, `tdd_guard`, `interrupt`, `network_transient`, 그 밖의 `provider_error`와 agent의 구현/검증 결론은 cache하지 않는다. chain은 workspace/HEAD 불변을 다시 확인한 뒤에만 cache를 기록한다. cache hit 진단에는 provider, category, 최초 실패 `first_raw_log`, `scope=chain:<chain_id>`와 현재 skip log가 남는다.
 
 기본 routing 결과는 `--provider-provenance routing`으로 전달한다. 사용자가 provider를 직접 골랐으면 `--provider-provenance explicit`으로 호출해 기존 cache를 우회하며, Codex permission retry도 cache를 우회한다. 우회 실행이 성공하면 해당 provider의 오래된 cache entry를 지운다. `--provider`를 주고 provenance를 생략한 호출은 안전하게 `explicit`으로 간주한다.

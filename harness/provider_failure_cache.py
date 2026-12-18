@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator, Sequence
+from typing import Any, BinaryIO, Iterator, Sequence
 
 
 CACHEABLE_CATEGORIES = frozenset(
@@ -131,6 +131,89 @@ def _cache_lock(cache_path: Path, *, exclusive: bool) -> Iterator[None]:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
+class WorkerDiagnostics:
+    """Keep stderr distinct while still forwarding it to the live transcript."""
+
+    def __init__(self, stderr: BinaryIO, raw: BinaryIO) -> None:
+        self.stderr = stderr
+        self.raw = raw
+        self.copied = 0
+        self.start = raw.tell()
+        self.copy_failed = False
+
+    def forward(self) -> None:
+        if self.copy_failed:
+            return
+        try:
+            self._copy()
+        except OSError as exc:
+            # The worker still owns the child. Supervise it normally through
+            # completion or timeout, but never classify a partial diagnostic.
+            self.copy_failed = True
+            print(f"Cannot copy worker stderr: {exc}", file=sys.stderr)
+
+    def _copy(self) -> None:
+        # Read a snapshot without moving the offset shared with the child.
+        end = os.fstat(self.stderr.fileno()).st_size
+        while self.copied < end:
+            data = os.pread(self.stderr.fileno(), min(65536, end - self.copied), self.copied)
+            if not data:
+                break
+            # Both workers flush the header before forwarding. Write directly
+            # so closing the transcript cannot retry a failed buffered copy.
+            written = os.write(self.raw.fileno(), data)
+            if not written:
+                raise OSError("Cannot append worker stderr")
+            self.copied += written
+
+    def record_startup_failure(self, marker: str, fork: bytes, task_output: str) -> None:
+        # Codex also sends stdout to raw. Claude sends it to the event stream.
+        if self.copy_failed or self.raw.tell() != self.start + len(fork) + self.copied:
+            return
+        try:
+            has_output = os.stat(task_output).st_size > 0
+        except OSError:
+            return
+        if has_output or not 0 < self.copied <= 4096:
+            return
+        cause = startup_failure(os.pread(self.stderr.fileno(), self.copied, 0))
+        if cause:
+            Path(marker).write_text(cause, encoding="utf-8")
+
+
+def startup_failure(stderr: bytes) -> str:
+    """Only a standalone CLI diagnostic before any task output is conclusive."""
+    message = stderr.decode("utf-8", errors="replace").strip().lower()
+    if message.removeprefix("401 unauthorized: ") in {
+        "401 unauthorized",
+        "authentication required: not logged in",
+        "authentication required",
+        "not logged in",
+        "invalid api key",
+        "api key is missing",
+        "api key not set",
+    }:
+        return "auth_unavailable"
+    # A generic load error can come from a transient dependency. Require
+    # a standalone diagnostic or evidence of invalid local configuration.
+    if message in {
+        "failed to load configuration",
+        "invalid configuration",
+        "malformed config",
+        "failed to parse config",
+        "configuration parse error",
+    } or re.fullmatch(
+        r"(?:failed to load configuration|error loading config(?:uration)?): "
+        r"(?:malformed config|invalid configuration|configuration parse error|"
+        r"[^\r\n]+\.toml:\d+(?::\d+)?: "
+        r"(?:unclosed (?:array|table|string)|invalid (?:key|value|string)|duplicate key)"
+        r"(?:, expected [^\r\n]+)?)",
+        message,
+    ):
+        return "config_unavailable"
+    return ""
+
+
 def classify_failure(
     *,
     provider: str,
@@ -150,27 +233,8 @@ def classify_failure(
     except OSError:
         text = ""
 
-    auth_patterns = (
-        "authentication required",
-        "not logged in",
-        "unauthorized",
-        "invalid api key",
-        "api key is missing",
-        "api key not set",
-    )
-    if any(pattern in text for pattern in auth_patterns):
-        return "auth_unavailable"
-
-    config_patterns = (
-        "failed to load configuration",
-        "invalid configuration",
-        "malformed config",
-        "failed to parse config",
-        "configuration parse error",
-    )
-    if any(pattern in text for pattern in config_patterns):
-        return "config_unavailable"
-
+    # The raw transcript mixes prompts, tool output, prose and diagnostics.
+    # It may refine a retryable error but never disable a provider.
     network_patterns = (
         "connection reset",
         "connection refused",
