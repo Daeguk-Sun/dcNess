@@ -190,7 +190,9 @@ def startup_failure(stderr: bytes) -> str:
     } or re.fullmatch(
         r"(?:failed to load configuration|error loading config(?:uration)?): "
         r"(?:malformed config|invalid configuration|configuration parse error|"
-        r"[^\r\n]+\.toml:\d+(?::\d+)?: [^\r\n]+)",
+        r"[^\r\n]+\.toml:\d+(?::\d+)?: "
+        r"(?:unclosed (?:array|table|string)|invalid (?:key|value|string)|duplicate key)"
+        r"(?:, expected [^\r\n]+)?)",
         message,
     ):
         return "config_unavailable"

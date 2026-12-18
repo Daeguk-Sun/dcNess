@@ -81,6 +81,10 @@ class ProviderFailureCacheStateTests(unittest.TestCase):
         )
         self.assertEqual(startup_failure(b"401 Unauthorized: authentication required"), "auth_unavailable")
         self.assertEqual(startup_failure(b"Failed to load configuration: connection reset by peer"), "")
+        self.assertEqual(
+            startup_failure(b"Error loading configuration: /tmp/config.toml:1:12: connection reset by peer"),
+            "",
+        )
         self.assertEqual(startup_failure(b"test authentication required"), "")
         self.assertEqual(startup_failure(b"not logged in\nconnection reset"), "")
         self.assertEqual(
@@ -362,6 +366,8 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
             ("mixed", 'example: "Authentication required: not logged in"', "provider_error"),
             ("mixed", "exec\nFailed to load configuration: malformed config", "provider_error"),
             ("mixed", "Failed to load configuration: connection reset by peer", "network_transient"),
+            ("mixed", "Error loading configuration: /tmp/config.toml:1:12: connection reset by peer",
+             "network_transient"),
             ("quoted", "", "provider_error"),
         ):
             with self.subTest(log=log), tempfile.TemporaryDirectory() as td:
@@ -406,6 +412,30 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
                 cacheable = expected.endswith("_unavailable")
                 self.assertEqual("PROVIDER_CACHE_HIT" in second.stderr, cacheable, second.stderr)
                 self.assertEqual(self._count(fixture["claude_calls"]), 1 if cacheable else 2)
+
+    def test_log_copy_failure_stops_the_child_before_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            fixture = self._fixture(tmp)
+            (tmp / "sitecustomize.py").write_text(
+                "import os, sys\n"
+                "if sys.argv[0] == '-c':\n"
+                "    def fail(*args): raise OSError('simulated read error')\n"
+                "    os.pread = fail\n"
+            )
+            fixture["env"].update(PYTHONPATH=td, CHILD_PID=str(tmp / "child"))
+            _write_executable(tmp / "bin/codex", """\
+                #!/bin/sh
+                if [ "$1" = "--help" ]; then exit 0; fi
+                cat >/dev/null
+                echo $$ > "$CHILD_PID"
+                echo 'diagnostic' >&2
+                sleep 8
+            """)
+            result = self._run(fixture)
+            self.assertEqual(self._count(fixture["claude_calls"]), 1, result.stderr)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int((tmp / "child").read_text()), 0)
 
     def test_missing_cli_is_cached_for_the_rest_of_the_chain(self) -> None:
         with tempfile.TemporaryDirectory() as td:
