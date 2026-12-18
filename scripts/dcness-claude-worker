@@ -424,10 +424,7 @@ def terminate(exit_code):
         except ProcessLookupError:
             pass
         proc.wait()
-    try:
-        diagnostics.forward()
-    except OSError as exc:
-        print(f"Cannot copy worker stderr: {exc}", file=sys.stderr)
+    diagnostics.forward()
     sys.exit(exit_code)
 
 with open(prompt, "rb") as stdin, os.fdopen(os.open(events, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as stdout, open(log, "ab") as raw, tempfile.TemporaryFile() as errors:
@@ -458,15 +455,7 @@ with open(prompt, "rb") as stdin, os.fdopen(os.open(events, os.O_WRONLY | os.O_C
 
     while True:
         rc = proc.poll()
-        try:
-            diagnostics.forward()
-        except OSError:
-            # Never return control to the chain with an unsupervised child.
-            if rc is None:
-                terminate(1)
-            # Completed stdout events are independent of the stderr copy.
-            if rc:
-                sys.exit(rc)
+        diagnostics.forward()
         if rc is not None:
             if rc > 0 and rc not in (124, 130, 143, 241, 254):
                 diagnostics.record_startup_failure(failure_cause, fork, events)

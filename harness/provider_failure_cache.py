@@ -139,8 +139,20 @@ class WorkerDiagnostics:
         self.raw = raw
         self.copied = 0
         self.start = raw.tell()
+        self.copy_failed = False
 
     def forward(self) -> None:
+        if self.copy_failed:
+            return
+        try:
+            self._copy()
+        except OSError as exc:
+            # The worker still owns the child. Supervise it normally through
+            # completion or timeout, but never classify a partial diagnostic.
+            self.copy_failed = True
+            print(f"Cannot copy worker stderr: {exc}", file=sys.stderr)
+
+    def _copy(self) -> None:
         # Read a snapshot without moving the offset shared with the child.
         end = os.fstat(self.stderr.fileno()).st_size
         while self.copied < end:
@@ -156,7 +168,7 @@ class WorkerDiagnostics:
 
     def record_startup_failure(self, marker: str, fork: bytes, task_output: str) -> None:
         # Codex also sends stdout to raw. Claude sends it to the event stream.
-        if self.raw.tell() != self.start + len(fork) + self.copied:
+        if self.copy_failed or self.raw.tell() != self.start + len(fork) + self.copied:
             return
         try:
             has_output = os.stat(task_output).st_size > 0

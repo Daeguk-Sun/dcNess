@@ -422,7 +422,7 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
             "    os.pread = fail\n"
         )
 
-    def test_log_copy_failure_stops_the_child_before_fallback(self) -> None:
+    def test_log_copy_failure_waits_for_the_child_before_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             fixture = self._fixture(tmp)
@@ -434,10 +434,13 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
                 cat >/dev/null
                 echo $$ > "$CHILD_PID"
                 echo 'diagnostic' >&2
-                sleep 8
+                sleep 2
+                touch "$CHILD_PID.done"
+                exit 1
             """)
             result = self._run(fixture)
             self.assertEqual(self._count(fixture["claude_calls"]), 1, result.stderr)
+            self.assertTrue((tmp / "child.done").exists(), result.stderr)
             with self.assertRaises(ProcessLookupError):
                 os.kill(int((tmp / "child").read_text()), 0)
 
@@ -445,11 +448,16 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             fixture = self._fixture(tmp)
-            # Exercise a persistent append error after the child has exited.
+            # The child exits successfully between the first poll and the copy.
             (tmp / "sitecustomize.py").write_text(
                 "import os, subprocess, sys\n"
                 "if sys.argv[0] == '-c':\n"
-                "    subprocess.Popen.poll = subprocess.Popen.wait\n"
+                "    poll = subprocess.Popen.poll\n"
+                "    def first_poll(proc):\n"
+                "        subprocess.Popen.poll = poll\n"
+                "        proc.wait()\n"
+                "        return None\n"
+                "    subprocess.Popen.poll = first_poll\n"
                 "    write = os.write\n"
                 "    def append(fd, data):\n"
                 "        if data == b'diagnostic\\n':\n"
