@@ -163,5 +163,44 @@ class AcceptanceSkillContractTests(unittest.TestCase):
         self.assertIn("제품 검수", positioning)
 
 
+class LastStoryEpicCloseContractTests(unittest.TestCase):
+    """story 를 세션마다 하나씩 마감해도 마지막 story 에서 Epic 마감이 시작되는 계약."""
+
+    def setUp(self) -> None:
+        self.finish = (ROOT / "skills" / "impl-loop" / "impl-loop-finish.md").read_text(encoding="utf-8")
+        self.acceptance = (ROOT / "skills" / "acceptance" / "SKILL.md").read_text(encoding="utf-8")
+
+    def test_last_story_is_judged_by_stories_and_sub_issues_not_run_scope(self) -> None:
+        section = self.finish.split("## Epic 마지막 Story 판정", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("sub_issues", section)
+        self.assertIn("`stories.md`", section)
+        self.assertIn("`scope`로 정하지 않는다", section)
+        self.assertIn("빠진 issue 번호를 보고", section)
+        self.assertIn("EPIC_ACCEPTANCE", section)
+
+    def test_held_epic_close_keeps_story_pr_and_resumes_with_acceptance(self) -> None:
+        section = self.finish.split("## Epic 마지막 Story 판정", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("`Closes #story`만", section)
+        self.assertIn("STORY_ACCEPTANCE", section)
+        self.assertIn("Epic issue 본문은 체크하지 않고", section)
+        self.assertIn("/acceptance epic", section)
+        self.assertIn("story PR을 다시 만들지 않으며", section)
+        self.assertIn("/next-work", section)
+
+    def test_representative_flow_is_triggered_by_last_story_judgment(self) -> None:
+        flow = self.finish.split("## 대표 사용자 흐름과 Epic 결과 요약", 1)[1]
+        self.assertIn("(#epic-마지막-story-판정)", flow.split("###", 1)[0])
+
+    def test_epic_issue_receives_result_and_single_close_trailer(self) -> None:
+        audit = self.finish.split("## target GitHub issue AC close audit", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("Epic issue도 대상", audit)
+        self.assertIn("QA PR에만, 없으면 마지막 story PR에만", audit)
+        resume = self.acceptance.split("### story를 모두 머지한 뒤 Epic 마감 재개", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("story PR은 다시 만들지 않는다", resume)
+        self.assertIn("남은 검수 항목", resume)
+        self.assertIn("다시 해 통과했을 때만", resume)
+        self.assertIn("--require-complete", resume)
+
+
 if __name__ == "__main__":
     unittest.main()

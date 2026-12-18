@@ -1735,5 +1735,136 @@ class NextWorkStoryGroupPhaseTests(unittest.TestCase):
         self.assertIn(401, story_numbers)
 
 
+
+class NextWorkEpicCloseTests(unittest.TestCase):
+    """story 를 모두 닫았는데 epic 이 열려 있으면 검수 남음과 종료만 남음을 구분해 보여 준다."""
+
+    SLUG = "epic-04-delta"
+
+    def _root(self, td: str, story_numbers: list[int]) -> Path:
+        root = Path(td)
+        epic_dir = root / "docs" / "epics" / self.SLUG
+        epic_dir.mkdir(parents=True)
+        lines = ["# Epic 4", "", "**GitHub Epic Issue:** [#500](https://x/500)", ""]
+        for index, number in enumerate(story_numbers, start=1):
+            lines += [f"### Story {index} — s{index}", "", f"**GitHub Issue:** [#{number}](https://x/{number})", ""]
+        (epic_dir / "stories.md").write_text("\n".join(lines), encoding="utf-8")
+        return root
+
+    def _epic(self, body: str) -> dict:
+        return {
+            "number": 500,
+            "title": "[epic] Delta",
+            "body": body,
+            "labels": [{"name": "epic"}, {"name": self.SLUG}],
+            "url": "https://github.com/o/r/issues/500",
+        }
+
+    def _story(self, number: int, *, label: bool = True) -> dict:
+        labels = [{"name": "story"}] + ([{"name": self.SLUG}] if label else [])
+        return {"number": number, "title": f"story {number}", "body": "", "labels": labels}
+
+    def _select(self, issues: list, root, sub_issues: dict | None = None) -> list:
+        root_arg = json.dumps(str(root)) if root else "null"
+        return run_node(
+            f"lifecycle.selectEpicCloseCandidates({json.dumps(issues)}, {root_arg}, "
+            f"{json.dumps(sub_issues or {})})"
+        )
+
+    def test_open_or_unreadable_sub_issues_keep_epic_out(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = self._root(td, [501])
+            epic = self._epic("**Acceptance criteria:**\n- [x] [command] a\n")
+            self.assertEqual([], self._select([epic], root, {"500": [509]}))
+            self.assertEqual([], self._select([epic], root, {"500": None}))
+            self.assertEqual(1, len(self._select([epic], root, {"500": []})))
+
+    def test_only_acceptance_criteria_section_is_counted(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = self._root(td, [501])
+            body = (
+                "**Goal:**\n- [x] 다른 체크\n\n"
+                "**Acceptance criteria:**\n- [x] [command] A\n+ [ ] [command] B\n"
+            )
+            result = self._select([self._epic(body)], root)
+            self.assertEqual("acceptance", result[0]["state"])
+            self.assertEqual(1, result[0]["uncheckedCriteria"])
+            only_other = self._select([self._epic("**Goal:**\n- [x] 다른 체크\n")], root)
+            self.assertEqual("acceptance", only_other[0]["state"])
+
+    def test_unchecked_epic_criteria_means_acceptance_remains(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = self._root(td, [501, 502, 503])
+            body = "**Acceptance criteria:**\n- [ ] [command] 대표 흐름\n- [x] [agent-read] 문서\n"
+            result = self._select([self._epic(body)], root)
+            self.assertEqual(1, len(result))
+            self.assertEqual("acceptance", result[0]["state"])
+            self.assertEqual(1, result[0]["uncheckedCriteria"])
+
+    def test_all_checked_epic_criteria_means_only_close_remains(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = self._root(td, [501, 502])
+            body = "**Acceptance criteria:**\n- [x] [command] 대표 흐름\n- [X] [agent-read] 문서\n"
+            result = self._select([self._epic(body)], root)
+            self.assertEqual("close-only", result[0]["state"])
+
+    def test_checked_criterion_without_verification_class_is_not_close_only(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = self._root(td, [501])
+            body = "**Acceptance criteria:**\n- [x] 대표 흐름\n"
+            result = self._select([self._epic(body)], root)
+            self.assertEqual("acceptance", result[0]["state"])
+            self.assertTrue(result[0]["auditIncomplete"])
+
+    def test_epic_without_checklist_is_not_treated_as_close_only(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = self._root(td, [501])
+            result = self._select([self._epic("목표만 있음\n")], root)
+            self.assertEqual("acceptance", result[0]["state"])
+
+    def test_open_labeled_story_keeps_epic_out_of_close_section(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = self._root(td, [501, 502])
+            result = self._select([self._epic("- [x] [command] a\n"), self._story(502)], root)
+            self.assertEqual([], result)
+
+    def test_open_story_listed_only_in_stories_md_keeps_epic_open(self) -> None:
+        """sub-issue/label 연결이 빠진 추가 story 도 stories.md 에 있으면 열린 story 로 본다."""
+        with tempfile.TemporaryDirectory() as td:
+            root = self._root(td, [501, 502, 504])
+            issues = [self._epic("- [x] [command] a\n"), self._story(504, label=False)]
+            self.assertEqual([], self._select(issues, root))
+
+    def test_epic_without_registered_stories_or_local_root_is_held(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = self._root(td, [])
+            self.assertEqual([], self._select([self._epic("- [ ] [command] a\n")], root))
+        self.assertEqual([], self._select([self._epic("- [ ] [command] a\n")], None))
+
+    def test_report_section_shows_next_step_per_state(self) -> None:
+        candidates = {
+            "l1": [],
+            "l2": [],
+            "l3": {"storyGroups": [], "feature": [], "task": [], "bug": []},
+            "epicClose": [
+                {"number": 500, "title": "[epic] Delta", "epicSlugLabel": self.SLUG,
+                 "state": "acceptance", "uncheckedCriteria": 2, "url": None},
+                {"number": 600, "title": "[epic] Echo", "epicSlugLabel": "epic-05-echo",
+                 "state": "close-only", "uncheckedCriteria": 0, "url": None},
+            ],
+        }
+        payload = json.dumps({"repo": "o/r", "candidates": candidates, "limit": 10, "root": None})
+        out = run_node(f"lifecycle.formatNextWorkReport({payload})")
+        self.assertIn("에픽 마감 대기", out)
+        self.assertRegex(out, r"#500 .*검수 남음.*/acceptance epic docs/epics/epic-04-delta")
+        self.assertRegex(out, r"#600 .*종료만 남음")
+        self.assertNotRegex(out, r"#600 .*/acceptance epic")
+
+    def test_report_omits_section_when_no_epic_waits(self) -> None:
+        candidates = {"l1": [], "l2": [], "l3": {"storyGroups": [], "feature": [], "task": [], "bug": []}}
+        payload = json.dumps({"repo": "o/r", "candidates": candidates, "limit": 10, "root": None})
+        self.assertNotIn("에픽 마감 대기", run_node(f"lifecycle.formatNextWorkReport({payload})"))
+
+
 if __name__ == "__main__":
     unittest.main()

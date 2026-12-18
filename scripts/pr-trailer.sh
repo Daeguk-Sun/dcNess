@@ -15,7 +15,7 @@
 #
 # 분기 (git-spec 기본 룰):
 #   - story: 공통 → Part of #<epic>
-#   - story PR → Closes #<story> (+ epic 마지막 story 면 Closes #<epic>)
+#   - story PR → Closes #<story> (epic close trailer 는 마감 판정 뒤 메인이 직접 추가)
 #   - malformed (숫자 story 인데 task_index 가 i/total 형식 아님) → exit 1
 #
 # story PR 생성 시 stack base 는 dcness-story-runner next-action 의 pr_base 가
@@ -86,23 +86,11 @@ elif printf '%s' "$TASK_INDEX" | grep -qE '^[0-9]+/[0-9]+$'; then
   fi
   TRAILER="Closes #${STORY_ISSUE}"
   echo "[pr-trailer] story $STORY_NUM PR → Closes #${STORY_ISSUE}" >&2
-  # epic 마지막 story 판정 — epic 라벨은 stories.md 디렉토리명(epic-NN-<slug>) 우선,
-  # 없으면 epic 이슈의 라벨에서 조회. OPEN story 가 본 story 뿐이면 epic 도 동봉.
-  EPIC_LABEL=$(basename "$(dirname "$STORIES")" | grep -E '^epic-[0-9]+-' || true)
-  if [ -z "$EPIC_LABEL" ] && [ -n "$EPIC_ISSUE" ]; then
-    EPIC_LABEL=$(gh issue view "$EPIC_ISSUE" --json labels -q '.labels[].name' 2>/dev/null | grep -E '^epic-[0-9]+-' | head -1 || true)
-  fi
-  if [ -n "$EPIC_LABEL" ] && [ -n "$EPIC_ISSUE" ]; then
-    OPEN=$(gh issue list --label "$EPIC_LABEL" --milestone Story --state open --json number --jq 'length' 2>/dev/null || true)
-    if [ "$OPEN" = "1" ]; then
-      TRAILER="${TRAILER}
-Closes #${EPIC_ISSUE}"
-      echo "[pr-trailer] epic 마지막 story — Closes #${EPIC_ISSUE} 동봉" >&2
-    elif [ -z "$OPEN" ]; then
-      echo "[pr-trailer] WARN: epic 마지막 story 판정 불가 (gh issue list 실패) — Closes #${EPIC_ISSUE} 미동봉. 수동 확인: gh issue list --label $EPIC_LABEL --milestone Story --state open" >&2
-    fi
-  elif [ -n "$EPIC_ISSUE" ]; then
-    echo "[pr-trailer] WARN: epic 라벨(epic-NN-<slug>) 미해결 — epic 마지막 story 판정 skip" >&2
+  # Epic close trailer 는 여기서 붙이지 않는다. 열린 story 수만으로는 Epic 검수 통과 여부를
+  # 알 수 없으므로, /impl-loop 마감의 Epic 마지막 Story 판정과 Epic 검수가 통과한 뒤에만
+  # 메인이 마지막 merge 대상 PR 에 Closes #<epic> 을 넣는다.
+  if [ -n "$EPIC_ISSUE" ]; then
+    echo "[pr-trailer] Closes #${EPIC_ISSUE} 는 Epic 검수 통과 뒤 마지막 merge 대상 PR 에만 직접 추가" >&2
   fi
 else
   echo "[pr-trailer] ERROR: story=$STORY_NUM 인데 task_index='$TASK_INDEX' 가 i/total 도 공통(—)도 아님 — malformed/누락 가드, PR 생성 정지 (git-spec PR 트레일러 MUST)" >&2

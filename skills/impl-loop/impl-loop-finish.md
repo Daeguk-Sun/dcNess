@@ -10,6 +10,32 @@
 - 첫 라운드는 base..candidate 전체 holistic 입력을 준다. validator `FAIL` 뒤 재리뷰에서는 직전 `step_completed` receipt 식별자인 `prose_file` + `sha256`, receipt 전문, 직전 candidate HEAD/tree/workspace root, 현재 candidate HEAD/tree/workspace root, 직전 candidate HEAD..현재 candidate HEAD의 commit·변경 파일 목록을 함께 준다. history rewrite 등으로 두 candidate 사이 delta를 증명할 수 없으면 그 사실을 적고 전체 holistic 입력으로 되돌린다.
 - [`agent-prompt-slots.md`](../../docs/plugin/templates/agent-prompt-slots.md)는 validator/acceptance 호출 직전에만 읽는다.
 
+## Epic 마지막 Story 판정
+
+story를 세션마다 하나씩 마감해도 마지막 story에서 Epic 마감이 시작되도록, candidate freeze 전에 이번 PR(다중 story면 stack 전체)까지 머지하면 Epic의 story가 모두 끝나는지 판정한다. run의 story 수나 state의 `scope`로 정하지 않는다.
+
+1. `stories.md`에서 Epic issue 번호와 story issue 번호를 모은다. story 헤더 아래 `**GitHub Issue:**` 표식과 `## 관련 이슈` 표의 Story 행을 함께 읽는다.
+2. GitHub 하위 이슈 목록과 상태를 읽는다.
+
+   ```bash
+   gh api "repos/<owner>/<repo>/issues/<epic>/sub_issues" --paginate \
+     --jq '.[] | [.number, .state] | @tsv'
+   ```
+
+3. Epic 라벨이 붙은 열린 story도 읽는다: `gh issue list --label story --label <epic-NN-slug> --state open`.
+4. 세 목록을 대조한다. 이번 PR(stack)이 닫을 story를 빼고 열린 story가 하나라도 남으면 Story 마감만 한다.
+   - `stories.md`에는 있는데 하위 이슈 목록에 없는 열린 issue가 있으면, 연결된 하위 이슈가 모두 닫혔어도 Epic을 닫지 않는다. 빠진 issue 번호를 보고하고 Epic 하위 이슈로 연결하도록 안내한다.
+   - 하위 이슈 목록이나 라벨 조회에만 있는 열린 issue도 열린 story로 본다.
+   - `stories.md`에만 있고 두 조회에 모두 없는 번호는 `gh issue view <N> --json state`로 상태를 확인한다. 조회에 실패하면 Epic 마감을 보류한다.
+5. 남은 story가 없으면 이번 마감을 Epic 마감으로 진행한다. product acceptance는 `EPIC_ACCEPTANCE`로 열고, [대표 사용자 흐름과 Epic 결과 요약](#대표-사용자-흐름과-epic-결과-요약)과 Epic issue의 완료 기준 확인을 [target GitHub issue AC close audit](#target-github-issue-ac-close-audit)에 함께 넣는다. 이미 닫힌 앞 story의 AC는 기존 story 증거로 판정한다.
+
+대표 흐름을 실행하지 못했거나, 실행 승인을 받지 못했거나, Epic 검수가 실패하거나, Epic 완료 기준이 남으면 Epic 마감을 보류한다. 보류해도 story 마감은 따로 끝낸다.
+
+- 같은 candidate에서 이번 PR(stack)이 닫을 story마다 `product-acceptance:STORY_ACCEPTANCE`를 열어 검수한다. 종료 게이트는 마지막 검수 결과를 읽으므로 Epic 검수 FAIL 뒤에도 Story 검수 PASS가 있어야 story PR로 갈 수 있다. Epic 검수를 열지 않고 보류했으면 Story 검수만 연다.
+- AC close audit은 이번 PR(stack)이 닫을 story issue만 대상으로 한다. Epic issue 본문은 체크하지 않고, 앞선 검수에서 체크한 Epic 완료 기준이 있으면 체크를 되돌린다. Epic 완료 기준이 체크돼 있으면 Epic 검수가 통과했다는 뜻이 되도록 남겨 둔다.
+- story PR에는 `Closes #story`만 넣는다.
+- PR 본문과 종료 보고에 남은 검수 항목(`epic-summary`가 막은 이유, 미체크 Epic 완료 기준)과 재개 방법을 적는다. 재개는 다음 세션에서 `/acceptance epic docs/epics/<epic>`로 한다. 이미 만든 story PR을 다시 만들지 않으며, `/next-work`도 이 Epic을 검수 남음으로 보여 준다.
+
 ## Story PR / integrated review / merge
 
 마감 순서는 다음과 같다.
@@ -130,7 +156,7 @@ auto-fixable gap은 PRD/Story AC 미충족, 검수 증거 부족, smoke 실패, 
 
 ## 대표 사용자 흐름과 Epic 결과 요약
 
-Epic의 모든 Story가 통합돼 Epic 마감으로 들어갈 때만 수행한다. Story 하나를 닫는 마감에는 발동하지 않는다. 아직 실행 가능한 Epic이 없는 프로젝트에서는 선정 대상이 없는 것이 정상이며, 이 절차를 억지로 열지 않는다.
+[Epic 마지막 Story 판정](#epic-마지막-story-판정)이 이번 마감을 Epic 마감으로 정했을 때만 수행한다. 앞 Story를 닫는 마감에는 발동하지 않는다. 아직 실행 가능한 Epic이 없는 프로젝트에서는 선정 대상이 없는 것이 정상이며, 이 절차를 억지로 열지 않는다.
 
 ### 대표 흐름 선정
 
@@ -192,7 +218,7 @@ Epic·Story 완료 기준이 "실행 로그나 화면 캡처가 story 이슈 또
 
 ## target GitHub issue AC close audit
 
-진입 때 보관한 snapshot을 구현·명령·validator·acceptance 증거와 대조한다. 자동 판정 가능한 typed 항목만 충족 증거가 있을 때 체크하고, issue body write는 close 경계에서 issue별 한 번만 수행한다.
+진입 때 보관한 snapshot을 구현·명령·validator·acceptance 증거와 대조한다. 자동 판정 가능한 typed 항목만 충족 증거가 있을 때 체크하고, issue body write는 close 경계에서 issue별 한 번만 수행한다. Epic 마감이면 Epic issue도 대상이다. Epic 완료 기준을 체크한 본문으로 갱신하고 Epic 결과 요약을 Epic issue에 댓글로 남긴다. `Closes #epic`은 QA PR이 있으면 QA PR에만, 없으면 마지막 story PR에만 넣는다.
 
 ```bash
 node "$PLUGIN_ROOT/scripts/check_issue_body.mjs" \

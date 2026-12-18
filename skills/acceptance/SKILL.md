@@ -151,6 +151,18 @@ epic 검수는 Epic의 모든 Story가 통합된 뒤에 돈다. 그 시점에만
 
 요약이 돌려주는 대표 흐름 결과·확인한 완료 기준·Epic 종료 가능 여부에, 이번 검수에서 확인한 전체 Story AC 증거 상태, 회귀, 남은 사람 확인, 남은 gap을 같은 제품 언어로 덧붙여 한 번에 보고한다. Epic 종료 가능이 아니면 close 후보로 보고하지 않고, 막은 이유마다 어느 Story의 어느 AC가 남았는지와 다음 구현 경로를 함께 제시한다.
 
+### story를 모두 머지한 뒤 Epic 마감 재개
+
+`/impl-loop`가 마지막 story PR을 머지하면서 Epic 마감을 보류했으면, 다음 세션에서 이 skill로 Epic 검수를 이어서 한다. story PR은 다시 만들지 않는다.
+
+- 시작할 때 Epic issue 본문의 미체크 완료 기준과 `epic-summary`가 막은 이유를 읽어 남은 검수 항목으로 보고한다.
+- Epic을 닫기 전에 [`impl-loop-finish.md` Epic 마지막 Story 판정](../impl-loop/impl-loop-finish.md#epic-마지막-story-판정)과 같은 방법으로 열린 story가 없는지 다시 확인한다. 그사이 story가 추가되거나 다시 열렸으면 Epic을 닫지 않고 그 번호를 보고한다.
+- 보정 코드가 필요하면 `/impl`로 보낸다. 보정 PR 브랜치에서 이 검수를 다시 해 통과했을 때만 그 PR(QA PR)에 `Closes #epic`을 넣는다.
+- 검수가 PASS이고 Epic 종료 가능이면, 메인이 Epic issue 본문의 완료 기준을 체크하고 Epic 결과 요약을 댓글로 남긴다. 갱신한 본문은 `check_issue_body.mjs --acceptance-only --require-complete`가 정확히 `PASS`여야 한다. 완료 기준이 없거나 검증 주체가 빠졌으면 현행 typed AC로 먼저 갱신하고, 의미를 추론해 체크하지 않는다.
+- 보정 PR 없이 끝나면 Epic을 닫을 PR을 다음 순서로 고른다.
+  - 마지막 story PR이 아직 머지되지 않았으면 그 PR 본문에 `Closes #epic`을 추가한다.
+  - 이미 머지됐으면 사용자에게 한 번 확인한 뒤 `gh issue close <epic> --comment <결과 요약>`으로 닫는다. PR merge 후처리를 거치지 않으므로 `in-progress` label이 있으면 함께 뗀다.
+
 ### Cartography freshness 후속
 
 standalone `/acceptance`는 tracked 구현·설계에 대해 write-zero를 유지하며 stale Root를 직접 수정하지 않는다. 명시된 project-local journey 계약 실행이 만드는 ignored evidence만 예외다. product-acceptance prose의 gap을 메인이 읽고 다음 producer를 명시한다.
@@ -166,7 +178,7 @@ standalone `/acceptance`는 producer를 직접 호출하거나 tracked 파일을
 1. 입력 단위가 story 인지 epic 인지 확인한다.
 2. 핵심 journey가 검수 대상이면 owner module/소스 영역의 journey 매니페스트와 연결된 e2e flow 경로를 확인한다. 기존 receipt가 있으면 함께 전달하고, 없으면 product-acceptance가 [`product-journey.md`](../../docs/plugin/product-journey.md)에 따라 tip에서 `dcness-product-journey run --config <매니페스트 경로>`를 실행하게 한다. UI boundary이면 단계별 screenshot/state/log 경로도 판정하되, exit 1 receipt의 mock-only/app-not-started/journey 미실행/assertion 미평가/UI evidence 누락을 PASS로 바꾸지 않는다.
 3. story면 `product-acceptance:STORY_ACCEPTANCE`, epic이면 `product-acceptance:EPIC_ACCEPTANCE`를 호출한다. product-acceptance가 journey를 직접 실행했다면 receipt 경로, 판정, 사람 확인 잔여 목록만 메인에 반환하고 화면 dump 원본은 싣지 않는다.
-4. epic 단위면 `dcness-product-journey epic-summary` 로 Epic 결과 요약을 만들고, 검수 결과·남은 gap·사람 확인을 같은 제품 언어로 합쳐 보고한다. Epic 종료 가능이 아니면 close 후보로 보고하지 않는다.
+4. epic 단위면 `dcness-product-journey epic-summary` 로 Epic 결과 요약을 만들고, 검수 결과·남은 gap·사람 확인을 같은 제품 언어로 합쳐 보고한다. Epic 종료 가능이 아니면 close 후보로 보고하지 않는다. story를 모두 머지한 뒤 재개한 검수면 [story를 모두 머지한 뒤 Epic 마감 재개](#story를-모두-머지한-뒤-epic-마감-재개)대로 Epic issue에 결과를 반영한다.
 5. `PASS`면 완료 후보로 보고한다.
 6. `FAIL`이면 자동 수정하지 않고 gap 목록과 후속 분기를 prose 로 보고한다. Cartography gap이면 affected Root Cartography, `/impl` final mutation owner 또는 `/design --revise`/system checkpoint, local-only/ignored 정책의 durable impact handoff를 포함한다.
 7. `ESCALATE`면 어떤 기준 문서, 구현 증거, 사용자 결정이 부족한지 보고하고 대기한다.
