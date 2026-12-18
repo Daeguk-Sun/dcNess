@@ -367,6 +367,56 @@ class CanvasDesignWorkflowTests(unittest.TestCase):
         self.assertIn("../_lib/show-ids.js", html_variant)
         self.assertNotIn("draft {N}", html_variant)
 
+    def test_skip_instructions_are_judged_by_context_not_regex(self) -> None:
+        # 생략 지시는 메인이 발화 전체를 읽고 판단한다. 단어 일치 정규식은 부정문을 생략으로 읽는다.
+        loop = (ROOT / "docs" / "plugin" / "loop-procedure.md").read_text(encoding="utf-8")
+        docs = {
+            "loop": loop,
+            "design": (ROOT / "skills" / "design" / "SKILL.md").read_text(encoding="utf-8"),
+            "design-ux": (ROOT / "skills" / "design-ux" / "SKILL.md").read_text(encoding="utf-8"),
+        }
+        for name, text in docs.items():
+            with self.subTest(doc=name):
+                self.assertNotIn("정규식 `", text)
+                self.assertIn("loop-procedure.md#절차-생략-지시-판단" if name != "loop" else "### 절차 생략 지시 판단", text)
+        for phrase in ("목업 없이는 진행하지 마", "목업 생략하지 마", "목업은 건너뛰자", "워크트리 없으면 만들어", "기술 스택 없으면 먼저 물어봐"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, loop)
+
+    def test_screen_template_keeps_review_note_outside_device_frame(self) -> None:
+        # 기기 모드(#only=<변형>&device=1)는 data-device-frame 과 그 조상만 남긴다.
+        # 검수용 설명은 변형 안·기기 화면 밖, 앱 제목은 기기 화면 안에 있어야 한다.
+        from html.parser import HTMLParser
+
+        html_variant = (
+            ROOT / "docs" / "plugin" / "agents" / "designer" / "templates" / "html-variant.md"
+        ).read_text(encoding="utf-8")
+
+        class Probe(HTMLParser):
+            def __init__(self) -> None:
+                super().__init__()
+                self.stack: list[dict[str, str | None]] = []
+                self.found: dict[str, list[bool]] = {}
+
+            def handle_starttag(self, tag, attrs):
+                attrs_map = dict(attrs)
+                self.stack.append(attrs_map)
+                variant = any("data-variant" in a for a in self.stack)
+                frame = any("data-device-frame" in a for a in self.stack)
+                if "variant-note" in (attrs_map.get("class") or ""):
+                    self.found["note"] = [variant, frame]
+                if tag == "h1":
+                    self.found["title"] = [variant, frame]
+
+            def handle_endtag(self, tag):
+                if self.stack:
+                    self.stack.pop()
+
+        probe = Probe()
+        probe.feed(html_variant)
+        self.assertEqual(probe.found.get("note"), [True, False])
+        self.assertEqual(probe.found.get("title"), [True, True])
+
     def test_board_engine_derives_layout_size_and_curves(self) -> None:
         board_html = (
             ROOT / "templates" / "design-variants" / "boards" / "screen-states.html"
