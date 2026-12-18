@@ -63,9 +63,12 @@ MUST FIX가 있으면 root-cause 수정 루프를 돈다. 횟수로 멈추지 �
 PR이 target issue close를 발동하기 직전에만 다음을 수행한다.
 
 1. 진입 때 보관한 AC snapshot과 최종 구현·명령·validator 증거를 전수 대조한다.
-2. 자동 판정 가능한 `[command]`/`[agent-read]` 항목만 충족 증거가 있을 때 체크한다. 증거가 없는 항목과 남은 사람 확인 항목은 [에이전트 검증과 사용자 결정 구분](../../docs/plugin/issue-lifecycle.md#에이전트-검증과-사용자-결정-구분) 순서로 다시 본다. 관찰할 동작과 통과 조건이 있는 항목은 `human verification 대기`를 보고하기 전에 메인이 직접 확인한다. 화면 항목은 브라우저나 에뮬레이터를 띄워 확인한다. 프로젝트에 도구가 없으면 프로젝트 밖에 설치된 도구도 찾아 쓴다. validator가 실행하지 못한 확인도 메인이 이어서 한다. 확인을 제안만 하고 멈추지 않는다. 확인한 사람 확인 안내 항목의 문구는 issue body 에서 고치지 않고 증거를 마감 보고에 남긴다.
-3. issue body write는 이 close 경계에서 한 번만 수행한다.
-4. `scripts/check_issue_body.mjs`가 있으면 같은 body를 다음처럼 감사한다.
+2. 증거가 없는 항목, 남은 사람 확인 항목, validator가 실행하지 못한 확인은 `human verification 대기`를 보고하기 전에 메인이 직접 확인한다. 관찰할 동작과 통과 조건이 있으면 모두 대상이다. 확인을 제안만 하고 멈추지 않는다. 판단 기준은 [에이전트 검증과 사용자 결정 구분](../../docs/plugin/issue-lifecycle.md#에이전트-검증과-사용자-결정-구분)이다.
+   - 화면 항목은 브라우저나 에뮬레이터를 띄워 확인한다. 프로젝트 의존성에 도구가 없으면 PATH와 전역 설치 패키지에서도 찾는다.
+   - 확인한 사람 확인 안내 항목의 문구는 issue body 에서 고치지 않고 증거를 마감 보고에 남긴다.
+3. 자동 판정 가능한 `[command]`/`[agent-read]` 항목만 충족 증거가 있을 때 체크한다.
+4. issue body write는 이 close 경계에서 한 번만 수행한다.
+5. `scripts/check_issue_body.mjs`가 있으면 같은 body를 다음처럼 감사한다.
 
 ```bash
 node "$PLUGIN_ROOT/scripts/check_issue_body.mjs" \
