@@ -24,7 +24,11 @@ flowchart TB
   UX_REV -->|확정 목업 신규/변경 필요| SEED_REV[design-variants seed 보장]
   SEED_REV --> CANVAS_REV[canvas-design / 사용자 PICK]
   CANVAS_REV --> UXPR_REV
-  UXPR_REV -->|DESIGN_UX_PR_MERGED| DSYS_REV
+  UXPR_REV -->|DESIGN_UX_PR_MERGED · 구조·모듈·결정이 바뀜| DSYS_REV
+  UXPR_REV -->|DESIGN_UX_PR_MERGED · 기존 impl 문서만 고침 또는 전파 불필요| DONE_REV([stage 1 에서 개정 종료])
+  START -->|완료된 pack + revision-pending.md| REJUDGE{메인이 변경 크기 다시 판단}
+  REJUDGE -->|구조·모듈·결정이 바뀜| DSYS_REV
+  REJUDGE -->|기존 impl 문서만 고침 또는 전파 불필요| DONE_REV
   DSYS --> SANITY[Codebase Sanity receipt ↔ current code tree]
   DSYS_REV --> SANITY
   SANITY -->|current receipt| FRESH[affected capability/entrypoint 현재 코드 freshness preflight]
@@ -82,7 +86,7 @@ flowchart TB
 
 | agent | 결론 → 다음 호출 |
 |---|---|
-| **design-ux stage** | `DESIGN_UX_PR_MERGED` → `/design` dispatcher 재판정. 신규 UX stage 는 durable `ux-flow.md` 존재 + full design pack 부재이면 design-system stage, UX revision mode 는 stage 1 revision PR 뒤 design-system revision mode · `ESCALATE` → 사용자 |
+| **design-ux stage** | `DESIGN_UX_PR_MERGED` → `/design` dispatcher 재판정. 신규 UX stage 는 durable `ux-flow.md` 존재 + full design pack 부재이면 design-system stage, UX revision mode 는 메인이 변경 크기로 2단계가 필요하다고 판단했을 때만 stage 1 revision PR 뒤 design-system revision mode, 아니면 stage 1 에서 종료 · `ESCALATE` → 사용자 |
 | **design-system stage** | `DESIGN_SYSTEM_PR_MERGED` → `/impl <epic-path>` 안내 · `ESCALATE` → 사용자 |
 | **impl-validator:CODEBASE_SANITY** | stale/missing receipt의 affected scope `PASS` → 메인이 현재 tree identity receipt를 local 경로에 보존하고 Cartography freshness preflight · `FAIL` → 설계 진입을 막지 않는다. 메인이 finding과 이번 설계의 관련성을 판단해 계속(finding을 설계 agent 입력으로 전달하고 Cartography freshness preflight) 또는 중단하고, 그 이유를 사용자에게 보고 · `ESCALATE` → 사용자 |
 | **ux-architect** | `UX_FLOW_READY` → stage 1 PR 생성(stage 1 로 끝나는 revision 만 사용자 최종 설계 승인 후, stage 2 로 이어지면 승인 없이) → `/design` dispatcher 재판정 · `UX_REFINE_READY` → design-variants seed 보장 후 designer · `UX_FLOW_ESCALATE` → 사용자. (UI-less epic 이면 메인이 호출 안 함 — [`SKILL.md`](SKILL.md) UI-less 분기) |
@@ -99,9 +103,9 @@ flowchart TB
 - **system-architect(thin bootstrap)** 는 greenfield 첫 설계에서 모듈 topology 가 전혀 없을 때만 module-architect 앞에 1회 들어간다. 산출은 큰 모듈 목록(책임 + 공개 인터페이스 한 줄), 의존 그래프, 스택/전역 decision 기록으로 제한한다. bootstrap 뒤 architecture-validator 를 끼우지 않고 바로 module-architect 로 간다.
 - **module-architect(epic-batch)** 는 공통 task와 전체 Story impl 산출물을 하나의 컨텍스트에서 일괄 작성한다. Story 단위 작성 주체로 쪼개지지 않으며, 모든 Story 에 단위 검증을 기본값으로 복원하지 않는다.
 - **architecture-validator 시점** — final epic 검증만 기본이다. 모든 impl 산출물을 한 번에 읽고 Story AC ↔ REQ origin 대조, 미커버 AC·무출처 REQ·마지막 task 종합 검증, Story 간 compose/wiring, forward-ref 회수, Story별 첫 제품 경계 동작 증거, 구현 순서(첫 제품 경계 동작 앞당김), cold-seat 구현 가능성, impl 과상세화, 코드 SSOT drift 를 검토한다. Must finding 마다 분류(`SYSTEM_BOUNDARY` / `TASK_LOCAL`) 동반. ux-flow·stories prose 같은 비규범 요약 층의 stale 은 형식만으로 FAIL 하지 않고 Should 로 보고한다.
-- **완료된 pack 개정 REVISION** — `/design <epic> --revise` 또는 대화 맥락의 명시 개정 신호가 있으면 full design pack 이 완료됐더라도 revision mode 로 들어간다. 화면 통합·분할·삭제, `ux-flow.md`, 확정 목업, `docs/design.md` 토큰처럼 UX 산출물 자체를 바꾸는 신호는 `design-ux` revision mode 로 먼저 들어간다. stage 1 revision 이 끝나면 메인이 UX 변경분을 읽고 그 변경이 architecture·decision·impl task 에 닿는지 판단한다. 닿거나 불확실하면 `design-system` revision mode 로 전파하고, 닿지 않는다는 근거를 댈 수 있으면(예: 산출물이 이름으로 참조하는 토큰의 값만 바뀐 경우) 전파하지 않고 그 이유를 stage 1 PR 에 남긴다. 구조·모듈·ADR·impl task 개정 신호는 곧장 `design-system` revision mode 로 들어간다. REVISION 은 완료 판정을 깨는 오류가 아니라 완료된 pack 개정 경로다. 개정 의도가 없으면 완료 pack 은 `/impl` 안내가 기본이다. 단, stage 1 revision 이 남긴 `docs/epics/<epic>/revision-pending.md` 는 개정 의도의 durable 표현이므로, 인자나 대화 신호 없이도 `design-system` revision mode 로 들어간다 — 그 표식이 있는 epic 은 "개정 의도 없음" 이 아니다.
-- **revision mode 원칙** — ux-architect 는 UX 층 revision 에서 영향 UX 산출물만 개정하고 system/module 산출물을 직접 수정하지 않는다. module-architect 는 system/module revision 에서 surgical revision 으로 영향 산출물만 개정하고 미변경 impl task 를 보존한다. final validator 는 개정분과 그 개정이 닿는 산출물을 스스로 골라 검증하고, 영향이 넓거나 불확실하면 개정 후 전체 설계 pack 정합으로 범위를 올린다. 파생 drift 체크리스트는 닿는 범위를 찾는 증거 포인터다. 다시 검토하지 않은 산출물은 이유를 적는다. 메인은 다시 검토할 범위를 지정할 수 있다. validator 는 지정된 범위가 개정분과 맞지 않으면 넓히고, 메인은 넓히는 것을 막지 않는다.
-- **stage PR 경계** — `DESIGN_UX_PR_MERGED` 는 UX 산출물이 main 에 durable 해졌다는 신호다. dispatcher 는 같은 `/design` 공개 진입점으로 재판정해 system stage 로 이어간다. `DESIGN_SYSTEM_PR_MERGED` 는 full design pack 이 durable 해졌다는 신호이므로 `/impl` 로 넘어간다.
+- **완료된 pack 개정 REVISION** — `/design <epic> --revise` 또는 대화 맥락의 명시 개정 신호가 있으면 full design pack 이 완료됐더라도 revision mode 로 들어간다. 화면 통합·분할·삭제, `ux-flow.md`, 확정 목업, `docs/design.md` 토큰처럼 UX 산출물 자체를 바꾸는 신호는 `design-ux` revision mode 로 먼저 들어간다. stage 1 revision 이 끝나면 메인이 UX 변경분의 크기와 영향을 읽고 2단계 진행 여부를 판단한다. 구조·모듈·결정(모듈 책임, Story → 모듈 매핑, 결정 문서, task 수나 순서)이 바뀌면 `design-system` revision mode 로 전파한다. 바뀐 내용이 기존 impl 문서 몇 대목에만 닿으면 메인이 직접 기존 impl 문서만 수술적으로 고쳐 stage 1 PR 에 넣고 끝낸다. 어디에도 닿지 않으면(예: 산출물이 이름으로 참조하는 토큰의 값만 바뀐 경우) 전파하지 않고 그 이유를 stage 1 PR 에 남긴다. 기준 진본은 [`design-ux`의 2단계 진행 판단](../design-ux/SKILL.md#revision-mode-의-2단계-진행-판단과-전파-대기-표식)이다. 구조·모듈·ADR·impl task 개정 신호는 곧장 `design-system` revision mode 로 들어간다. REVISION 은 완료 판정을 깨는 오류가 아니라 완료된 pack 개정 경로다. 개정 의도가 없으면 완료 pack 은 `/impl` 안내가 기본이다. 단, stage 1 revision 이 남긴 `docs/epics/<epic>/revision-pending.md` 는 개정 의도의 durable 표현이므로 그 표식이 있는 epic 은 "개정 의도 없음" 이 아니다. 다만 표식 존재만으로 `design-system` revision mode 에 들어가지 않는다. 메인이 표식 내용과 머지된 UX 변경분을 읽고 같은 기준으로 변경 크기를 다시 판단한다.
+- **revision mode 원칙** — ux-architect 는 UX 층 revision 에서 영향 UX 산출물만 개정하고 system/module 산출물을 직접 수정하지 않는다. 기존 impl 문서만 고치면 되는 경우의 수정은 ux-architect 가 아니라 메인이 직접 한다. module-architect 는 system/module revision 에서 surgical revision 으로 영향 산출물만 개정하고 미변경 impl task 를 보존한다. final validator 는 개정분과 그 개정이 닿는 산출물을 스스로 골라 검증하고, 영향이 넓거나 불확실하면 개정 후 전체 설계 pack 정합으로 범위를 올린다. 파생 drift 체크리스트는 닿는 범위를 찾는 증거 포인터다. 다시 검토하지 않은 산출물은 이유를 적는다. 메인은 다시 검토할 범위를 지정할 수 있다. validator 는 지정된 범위가 개정분과 맞지 않으면 넓히고, 메인은 넓히는 것을 막지 않는다.
+- **stage PR 경계** — `DESIGN_UX_PR_MERGED` 는 UX 산출물이 main 에 durable 해졌다는 신호다. dispatcher 는 같은 `/design` 공개 진입점으로 재판정해 신규 UX stage 면 system stage 로 이어간다. UX revision 이면 메인이 변경 크기로 2단계가 필요하다고 판단해 표식을 남긴 경우에만 system revision 으로 이어지고, 아니면 stage 1 에서 끝난다. `DESIGN_SYSTEM_PR_MERGED` 는 full design pack 이 durable 해졌다는 신호이므로 `/impl` 로 넘어간다.
 - **목업 선행 여부 checkpoint** — UI epic 의 `design-ux` stage 는 ux-architect 호출 전에 메인이 목업 선행 여부를 판단하고 한 줄로 알린다(사용자에게 묻지 않음). 목업 없음 / opt-out / yolo 는 기존 흐름을 유지하고, 목업=예 는 디자인 시스템 체크포인트와 canvas-design 사용자 PICK 을 먼저 닫는다. 사용자 PICK 확정 이후에만 design-system stage 로 넘어간다.
 - **목업 미참조 금지** — `design-system` stage 는 확정 목업이 있는 UI epic 에서 확정 목업 경로, node-id 매핑, `docs/design.md` 토큰을 module-architect 와 architecture-validator 입력에 넣는다. 산출물이 목업 미참조 상태면 final epic 검증 PASS 로 처리하지 않고 finding 분류에 따라 module-architect 또는 system checkpoint 로 되돌린다.
 - **규모 초과 사전 가드** — 작성·개정 전과 매 agent 실행 직후의 규모 판단은 [`SKILL.md`](SKILL.md#실행-직후-분량과-개정-규모)를 따른다. 결정 문서를 포함한 수치는 경고이며 숫자만으로 FAIL하지 않는다. 요청 대비 과도하면 삭제·단순화·위임·범위 축소를 먼저 제시하고, 큰 epic은 분할 또는 예외적 batch 2분할도 검토한다. 이는 대형 epic 출력 한계 방지용 escape 이며 per-Story 검증 기본값 복원이 아니다.

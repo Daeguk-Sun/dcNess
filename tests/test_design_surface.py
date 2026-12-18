@@ -368,12 +368,59 @@ class DesignSurfaceContractTests(unittest.TestCase):
             with self.subTest(source=label):
                 self.assertIn("revision-pending.md", text)
 
-        # dispatcher 는 --revise 없이도 전파 mode 를 고르고, stage 2 가 표식을 지운다.
+        # 표식은 durable 하게 남고 stage 2 가 지운다. 다만 표식 존재만으로 stage 2 에
+        # 들어가지 않고, 메인이 변경 크기를 다시 보고 판단한다.
         self.assertIn("system 전파 대기", design)
-        self.assertIn("`--revise` 인자나 대화 맥락 없이도", design)
         self.assertIn("stage 2 revision PR 이 지우는 전파 대기 표식", design)
         self.assertIn("revision 전파 mode 필수 삭제", design_system)
         self.assertIn("이 stage 의 PR 이 지운다", design_system)
+        for label, text in (
+            ("design", design),
+            ("design-ux", design_ux),
+            ("design-system", design_system),
+        ):
+            with self.subTest(source=label):
+                self.assertNotIn("대화 맥락 없이도", text)
+                self.assertNotIn("대화 맥락이나 `--revise` 인자가 없어도", text)
+                self.assertIn("변경 크기", text)
+
+    def test_ux_revision_end_judges_stage2_by_change_size(self) -> None:
+        """UX 개정 뒤 2단계 진행 여부는 파일 존재가 아니라 메인의 변경 크기 판단이다."""
+        design = (ROOT / "skills" / "design" / "SKILL.md").read_text(encoding="utf-8")
+        routing = (ROOT / "skills" / "design" / "design-routing.md").read_text(
+            encoding="utf-8"
+        )
+        design_ux = (ROOT / "skills" / "design-ux" / "SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        design_system = (ROOT / "skills" / "design-system" / "SKILL.md").read_text(
+            encoding="utf-8"
+        )
+
+        # 세 갈래: 전파 불필요 / 기존 impl 문서만 수술적 수정 / 구조·모듈·결정 변경 → stage 2.
+        for needle in (
+            "2단계 시스템 개정이 필요 없음",
+            "기존 impl 문서만 고치면 됨",
+            "구조·모듈·결정이 바뀜",
+            "근거를 사용자에게 한 줄로 알린다",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, design_ux)
+        # 노드 하나 바뀐 것만으로 stage 2 로 보내던 규칙은 남지 않는다.
+        self.assertNotIn("node-id 변경은 닿는 것으로 본다", design_ux)
+        self.assertNotIn("닿거나 불확실하면", design_ux)
+
+        # 기존 impl 문서만 고쳐 끝내는 경로가 /design 개정 지침에 있다.
+        for label, text in (("design", design), ("routing", routing)):
+            with self.subTest(source=label):
+                self.assertIn("기존 impl 문서만", text)
+                self.assertIn("메인이 직접", text)
+
+        # 표식이 있어도 dispatcher 가 변경 크기를 다시 본다.
+        self.assertIn("표식 존재만으로", design)
+        self.assertIn("다시 판단", design)
+        self.assertIn("표식 존재만으로", routing)
+        self.assertIn("메인이 2단계가 필요하다고 판단", design_system)
 
     def test_completed_design_pack_can_be_revised_surgically(self) -> None:
         """#997 — completed design packs need a first-class amend/re-open path."""
