@@ -25,7 +25,7 @@
 - 계획에 `## 디자인 참조` 가 없는 direct 경로에서 이유 없이 확정 목업과 다른 화면 요소
 - 코드 패턴으로 확인 가능한 보안 위험
 - owner module 없이 entrypoint/session/global state 에 새 흐름을 흡수
-- PR 범위 안에서 기존 장기 문서를 stale 하게 만듦
+- PR 범위 안에서 기존 장기 문서를 stale 하게 만들어 사용·운영을 잘못 유도하거나, 로그 규약을 어겨 모니터링·집계를 깨뜨림 (표현·표기 차이만 남으면 NICE TO HAVE)
 
 ### Agent Operability MUST FIX 승격
 
