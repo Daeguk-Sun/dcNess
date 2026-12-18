@@ -50,6 +50,8 @@ validator는 base부터 frozen tip까지 전체 diff를 한 번에 보는 holist
 
 MUST FIX가 있으면 root-cause 수정 루프를 돈다. 횟수로 멈추지 않고 [`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md) 기준으로 finding이 수렴하는지 읽어, 수렴하지 않거나 새 정보가 나오지 않으면 멈추고 사용자에게 보고한다. 같은 계열 결함과 삭제된 로직의 잔여 호출·문서·테스트도 함께 찾고, 매 round마다 그 수정이 닿는 gate와 Cartography sync를 다시 수행해 새 candidate를 freeze한 뒤 재검증한다. validator가 PASS 한 최종 candidate에서 재사용할 수 있는 전체 검사 성공 기록이 없으면 [마감 검사와 push](#마감-검사와-push) 절차로 전체 검사를 1회 실행한다. 재사용 조건은 같은 절의 훅 기준과 같다. 이전 candidate의 성공 기록은 최종 candidate의 근거가 아니다. 구현 owner를 중간에 바꾸지 않는다. MUST FIX가 없으면 NICE TO HAVE를 merge blocker로 승격하지 않는다.
 
+리뷰어가 이번 PR 이 만들지 않은 기존 문서·코드 불일치(예: 이번 변경 전부터 실제 경로와 다른 `docs/architecture.md` 항목)를 범위 밖으로 보고하면, 이번 PR 의 머지를 막지 않는다. 대신 메인이 사용자에게 묻지 않고 `/to-issue` 로 수정 이슈를 등록하고 링크를 최종 보고에 남긴다. 보안·권한·개인정보처럼 공개되면 위험한 내용은 등록 전에 사용자에게 확인한다.
+
 ## commit·PR·CI
 
 - [`git-spec.md`](../../docs/plugin/git-spec.md)를 이 commit 경계에서 처음 읽고 branch/commit/PR 이름과 의미 단위 분할을 맞춘다.
