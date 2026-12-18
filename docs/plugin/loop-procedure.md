@@ -179,7 +179,9 @@ Agent tool input을 만들기 **전** [`agent-prompt-slots.md`](templates/agent-
 
 - foreground Claude Agent: `SubagentStart`가 실제 spawn 뒤 worktree와 build-worker의 `[PREVIOUS_TASKS]`를 첫 prompt 처리 전 `additionalContext`로 전달한다.
 - headless build-worker: worker wrapper가 project/worktree root와 `[PREVIOUS_TASKS]`를 최종 prompt에 직접 합성한다.
-- `[PREVIOUS_TASKS]`는 build-worker가 phase 3 통과 시 `prev-tasks-append`로 누적한 직전 task 산출 요약이며, 메인 Bash stdout relay 대상이 아니다.
+- `[PREVIOUS_TASKS]`는 메인이 통과한 task를 `dcness-story-runner mark --status completed --summary "<한 줄>"`로 완료 표시할 때 기록한 직전 task 산출 요약이다. build-worker는 provider와 상관없이 요약을 보고에만 남기고 파일에 직접 기록하지 않는다. 메인 Bash stdout relay 대상이 아니다.
+- 열린 build-worker step에 기록된 chain state와 다른 `--chain-state`로 같은 run을 이어 쓰려 하면 chain은 요약을 읽거나 지우거나 쓰기 전에 멈춘다. 같은 state로 다시 호출하면 열린 step을 이어 쓴다.
+- state를 완료 보관하거나 `init --force`로 다시 만들면 그 chain의 요약만 지운다. 재개할 state와 다른 worktree chain의 요약은 남는다. 요약 디렉터리는 자체 `.gitignore`가 있어 `git status`에 나타나지 않는다.
 - 요약은 story-runner state의 `chain_id`별로 따로 저장한다. 여러 worktree의 chain이 같은 task 이름을 써도 섞이지 않고, 한 chain의 초기화는 다른 chain 요약을 지우지 않는다. 같은 state로 재개하면 이전 요약을 이어받는다. chain state 없이 실행한 `/impl`처럼 chain을 특정할 수 없으면 요약을 전달하지도 기록하지도 않는다.
 - 예외: implementation chain이 `FALLBACK_TO_CLAUDE_MAIN`으로 끝나면 foreground Agent는 chain의 env와 run 정보를 받지 못한다. 메인은 chain이 출력한 `CHAIN CONTEXT` 블록을 build-worker prompt에 그대로 넣는다.
 

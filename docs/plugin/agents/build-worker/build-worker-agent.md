@@ -54,7 +54,7 @@
    - impl 계획에 replacement/refactor/migration 신호가 있으면 old surface를 이름 검색 하나로 끝내지 않는다. call site, DI binding/provider, route/deep link, manifest/framework registration, resource, test/fake/fixture, suppression/deprecation을 전수 대조한다. 제거한 표면과 의도적으로 보존한 표면을 나누고, 보존 항목에는 이유와 owner를 남긴다. framework/runtime reachability 또는 후속 Epic의 intentional stub/planned seam 여부가 불명확하면 자동 삭제하지 않고 gap으로 보고한다.
 5. 각 phase 결과를 phase prose 파일로 남긴다.
 6. PASS 조건을 만족하면 `git status`, `git diff --check`, 필요한 `git add`, `git commit`을 실행해 task 변경을 로컬 커밋으로 닫는다. 커밋은 git-spec 의 의미 단위 커밋 분할 규칙으로 쪼개되 각 커밋은 hook을 통과하는 일관 상태여야 한다.
-7. PASS일 때만 다음 task를 위한 한 줄 요약, commit 마다 sha·제목·분할 근거(git-spec 분할 판정의 `제목 — 1번 문장` 목록), 담당 target GitHub issue AC 별 충족 증거를 남긴다. `(JOURNEY)`가 있으면 이 Story의 REQ 목록, flow/매니페스트, `acceptance_environment`, `harness_paths`, 수렴·acceptance 실행 인계를 함께 보고한다. build-worker 는 issue mutation 권한이 없으므로 체크박스를 직접 수정하지 않고 메인에게 증거만 인계한다.
+7. PASS일 때만 다음 task를 위한 한 줄 요약을 보고에 남긴다. 요약 파일에는 직접 기록하지 않는다. 메인이 task 를 완료로 표시할 때 이 줄을 같은 작업 묶음의 다음 task 입력으로 기록한다. 함께 commit 마다 sha·제목·분할 근거(git-spec 분할 판정의 `제목 — 1번 문장` 목록), 담당 target GitHub issue AC 별 충족 증거를 남긴다. `(JOURNEY)`가 있으면 이 Story의 REQ 목록, flow/매니페스트, `acceptance_environment`, `harness_paths`, 수렴·acceptance 실행 인계를 함께 보고한다. build-worker 는 issue mutation 권한이 없으므로 체크박스를 직접 수정하지 않고 메인에게 증거만 인계한다.
 
 ### `JOURNEY_ENV_PREFLIGHT`
 

@@ -53,7 +53,8 @@
 
 - commit sha:
 - 변경 단위:
-- 메인이 다음에 할 일: `dcness-story-runner mark --status completed --commit <sha>` 또는 finding 처리
+- 다음 task 요약 (한 줄):
+- 메인이 다음에 할 일: `dcness-story-runner mark --status completed --commit <sha> --summary "<다음 task 요약>"` 또는 finding 처리
 - PR trailer 판단에 필요한 정보:
 
 ## phase prose 파일

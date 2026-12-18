@@ -1904,13 +1904,11 @@ _MUTATION_RECURSION_LIMIT = 3
 # ⚠️ 의도적 제외 — serial build-worker(sub-agent)가 정상적으로 호출하는 것들은 넣지 않는다:
 #   - `begin-step`/`end-step`: hybrid-A build-worker 가 phase(test/impl/validate)마다 직접
 #     호출 (loop-procedure.md). 막으면 기존 직렬 conveyor 가 깨진다.
-#   - `prev-tasks-append`: build-worker 가 phase 3 에서 자기 산출 누적 (#525). 막으면 다음
-#     task 의 [PREVIOUS_TASKS] 정합이 깨진다.
 #   이들은 agent_boundary 가 parallel-worker 와 serial-build-worker 를 구별할 신호가 없어
 #   구조 차단이 불가능 → 병렬 worker 에 대해서는 prompt 경계(정책 §5 + agent 지침)로 닫는다.
 # 단 `prev-tasks-reset` 은 **메인 전담 + 파괴적**(메인 repo 의 .prev-tasks.md FIFO 삭제)이고
 # 어떤 sub-agent 도 호출 안 하므로 차단한다 — 병렬 worker 가 leader 의 handoff 컨텍스트를
-# 지우지 못하게 (#636 F16). append(추가)는 허용, reset(삭제)은 차단으로 비대칭.
+# 지우지 못하게 (#636 F16).
 # read-only (run-dir/run-status/is-active/status/routing/wave-plan/wave-status/
 # mockup-node-check) 는 통과.
 # 단 `wave-plan --register` 는 claim board 를 mutate 하므로 차단한다.
@@ -2189,8 +2187,7 @@ def check_bash_mutation(command: str) -> Optional[str]:
           scripts (`pr-create.sh` / `pr-finalize.sh`).
     통과: read-only (`gh pr view`, `gh issue list`, `gh api` GET, `dcness-helper run-dir`,
           `dcness-helper wave-plan`), `git commit`(transport), serial build-worker 가 쓰는
-          `begin-step`/`end-step`/`prev-tasks-append`(회귀 방지), 그 외 모든 명령.
-          (prev-tasks `append`(추가)=허용 / `reset`(삭제)=차단 비대칭.)
+          `begin-step`/`end-step`(회귀 방지), 그 외 모든 명령.
     절대 실행 경로(`/usr/bin/git`, `/opt/homebrew/bin/gh`)도 명령명으로 정규화해 식별한다.
     global flag (`git -C ...`, `gh -R ...`) 가 앞에 와도 noun/verb 를 정확히 식별 (codex P2).
     흔한 래퍼(`sudo`/`env`/subshell/쉘 키워드)도 벗겨 식별 (codex P2).

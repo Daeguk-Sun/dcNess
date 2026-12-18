@@ -216,9 +216,6 @@ def build_state(
         "updated_at": _now_iso(),
         "scope": resolved_scope,
         "project_root": str(root),
-        "setup": {
-            "previous_tasks_reset": False,
-        },
         "tasks": tasks,
     }
 
@@ -242,6 +239,39 @@ def archive_completed_state(path: Path) -> Path:
             os.replace(path, archive)
             return archive
     raise ValueError(f"could not allocate archive path for completed state: {path}")
+
+
+def _state_root(path: Path, state: dict[str, Any]) -> Path:
+    return Path(str(state.get("project_root") or path.resolve().parent))
+
+
+def record_task_summary(path: Path, state: dict[str, Any], ref: str, summary: str) -> None:
+    """완료한 task 의 한 줄 요약을 이 chain 의 다음 task 입력으로 남긴다."""
+    from harness.prev_tasks import append
+
+    task = find_task(state, ref)
+    # 다른 디렉터리의 같은 파일명 task 와 섞이지 않도록 state 의 task 경로로 구분한다.
+    append(
+        str(Path(str(task["path"])).with_suffix("")),
+        summary,
+        cwd=_state_root(path, state),
+        chain_id=state.get("chain_id"),
+    )
+
+
+def discard_replaced_summary(path: Path, previous: dict[str, Any] | None) -> None:
+    """새 state 로 교체(완료 보관·--force)한 이전 chain 의 요약만 지운다."""
+    from harness.prev_tasks import reset
+
+    if previous is not None:
+        reset(cwd=_state_root(path, previous), chain_id=previous.get("chain_id"))
+
+
+def _readable_state(path: Path) -> dict[str, Any] | None:
+    try:
+        return load_state(path)
+    except (json.JSONDecodeError, OSError, ValueError):
+        return None
 
 
 def prepare_init_state(path: Path, *, force: bool) -> Path | None:
@@ -566,6 +596,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_mark.add_argument("--commit", default=None)
     p_mark.add_argument("--provider", default=None)
     p_mark.add_argument("--note", default=None)
+    p_mark.add_argument("--summary", default=None)
     p_mark.add_argument("--json", action="store_true")
 
     return parser
@@ -583,8 +614,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.cmd == "init":
             state_path = Path(args.state)
             state = build_state(args.paths, cwd=cwd, scope=args.scope)
+            previous = _readable_state(state_path)
             prepare_init_state(state_path, force=args.force)
             save_state(state_path, state)
+            # 새 state 가 저장된 뒤에만 이전 chain 의 요약을 지운다.
+            discard_replaced_summary(state_path, previous)
             _print(state, as_json=args.json)
             return 0
         if args.cmd == "next":
@@ -613,6 +647,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 provider=args.provider,
                 note=args.note,
             )
+            # 요약을 먼저 남긴다. 기록에 실패하면 task 를 완료로 넘기지 않고, 다시 mark 하면
+            # 같은 task 항목을 교체한다.
+            if args.status == "completed" and args.summary:
+                record_task_summary(state_path, state, args.task, args.summary)
             save_state(state_path, state)
             _print(task, as_json=args.json)
             return 0

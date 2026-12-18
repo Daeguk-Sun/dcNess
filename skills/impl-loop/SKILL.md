@@ -197,11 +197,20 @@ mark에 쓸 commit sha를 읽을 때 worker 보고의 `JOURNEY_ENV_PREFLIGHT` �
 
 성공 뒤 task commit mark, `next-action`, 진행 뷰 갱신을 같은 Bash 호출로 묶는다.
 진행 뷰 실패가 mark·next-action 종료 코드를 바꾸지 않도록 chain-view 실패는 흡수한다.
+`--summary`에는 worker 보고의 다음 task용 한 줄 요약을 그대로 넣는다. 요약에 든 백틱·`$`가
+셸에서 실행되지 않도록 따옴표를 붙인 heredoc(`<<'SUMMARY'`)으로 변수에 받아 넘긴다. 이 기록이 같은
+state의 다음 task 입력 `[PREVIOUS_TASKS]`가 되며, 요약은 provider와 상관없이 메인의
+이 mark에서만 기록한다. state를 완료 보관하거나 `init --force`로 다시 만들면 그
+state의 요약만 지워진다.
 
 ```bash
+TASK_SUMMARY="$(cat <<'SUMMARY'
+<worker 한 줄 요약>
+SUMMARY
+)" &&
 "$PLUGIN_ROOT/scripts/dcness-story-runner" mark \
   --state .dcness-work/story-run.json \
-  --task <id> --status completed --commit <sha> &&
+  --task <id> --status completed --commit <sha> --summary "$TASK_SUMMARY" &&
 "$PLUGIN_ROOT/scripts/dcness-story-runner" next-action \
   --state .dcness-work/story-run.json &&
 { "$HELPER" chain-view --state .dcness-work/story-run.json --compact || true; }
