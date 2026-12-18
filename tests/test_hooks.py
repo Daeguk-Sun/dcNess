@@ -6,9 +6,10 @@ module keeps only adapter, lifecycle, persistence, and failure-mode contracts.
 
 from __future__ import annotations
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
+import io
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -325,10 +326,11 @@ class StopHookContractTests(unittest.TestCase):
             base_dir=base,
         )
 
-    def test_auto_end_recovery_and_in_progress_guards(self) -> None:
+    def test_stop_never_ends_the_run_and_only_reminds_when_it_could_close(self) -> None:
+        """Stop 훅은 run 을 닫지 않는다. PR 마감 전에 닫히면 뒤의 검증·커밋이 run 밖에 남는다."""
         cases = ("completed-step", "finalize-only", "already-finished", "next-step-active")
-        expected_calls = (1, 1, 0, 0)
-        for index, (case, expected) in enumerate(zip(cases, expected_calls), start=1):
+        expected_notice = (True, True, False, False)
+        for index, (case, expected) in enumerate(zip(cases, expected_notice), start=1):
             with self.subTest(case=case), TemporaryDirectory() as td:
                 base = Path(td)
                 rid = f"run-0000000{index}"
@@ -357,16 +359,20 @@ class StopHookContractTests(unittest.TestCase):
                         base_dir=base,
                     )
                 write_pid_current_run(STOP_PID, rid, base_dir=base)
+                err = io.StringIO()
                 with patch(
                     "harness.session_state_cli._cli_end_run", return_value=0
-                ) as end_run:
+                ) as end_run, redirect_stderr(err):
                     self.assertEqual(
                         handle_stop(
                             {"session_id": self.sid}, cc_pid=STOP_PID, base_dir=base
                         ),
                         0,
                     )
-                self.assertEqual(end_run.call_count, expected)
+                end_run.assert_not_called()
+                self.assertEqual("end-run 을 아직 호출하지 않았습니다" in err.getvalue(), expected)
+                if expected:
+                    self.assertIn(rid, err.getvalue())
 
         with patch("sys.stdin.read", return_value="{broken"):
             self.assertEqual(handle_stop(None), 0)
@@ -397,26 +403,20 @@ class StopHookContractTests(unittest.TestCase):
                 )
             end_run.assert_not_called()
 
-            # 메인 매핑이 있으면 확인한 세션·run 을 명시해 닫는다.
+            # 메인 매핑이 있어도 닫지 않고, 확인한 세션의 run 만 안내한다.
             write_pid_current_run(STOP_PID, rid, base_dir=base)
-            seen: list[tuple[str, str]] = []
-
-            def capture(_args: object) -> int:
-                seen.append(
-                    (os.environ.get("DCNESS_SESSION_ID", ""), os.environ.get("DCNESS_RUN_ID", ""))
-                )
-                return 0
-
+            err = io.StringIO()
             with patch.dict(os.environ, env, clear=False), patch(
-                "harness.session_state_cli._cli_end_run", side_effect=capture
-            ):
+                "harness.session_state_cli._cli_end_run", return_value=0
+            ) as end_run, redirect_stderr(err):
                 self.assertEqual(
                     handle_stop({"session_id": self.sid}, cc_pid=STOP_PID, base_dir=base),
                     0,
                 )
                 self.assertEqual(os.environ["DCNESS_RUN_ID"], rid)
                 self.assertEqual(os.environ["DCNESS_SESSION_ID"], "sid-other-session")
-            self.assertEqual(seen, [(self.sid, rid)])
+            end_run.assert_not_called()
+            self.assertIn(rid, err.getvalue())
 
     def test_steps_recorded_after_run_finished_do_not_block_stop(self) -> None:
         """종료된 run 뒤에 쌓인 검증 기록이 이미 끝난 작업의 Stop 을 막지 않는다."""

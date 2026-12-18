@@ -22,7 +22,6 @@ bash 훅 (`hooks/*.sh`) 이 stdin payload + cc_pid 를 본 모듈의 핸들러�
 from __future__ import annotations
 
 import json
-import os
 import subprocess  # nosec B404
 import sys
 from pathlib import Path
@@ -1559,7 +1558,7 @@ def handle_stop(
     *,
     base_dir: Optional[Path] = None,
 ) -> int:
-    """Stop hook — 메인 응답 종료 시 자동 end-run.
+    """Stop hook — 메인 응답 종료 시 열린 run 의 end-run 누락을 안내한다.
 
     배경 (issue #382): /impl / /impl-loop / /design 등 loop run
     종료 후 메인 Claude 가 `end-run` 까먹는 회귀 반복 발생. loop-procedure.md 의
@@ -1573,12 +1572,12 @@ def handle_stop(
     3. live.json.current_step 이 마지막 step 이후 새 begin-step 을 가리키면
        진행 중 → skip. 새 begin-step 판정은 begin 당시 step_completed 개수와
        현재 개수의 짝으로 확인한다.
-    4. 위 모두 통과 → in-process `_cli_end_run` 호출.
-       session_state.py:1001 안전망 → finalize-run --auto-review 자동 →
-       `<run_dir>/review.md` 생성 + stderr `[REVIEW_READY]` 신호
+    4. 위 모두 통과 → run 을 닫지 않고 end-run 누락 안내만 stderr 에 남긴다.
+       예전에는 여기서 end-run 을 자동 호출했다. 턴 종료가 PR 마감 전(머지 승인·CI 대기)인
+       경우가 많아, run 이 먼저 닫히고 뒤의 재검증·커밋이 run 기록 밖에 남는 일이 실측됐다.
 
     중간 step 이 통과한 뒤 다음 step 에 들어가지 않은 상태로 Stop 을 받으면 run 을 열어 둔다.
-    메인에 계속 진행을 요구하지 않고 자동 end-run 도 하지 않는다. 다음 step 이 사용자 확인인
+    메인에 계속 진행을 요구하지 않고 end-run 누락 안내도 하지 않는다. 다음 step 이 사용자 확인인
     흐름에서 run 이 닫히면 이후 begin-step 이 실패하기 때문이다. 마감 검증 순서(리뷰 통과 뒤
     같은 commit 에서 제품 검수 통과)를 지키지 않은 run 도 block 없이 열어 둔다
     (`_holds_auto_end_run`).
@@ -1606,7 +1605,6 @@ def handle_stop(
     try:
         from harness.session_state import read_live
         from harness.ledger import read_step_completed
-        from harness.session_state_cli import _cli_end_run
     except Exception:
         return 0
 
@@ -1679,34 +1677,25 @@ def handle_stop(
     ):
         return 0
 
-    # 모든 조건 충족 — 확인한 세션·run 을 명시해 end-run in-process 호출
-    saved_env = {key: os.environ.get(key) for key in ("DCNESS_SESSION_ID", "DCNESS_RUN_ID")}
-    try:
-        import argparse as _ap
-        os.environ["DCNESS_SESSION_ID"] = sid
-        os.environ["DCNESS_RUN_ID"] = rid
-        _cli_end_run(_ap.Namespace())
-        print("[stop-hook] end-run 자동 호출", file=sys.stderr)
-    except Exception as exc:
-        print(f"[stop-hook] end-run FAIL — {exc}", file=sys.stderr)
-    finally:
-        for key, value in saved_env.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = value
-
+    # 닫을 수 있는 상태여도 닫지 않는다. 턴 종료는 PR 마감을 뜻하지 않는다. 리뷰 통과 뒤
+    # 머지 승인 대기·CI 대기 중에 닫으면 이후 재검증과 커밋이 run 기록 밖에 남는다.
+    # 메인이 PR 마감 뒤 end-run 을 호출하도록 안내만 남긴다.
+    print(
+        f"[stop-hook] run {rid} 이 열려 있고 end-run 을 아직 호출하지 않았습니다. "
+        "PR 마감까지 끝났으면 end-run 을 호출하세요.",
+        file=sys.stderr,
+    )
     return 0
 
 
-# 중간 step 의 통과 결론 — run 이 다음 step 으로 이어지므로 자동 end-run 을 보류한다.
+# 중간 step 의 통과 결론 — run 이 다음 step 으로 이어지므로 end-run 누락 안내를 보류한다.
 _CONTINUE_ENUMS: frozenset[str] = frozenset({
     "PASS", "UX_FLOW_READY", "UX_FLOW_PATCHED", "UX_REFINE_READY",
     # build-worker 검증 실행 불가 — 메인 게이트 대행이 MUST 인 결론. 누락 시 메인 침묵
     # Stop 에서 auto end-run 으로 run 이 대행 없이 닫힌다 (#705 리뷰 — impl-loop-routing 짝).
     "VALIDATION_BLOCKED",
 })
-# 종료 agent — 본 agent 의 PASS는 run 끝 = 자동 end-run 대상.
+# 종료 agent — 본 agent 의 PASS는 run 끝 = end-run 누락 안내 대상.
 _TERMINAL_AGENTS: frozenset[str] = frozenset({"impl-validator"})
 
 
@@ -1973,7 +1962,7 @@ def _holds_auto_end_run(
     last_mode: Optional[str],
     base_dir: Optional[Path],
 ) -> bool:
-    """Stop 시점에 자동 end-run 을 보류해야 하는지 판정한다.
+    """Stop 시점에 end-run 누락 안내를 보류해야 하는지 판정한다.
 
     1. 마감 검증 순서(close validation sequence)를 지키지 않은 run 은 block 없이 보류한다.
        run 을 닫지 않는 것으로 순서는 보호되고, 진단은 stderr 에만 남긴다.
@@ -1981,8 +1970,8 @@ def _holds_auto_end_run(
        출력하지 않고 보류한다. 메인이 사용자 답을 기다리며 멈춘 것일 수 있다.
 
     반환:
-        True  — 자동 end-run 보류. 호출자는 return 0.
-        False — 호출자는 end-run 자동 호출 진행.
+        True  — 안내 보류. 호출자는 return 0.
+        False — 호출자는 end-run 누락 안내를 남긴다.
     """
     if not last_agent:
         return False
@@ -2072,7 +2061,7 @@ def _main(argv: Optional[list] = None) -> int:
     p_sast.add_argument("--cc-pid", type=int, default=None)
 
     p_st = sub.add_parser("stop",
-                          help="Stop 훅 — 메인 응답 종료 시 자동 end-run")
+                          help="Stop 훅 — 메인 응답 종료 시 end-run 누락 안내")
     p_st.add_argument("--cc-pid", type=int, default=None)
 
     p_sas = sub.add_parser("subagent-stop",

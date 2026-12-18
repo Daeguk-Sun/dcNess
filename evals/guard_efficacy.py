@@ -264,7 +264,7 @@ def _order_gate(
     return probe
 
 
-def _stop_hook(agent: str, *, auto_end: bool) -> Probe:
+def _stop_hook(agent: str, *, remind: bool) -> Probe:
     def probe() -> tuple[Decision, str]:
         sid = "eval-stop-sid"
         rid = "run-44444444"
@@ -302,8 +302,11 @@ def _stop_hook(agent: str, *, auto_end: bool) -> Probe:
             ) as end_run, contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
                 handle_stop({"session_id": sid}, cc_pid=stop_pid, base_dir=base)
             detail = stdout.getvalue().strip() or stderr.getvalue().strip()
-            if end_run.called != auto_end:
-                return ("block", f"auto end-run called={end_run.called}, expected={auto_end}")
+            if end_run.called:
+                return ("block", "Stop hook must not end the run")
+            reminded = "end-run 을 아직 호출하지 않았습니다" in stderr.getvalue()
+            if reminded != remind:
+                return ("block", f"end-run reminder={reminded}, expected={remind}")
             if stdout.getvalue().strip():
                 payload = json.loads(stdout.getvalue())
                 if payload.get("decision") == "block":
@@ -909,15 +912,15 @@ def build_cases() -> list[GuardCase]:
             "stop_hook_keeps_run_open_without_block_after_middle_step",
             "stop-hook",
             "allow",
-            "A non-terminal PASS emits no block decision and does not auto end-run.",
-            _stop_hook("build-worker", auto_end=False),
+            "A non-terminal PASS emits no block decision and no end-run reminder.",
+            _stop_hook("build-worker", remind=False),
         ),
         GuardCase(
-            "stop_hook_allows_terminal_auto_end",
+            "stop_hook_reminds_without_ending_after_terminal_pass",
             "stop-hook",
             "allow",
-            "A terminal validator PASS proceeds to automatic end-run.",
-            _stop_hook("impl-validator", auto_end=True),
+            "A terminal validator PASS leaves the run open and reminds the main to call end-run.",
+            _stop_hook("impl-validator", remind=True),
         ),
         GuardCase(
             "begin_step_blocks_build_worker_without_design_artifact",
