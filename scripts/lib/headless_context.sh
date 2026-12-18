@@ -149,12 +149,101 @@ PY
   fi
 }
 
+# Print one hash of the workspace: git status lines, HEAD, staged content,
+# unstaged tracked content and, with scope "untracked", untracked files
+# (content for regular files, link target for symlinks). git status marks stay
+# the same when a provider edits a file that was already modified, staged or
+# untracked, so callers compare this hash. Scope "tracked" leaves untracked
+# files out. Harness-owned records are excluded. Returns non-zero when any git
+# read fails; callers must not treat that as "no change".
+# Compared as the parent git sees it: line-ending conversion and clean filters
+# apply, a submodule counts by its commit and dirty mark, and an untracked
+# nested repository counts as one entry.
+dcness_workspace_fingerprint() (
+  set -o pipefail
+  root="$1"
+  scope="${2:-tracked}"
+  excludes=(
+    ":(exclude).claude/harness-state"
+    ":(exclude).dcness-work/headless-logs"
+    ":(exclude).dcness-work/provider-failure-cache"
+    ":(exclude).dcness-work/story-run*"
+  )
+  untracked_mode=no
+  [ "$scope" != "untracked" ] || untracked_mode=all
+  status="$(git --no-optional-locks -C "$root" status --porcelain=v1 \
+    --untracked-files="$untracked_mode" -- . "${excludes[@]}" | git hash-object --stdin)" || exit 1
+  if ! head="$(git -C "$root" rev-parse -q --verify HEAD)"; then
+    # Only a branch ref that does not exist yet (no first commit) is "unborn";
+    # any other failure is a read failure.
+    ref="$(git -C "$root" symbolic-ref -q HEAD)" || exit 1
+    existing="$(git -C "$root" for-each-ref --format='%(refname)' "$ref")" || exit 1
+    [ -z "$existing" ] || exit 1
+    head="unborn"
+  fi
+  staged="$(git -C "$root" diff --cached --binary --no-ext-diff --no-textconv \
+    -- . "${excludes[@]}" | git hash-object --stdin)" || exit 1
+  unstaged="$(git -C "$root" diff --binary --no-ext-diff --no-textconv \
+    -- . "${excludes[@]}" | git hash-object --stdin)" || exit 1
+  untracked=""
+  if [ "$scope" = "untracked" ]; then
+    untracked="$(git -C "$root" ls-files -z --others --exclude-standard -- . "${excludes[@]}" \
+      | _dcness_hash_files "$root")" || exit 1
+  fi
+  printf '%s %s %s %s %s\n' "$status" "$head" "$staged" "$unstaged" "$untracked"
+)
+
+# Hash the NUL-separated untracked paths on stdin as they are on disk: bytes
+# for regular files, the link target for symlinks (never followed), and a
+# marker for a missing path or another file type.
+_dcness_hash_files() {
+  python3 -c '
+import hashlib
+import os
+import stat
+import sys
+
+root = os.fsencode(sys.argv[1])
+digest = hashlib.sha256()
+for rel in sorted({p for p in sys.stdin.buffer.read().split(b"\0") if p}):
+    path = os.path.join(root, rel)
+    digest.update(rel + b"\0")
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        digest.update(b"missing\0")
+        continue
+    if stat.S_ISLNK(mode):
+        digest.update(b"link\0" + os.readlink(path) + b"\0")
+    elif stat.S_ISREG(mode):
+        digest.update(b"file\0")
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(chunk)
+        digest.update(b"\0")
+    else:
+        digest.update(b"other\0")
+print(digest.hexdigest())
+' "$1"
+}
+
+# True when the workspace differs from a fingerprint taken earlier, or when
+# either fingerprint could not be read.
+dcness_workspace_fingerprint_changed() {
+  local before="$1"
+  local after="$2"
+  [ -z "$before" ] || [ -z "$after" ] || [ "$before" != "$after" ]
+}
+
 # Validator workspace status, read once per check. "??" lines (untracked files)
 # are reported to the main session; every other line is compared and blocks.
+# Returns non-zero when git status fails, so the caller can block.
 dcness_validator_git_status() {
-  git -C "$1" status --porcelain=v1 -uall 2>/dev/null \
+  local status=""
+  status="$(git -C "$1" status --porcelain=v1 -uall 2>/dev/null)" || return 1
+  printf '%s\n' "$status" \
     | sed '/^.. \.claude\/harness-state\//d' \
-    | sed '/^.. \.dcness-work\/headless-logs\//d' || true
+    | sed '/^.. \.dcness-work\/headless-logs\//d'
 }
 
 dcness_validator_blocking_lines() {

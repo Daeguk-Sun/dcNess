@@ -191,6 +191,7 @@ def emit_failure(
     category: str,
     raw_log: Path,
     permission_receipt: Path | None = None,
+    workspace_changed: bool = False,
 ) -> dict[str, Any]:
     if category not in FAILURE_CATEGORIES:
         raise ValueError(f"unsupported provider failure category: {category}")
@@ -206,6 +207,10 @@ def emit_failure(
     if permission_receipt is not None:
         payload["permission_required"] = True
         payload["permission_receipt"] = str(Path(permission_receipt).resolve())
+    if workspace_changed:
+        # The provider saw its own workspace change (or could not read it), so
+        # the caller must not hand the task to another provider.
+        payload["workspace_changed"] = True
     _atomic_write_json(Path(output), payload)
     return payload
 
@@ -371,6 +376,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     emit.add_argument("--raw-log", required=True)
     emit.add_argument("--cause", default="")
     emit.add_argument("--permission-receipt")
+    emit.add_argument("--workspace-changed", action="store_true")
 
     for name in ("check", "clear"):
         command = sub.add_parser(name)
@@ -407,6 +413,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         if args.permission_receipt
                         else None
                     ),
+                    workspace_changed=args.workspace_changed,
                 )
             )
             return 0

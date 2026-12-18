@@ -866,14 +866,6 @@ CURRENT_CHAIN_TASK="$(current_chain_task_path)" || exit $?
 ensure_chain_run || exit $?
 ensure_direct_run || exit $?
 dcness_resolve_headless_context "dcness-implementation-chain" "$PROJECT_ROOT" "$SCRIPT_DIR"
-git_status_without_harness_state() {
-  git -C "$PROJECT_ROOT" status --porcelain=v1 -uall 2>/dev/null \
-    | sed '/^.. \.claude\/harness-state\//d' \
-    | sed '/^.. \.dcness-work\/headless-logs\//d' \
-    | sed '/^.. \.dcness-work\/provider-failure-cache\//d' \
-    | sed '/^.. \.dcness-work\/story-run/d' || true
-}
-
 # Untracked files left after a terminal worker receipt are not blocked by the
 # worker boundary guard unless they take effect without a commit. Print them on
 # every path that can lead to marking the task, so the main session judges them.
@@ -1090,10 +1082,11 @@ PY
 run_headless_stage() {
   local stage="$1"
   local wrapper=""
-  local after_status=""
-  local after_head=""
-  local stage_initial_status=""
   local stage_initial_head=""
+  local stage_initial_fingerprint=""
+  local after_fingerprint=""
+  local stage_changed=0
+  local failure_workspace_changed="false"
   local log=""
   local failure_file=""
   local failure_info=""
@@ -1123,8 +1116,9 @@ run_headless_stage() {
       ;;
   esac
 
-  stage_initial_status="$(git_status_without_harness_state)"
   stage_initial_head="$(git -C "$PROJECT_ROOT" rev-parse --verify HEAD 2>/dev/null || true)"
+  stage_initial_fingerprint="$(dcness_workspace_fingerprint "$PROJECT_ROOT" untracked)" || stage_initial_fingerprint=""
+  stage_changed=0
   if [ -n "$CHAIN_STATE" ] || [ "$DIRECT_RUN" -eq 1 ]; then
     phase_evidence_required=1
   fi
@@ -1157,8 +1151,6 @@ run_headless_stage() {
       "${cmd[@]}" >> "$log" 2>&1
     rc=$?
 
-    after_status="$(git_status_without_harness_state)"
-    after_head="$(git -C "$PROJECT_ROOT" rev-parse --verify HEAD 2>/dev/null || true)"
     if [ "$rc" -eq 0 ]; then
       if [ -n "$CACHE_BYPASS_REASON" ]; then
         provider_cache_clear "$stage"
@@ -1179,6 +1171,7 @@ run_headless_stage() {
     failure_raw_log="$log"
     failure_permission_required="false"
     failure_permission_receipt=""
+    failure_workspace_changed="false"
     if [ -s "$failure_file" ]; then
       failure_info="$(cat "$failure_file")"
       failure_fields="$(printf '%s' "$failure_info" | python3 -c '
@@ -1188,15 +1181,23 @@ print(failure.get("category", ""))
 print(failure.get("raw_log", ""))
 print("true" if failure.get("permission_required") is True else "false")
 print(failure.get("permission_receipt", ""))
+print("true" if failure.get("workspace_changed") is True else "false")
 ' 2>/dev/null || true)"
       failure_category="$(printf '%s\n' "$failure_fields" | sed -n '1p')"
       failure_raw_log="$(printf '%s\n' "$failure_fields" | sed -n '2p')"
       failure_permission_required="$(printf '%s\n' "$failure_fields" | sed -n '3p')"
       failure_permission_receipt="$(printf '%s\n' "$failure_fields" | sed -n '4p')"
+      failure_workspace_changed="$(printf '%s\n' "$failure_fields" | sed -n '5p')"
       [ -n "$failure_raw_log" ] || failure_raw_log="$log"
     fi
 
-    if [ "$stage_initial_status" != "$after_status" ] || [ "$stage_initial_head" != "$after_head" ]; then
+    # The worker's own judgment counts too: it may have seen a change or a git
+    # read failure that this later check no longer sees. Once any attempt of
+    # this stage is judged changed, later attempts keep that judgment.
+    after_fingerprint="$(dcness_workspace_fingerprint "$PROJECT_ROOT" untracked)" || after_fingerprint=""
+    if [ "$stage_changed" = "1" ] || [ "$failure_workspace_changed" = "true" ] \
+      || dcness_workspace_fingerprint_changed "$stage_initial_fingerprint" "$after_fingerprint"; then
+      stage_changed=1
       if [ "$failure_permission_required" != "true" ] \
         && recovery_eligible "$failure_category" \
         && [ "$attempt" -lt "$RECOVERY_LIMIT" ]; then
