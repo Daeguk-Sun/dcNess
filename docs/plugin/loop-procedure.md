@@ -26,9 +26,21 @@ skill 트리거 또는 직접 발화 → 메인 Claude 가 **해당 skill 의 `#
 EnterWorktree(name="<skill>-{ts_short}")   # action 루프 (impl / impl-loop / design / ux)
 ```
 
-- **거부 표현 시에만 건너뜀** — 사용자 발화에 정규식 `워크트리\s*(빼|없|말)` 매치 시 EnterWorktree 호출 0, 일반 cwd 그대로 진행.
+- **사용자가 워크트리를 빼라고 했을 때만 건너뜀** — 판단 기준은 아래 [절차 생략 지시 판단](#절차-생략-지시-판단)이다. 건너뛰면 EnterWorktree 를 호출하지 않고 일반 cwd 에서 진행한다.
 - 수동 `git worktree add` 우회 금지 — CC permission 시스템이 EnterWorktree 만 자동 권한 처리. 수동 워크트리는 sub-agent Write 거부 회귀 (#255 W1).
 - **종료 시 ExitWorktree (커밋 diff 흡수 + clean worktree 자동 분기)** — 자동 remove/discard 조건은 **커밋 diff 흡수 확인 + working tree clean** 둘 다다. 먼저 `main..<worktree-branch>` diff (`.claude` 제외) 가 비어 이미 머지 흡수됐는지 확인하고, 이어서 worktree cwd 에서 `git status --porcelain --untracked-files=all` 이 빈 값인지 확인한다. 두 조건을 모두 만족할 때만 `ExitWorktree(action="remove", discard_changes=true)` 를 호출한다. 커밋 diff 가 남아 있거나 `uncommitted/untracked` 파일이 하나라도 있으면 `ExitWorktree(action="keep")` 으로 강등하며, dirty 상태 자동 discard 금지.
+
+### 절차 생략 지시 판단
+
+워크트리·기술 스택 확인·목업 선행처럼 기본으로 켜진 절차는 사용자가 그 절차를 빼라고 지시했을 때만 건너뛴다. 메인이 발화 전체를 읽고 사용자가 무엇을 빼려는지 판단한다. 단어나 정규식 일치로 판정하지 않는다. "없이", "빼", "생략" 같은 단어가 있어도 부정문·조건문·다른 절차에 대한 말일 수 있기 때문이다.
+
+| 발화 | 판단 |
+|---|---|
+| "목업은 건너뛰자", "워크트리 빼고 해" | 해당 절차 생략 |
+| "목업 없이는 진행하지 마", "목업 생략하지 마" | 목업을 만든다 (생략 금지 지시) |
+| "워크트리 없으면 만들어", "기술 스택 없으면 먼저 물어봐" | 생략 지시 아님. 기본 동작을 따른다 |
+
+명시적인 생략 지시가 없거나 뜻이 갈리면 각 절차의 기본 동작을 따른다. 생략한 절차와 그 근거가 된 사용자 발화는 다음 진행 안내에 한 줄로 남긴다.
 
 ### story 브랜치 스택
 

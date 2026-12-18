@@ -68,7 +68,7 @@ description: PRD/stories.md 머지 + epic/story 이슈 등록 이후, 1 epic 단
 
 ## 워크트리 (기본 켜짐)
 
-Step 0 진입 시 자동 `EnterWorktree(name="design-{ts_short}")`. 사용자 발화에 정규식 `워크트리\s*(빼|없|말)` 매치 시에만 건너뜀. 자세히 = [`docs/plugin/loop-procedure.md`](../../docs/plugin/loop-procedure.md#worktree-분기-action-루프-한정).
+Step 0 진입 시 자동 `EnterWorktree(name="design-{ts_short}")`. 사용자가 워크트리를 빼라고 지시했을 때만 건너뛴다([절차 생략 지시 판단](../../docs/plugin/loop-procedure.md#절차-생략-지시-판단)). 자세히 = [`docs/plugin/loop-procedure.md`](../../docs/plugin/loop-procedure.md#worktree-분기-action-루프-한정).
 
 **Base ref (MUST)**: design outer worktree와 `docs/<epic-slug>` PR은 `main` 기반이다. 후속 구현의 다중 story topology는 `/impl-loop`의 story branch stack이 소유하며 design 산출물에 branch marker를 기록하지 않는다.
 
@@ -149,7 +149,7 @@ module-architect(epic-batch) 호출 직전 메인 Claude 가 사용자와 직접
 
 - **기록된 스택 결정 있으면 확인-후-skip**: `docs/conventions.md` 또는 `docs/decisions/**` 에 현재 epic 에 적용 가능한 언어/프레임워크/DB/외부 의존 결정이 실존하면, 메인은 사용자에게 "기록된 스택 결정이 있어 그릴미를 생략하고 이 결정을 사용한다" 고 한 줄 안내한 뒤 그릴미를 반복하지 않는다. 이 skip 사실은 module-architect prompt 의 미기록 신호로 한 번만 전달한다.
 - **첫 epic 등 미기록 상태면 그릴미 유지**: 적용 가능한 결정이 없거나 tech-review 축 2 권고가 미해결이면 기존 그릴미 패턴을 진행한다. 한 번에 한 질문 / 가설+권장안 제시 / 코드·문서 탐색 우선 / 결정나무 가지치기 원칙을 따른다.
-- **사용자 opt-out**: 사용자 발화에 정규식 `(그릴미|기술\s*스택|스택)\s*(빼|없|말|알아서|생략)` 매치 시 skip 한다.
+- **사용자 opt-out**: 사용자가 스택 합의를 빼거나 메인에게 맡긴다고 지시했을 때만 skip 한다. "기술 스택 없으면 먼저 물어봐"는 opt-out 이 아니다. 판단 기준은 [절차 생략 지시 판단](../../docs/plugin/loop-procedure.md#절차-생략-지시-판단)이다.
 - **UI 판정과 무관** — UI epic / UI-less epic 모두 module-architect 직전에 위치한다.
 - **미합의** (사용자가 스택 결정 못 냄 / 보류) 시 처리 = [`design-routing.md` escalate 처리](design-routing.md#escalate-처리).
 
@@ -171,7 +171,7 @@ TaskCreate 직전 메인이 `docs/prd.md` 의 "화면 인벤토리 + 대략적 �
 UI epic 으로 판정되고 `design-ux` stage 를 선택한 직후 메인이 목업 선행 여부를 판단하고 사용자에게 묻지 않는다. 판단 결과와 이유는 한 줄로 알리고, 사용자가 다르게 말하면 그 말을 따른다. 목업=예 경로는 system stage 는 사용자 PICK 확정 이후에만 진입한다는 계약을 둔다. 목업 없음, 사용자 opt-out, 또는 yolo 모드에서는 yolo 기본값 = 목업 없음 으로 처리해 기존 흐름 그대로 진행한다.
 
 - **목업 선행 여부 판단**: 이전 질문("system/module 설계 전에 hi-fi 목업 PICK 을 먼저 확정할까요?")에 사용자가 답할 내용을 메인이 대화·PRD·기존 확정 목업으로 판단한다. 판단 근거를 한 줄로 알린다. 목업=예 로 시작했어도 화면 인벤토리에 `hi-fi 목업 필요` 가 `필요` 인 화면이 없어 PICK 할 대상이 없으면 목업 없음 으로 바꾸고 알린다. 알림 예: "새 화면 C40 이 있어 목업을 먼저 확정합니다. 목업 없이 진행하려면 말씀해 주세요."
-- **opt-out**: 사용자 발화에 정규식 `(목업|mockup|시안|디자인)\s*(빼|없|말|나중|생략)` 매치 시 목업 없음 으로 처리한다.
+- **opt-out**: 사용자가 목업을 빼거나 나중으로 미루라고 지시했을 때만 목업 없음 으로 처리한다. "목업은 건너뛰자"는 opt-out 이다. "목업 없이는 진행하지 마", "목업 생략하지 마"는 목업=예 지시다. 판단 기준은 [절차 생략 지시 판단](../../docs/plugin/loop-procedure.md#절차-생략-지시-판단)이다.
 - **목업=예**: `design-ux` stage 안에서 디자인 시스템 체크포인트를 먼저 닫고, `hi-fi 목업 필요` 가 `필요` 인 화면만 canvas-design 으로 draft → 사용자 PICK → 확정본 승격 + 보드·진입점 LLM 작성·검증을 수행한다. 이어서 designer 또는 메인이 확정 목업 iframe과 기존 node-id 기반 `prototype.html`을 LLM으로 작성 → `verify-prototype.mjs --project-root .` 검증 → 실패 수정한다([검증 명령](../../docs/plugin/design-variants.md#검증-명령과-출력)).
 - **손으로 만든 프로토타입이 이미 있음**: 목업=예 로 처리하고, 그 프로토타입 경로를 ux-architect 와 canvas-design(`user-provided` 기준 소스)에 1회 입력으로 넘긴다. 확정 뒤 사람용 검수 화면은 확정 목업을 읽고 LLM이 작성한 `prototype.html` 이 대신한다([손으로 만든 프로토타입](../../docs/plugin/design-variants.md#손으로-만든-프로토타입)).
 - **목업 없음**: `ux-flow.md` 와 text wireframe 은 유지하되 canvas-design PICK 을 필수화하지 않는다. 후속 `design-system` 은 확정 목업 입력 없이 기존 system/module 설계 계약으로 진행한다.

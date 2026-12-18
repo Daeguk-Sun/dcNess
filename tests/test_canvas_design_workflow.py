@@ -367,6 +367,22 @@ class CanvasDesignWorkflowTests(unittest.TestCase):
         self.assertIn("../_lib/show-ids.js", html_variant)
         self.assertNotIn("draft {N}", html_variant)
 
+    def test_skip_instructions_are_judged_by_context_not_regex(self) -> None:
+        # 생략 지시는 메인이 발화 전체를 읽고 판단한다. 단어 일치 정규식은 부정문을 생략으로 읽는다.
+        loop = (ROOT / "docs" / "plugin" / "loop-procedure.md").read_text(encoding="utf-8")
+        docs = {
+            "loop": loop,
+            "design": (ROOT / "skills" / "design" / "SKILL.md").read_text(encoding="utf-8"),
+            "design-ux": (ROOT / "skills" / "design-ux" / "SKILL.md").read_text(encoding="utf-8"),
+        }
+        for name, text in docs.items():
+            with self.subTest(doc=name):
+                self.assertNotIn("정규식 `", text)
+                self.assertIn("loop-procedure.md#절차-생략-지시-판단" if name != "loop" else "### 절차 생략 지시 판단", text)
+        for phrase in ("목업 없이는 진행하지 마", "목업 생략하지 마", "목업은 건너뛰자", "워크트리 없으면 만들어", "기술 스택 없으면 먼저 물어봐"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, loop)
+
     def test_board_engine_derives_layout_size_and_curves(self) -> None:
         board_html = (
             ROOT / "templates" / "design-variants" / "boards" / "screen-states.html"
