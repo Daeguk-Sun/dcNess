@@ -51,9 +51,14 @@ class DesignTokenEnforcementContractTests(unittest.TestCase):
         self.assertIn("typography 토큰", template)
 
     def test_impl_validator_has_static_token_application_axis(self) -> None:
-        prompt = read("docs/plugin/agents/impl-validator/impl-validator-agent.md")
+        core = read("docs/plugin/agents/impl-validator/impl-validator-agent.md")
         finding_classes = read("docs/plugin/agents/impl-validator/references/finding-classes.md")
-        codex_skill = read("codex/skills/dcness-impl-validator/SKILL.md")
+        codex_core = read("codex/skills/dcness-impl-validator/SKILL.md")
+        # UI 상세 기준은 화면 변경·design:required 작업에서만 읽는 참조 문서에 있고, 본문은 그 문서를 가리킨다.
+        self.assertIn("references/ui-review.md", core)
+        self.assertIn("references/ui-review.md", codex_core)
+        prompt = core + read("docs/plugin/agents/impl-validator/references/ui-review.md")
+        codex_skill = codex_core + read("codex/skills/dcness-impl-validator/references/ui-review.md")
 
         for needle in (
             "design:required",

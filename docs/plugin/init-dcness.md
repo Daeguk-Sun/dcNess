@@ -98,7 +98,7 @@ config 형식 검증과 runtime provider fallback은 다른 계약이다. `headl
 | architecture-validator | `docs/plugin/agents/architecture-validator/architecture-validator-agent.md` | `codex/skills/dcness-architecture-validator/SKILL.md` |
 | impl-validator | `docs/plugin/agents/impl-validator/impl-validator-agent.md` | `codex/skills/dcness-impl-validator/SKILL.md` |
 
-공유 guidance 는 `docs/plugin/agents/_shared/validation-reporting-guidance.md` 를 Claude agent 가 참조하고, Codex skill 은 같은 의미 문구를 내장한다. Codex skill 은 native Codex frontmatter(`--- name: ... description: ... ---`)를 유지해야 하며, `/init-dcness` Core Step 5 가 `$CODEX_HOME/skills/dcness-*` 로 always-overwrite 배포한다. 동기화 회귀는 `tests/test_validator_handoff_guidance.py` 가 막는다.
+공유 guidance 는 `docs/plugin/agents/_shared/validation-reporting-guidance.md` 를 Claude agent 가 참조하고, Codex skill 은 같은 의미 문구를 내장한다. `impl-validator` 의 UI 대조와 `CODEBASE_SANITY` 상세 지침은 해당 상황에만 읽도록 Claude 는 `docs/plugin/agents/impl-validator/references/`, Codex 는 `codex/skills/dcness-impl-validator/references/` 에 따로 두며 두 곳을 함께 갱신한다. validator wrapper 는 이 상대 경로가 가리키는 지침 디렉터리의 절대경로를 prompt 에 함께 넣는다. Codex skill 은 native Codex frontmatter(`--- name: ... description: ... ---`)를 유지해야 하며, `/init-dcness` Core Step 5 가 `$CODEX_HOME/skills/dcness-*` 로 always-overwrite 배포한다. 동기화 회귀는 `tests/test_validator_handoff_guidance.py` 가 막는다.
 
 `scripts/dcness-codex-validator` 는 plugin update 직후 재-init 전에도 현행 지침을 쓰도록 활성 plugin 원본을 먼저 prompt 에 주입한다. `$CODEX_HOME` 배포본이 원본과 다르면 stale copy 로 경고한 뒤 원본을 사용한다.
 

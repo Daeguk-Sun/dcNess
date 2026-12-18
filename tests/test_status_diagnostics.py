@@ -293,6 +293,32 @@ class CodexValidatorSkillsTests(unittest.TestCase):
             self.assertEqual(result["dcness-impl-validator"], "stale")
             self.assertEqual(result["dcness-architecture-validator"], "missing")
 
+    def test_skill_reference_files_are_part_of_deployment(self) -> None:
+        with TemporaryDirectory() as td:
+            root = Path(td)
+            plugin_root = root / "plugin"
+            codex_home = root / "codex-home"
+            for name in self.SKILLS:
+                content = f"# {name}\n"
+                _write(self._plugin_skill_path(plugin_root, name), content)
+                _write(self._skill_path(codex_home, name), content)
+            ref = Path("skills") / "dcness-impl-validator" / "references" / "ui-review.md"
+            _write(plugin_root / "codex" / ref, "# current\n")
+
+            self.assertEqual(
+                _check_codex_validator_skills(plugin_root, codex_home)["dcness-impl-validator"],
+                "missing",
+            )
+            _write(codex_home / ref, "# old\n")
+            self.assertEqual(
+                _check_codex_validator_skills(plugin_root, codex_home)["dcness-impl-validator"],
+                "stale",
+            )
+            _write(codex_home / ref, "# current\n")
+            self.assertEqual(
+                set(_check_codex_validator_skills(plugin_root, codex_home).values()), {"ok"}
+            )
+
 
 class CollectSelfRepoTests(unittest.TestCase):
     def test_self_repo_external_items_na(self) -> None:

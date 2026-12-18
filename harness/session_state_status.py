@@ -173,19 +173,22 @@ def _check_codex_validator_skills(plugin_root: Path, codex_home: Path) -> Dict[s
     """
     result: Dict[str, str] = {}
     for name in _CODEX_VALIDATOR_SKILLS:
-        source = plugin_root / "codex" / "skills" / name / "SKILL.md"
-        target = codex_home / "skills" / name / "SKILL.md"
-        try:
-            source_content = source.read_text(encoding="utf-8")
-        except OSError:
-            result[name] = "missing-source"
-            continue
-        try:
-            target_content = target.read_text(encoding="utf-8")
-        except OSError:
-            result[name] = "missing"
-            continue
-        result[name] = "ok" if target_content == source_content else "stale"
+        source = plugin_root / "codex" / "skills" / name
+        target = codex_home / "skills" / name
+        result[name] = "ok"
+        for path in (source / "SKILL.md", *sorted((source / "references").glob("*.md"))):
+            try:
+                content = path.read_bytes()
+            except OSError:
+                result[name] = "missing-source"
+                break
+            try:
+                installed = (target / path.relative_to(source)).read_bytes()
+            except OSError:
+                result[name] = "missing"
+                break
+            if installed != content:
+                result[name] = "stale"
     return result
 
 
