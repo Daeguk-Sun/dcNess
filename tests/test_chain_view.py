@@ -33,6 +33,7 @@ from io import StringIO
 import json
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 
 from harness.chain_view import (
@@ -457,26 +458,32 @@ class TestBuildChainViewAndParse(unittest.TestCase):
         self.assertNotIn("   ㄴ 사용자 PICK", payload["view"])
         self.assertIn("canvas-design", payload["current_substeps"])
 
-    def test_inline_cli_emits_compact_payload_without_task_list_file(self):
-        data = {
+    def _write_state(self, directory, statuses, scope="story"):
+        state = {
+            "schema_version": 2,
+            "scope": scope,
             "tasks": [
                 {
-                    "name": "alpha",
-                    "engine": "build-worker",
-                    "closes": "epic",
-                },
+                    "id": index + 1,
+                    "slug": f"0{index + 1}-task",
+                    "title": title,
+                    "status": status,
+                }
+                for index, (title, status) in enumerate(statuses)
             ],
         }
-        stdout = StringIO()
-        with redirect_stdout(stdout):
-            rc = chain_view_main(
-                [
-                    "--tasks-json",
-                    json.dumps(data, ensure_ascii=False),
-                    "--initial",
-                    "--compact",
-                ]
-            )
+        path = Path(directory) / "story-run.json"
+        path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    def test_state_cli_emits_compact_payload_from_story_run_state(self):
+        with tempfile.TemporaryDirectory() as td:
+            state = self._write_state(td, [("alpha", "running")], scope="epic")
+            stdout = StringIO()
+            with redirect_stdout(stdout):
+                rc = chain_view_main(
+                    ["--state", str(state), "--initial", "--compact"]
+                )
 
         self.assertEqual(rc, 0)
         rendered = stdout.getvalue().strip()
@@ -488,68 +495,122 @@ class TestBuildChainViewAndParse(unittest.TestCase):
             ["build-worker", "validation-sequence:EPIC"],
         )
 
-    def test_empty_inline_json_reports_input_error_without_traceback(self):
+    def test_state_ui_task_shows_canvas_design_substep(self):
+        with tempfile.TemporaryDirectory() as td:
+            state = self._write_state(td, [("alpha", "completed"), ("screen", "pending")])
+            stdout = StringIO()
+            with redirect_stdout(stdout):
+                rc = chain_view_main(
+                    ["--state", str(state), "--ui-task", "2", "--compact"]
+                )
+
+        self.assertEqual(rc, 0)
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual(
+            payload["current_substeps"],
+            ["canvas-design", "build-worker", "validation-sequence:STORY"],
+        )
+
+    def test_state_out_of_order_falls_back_with_input_error(self):
+        # runner 는 running task 를 실행하는데 앞 task 가 미완료면 목록으로 표현할 수 없다.
+        with tempfile.TemporaryDirectory() as td:
+            state = self._write_state(td, [("alpha", "pending"), ("beta", "running")])
+            stderr = StringIO()
+            with redirect_stderr(stderr):
+                rc = chain_view_main(["--state", str(state)])
+
+        self.assertEqual(rc, 1)
+        self.assertIn("[chain-view] 입력 오류:", stderr.getvalue())
+
+    def test_state_blocked_task_falls_back_with_input_error(self):
+        # blocked/error 는 복구 판단 대상이라 정상 진행 중으로 그리지 않는다.
+        with tempfile.TemporaryDirectory() as td:
+            state = self._write_state(td, [("alpha", "completed"), ("beta", "blocked")])
+            stderr = StringIO()
+            with redirect_stderr(stderr):
+                rc = chain_view_main(["--state", str(state), "--initial"])
+
+        self.assertEqual(rc, 1)
+        self.assertIn("[chain-view] 입력 오류:", stderr.getvalue())
+
+    def test_state_rejects_manual_current_override(self):
+        with tempfile.TemporaryDirectory() as td:
+            state = self._write_state(td, [("alpha", "pending")])
+            stderr = StringIO()
+            with redirect_stderr(stderr):
+                rc = chain_view_main(["--state", str(state), "--current", "1"])
+
+        self.assertEqual(rc, 1)
+        self.assertIn("[chain-view] 입력 오류:", stderr.getvalue())
+
+    def test_unsupported_state_schema_reports_input_error(self):
+        # story runner 가 거부하는 state 는 진행 뷰도 그리지 않는다.
+        with tempfile.TemporaryDirectory() as td:
+            state = self._write_state(td, [("alpha", "completed")])
+            data = json.loads(state.read_text(encoding="utf-8"))
+            data["schema_version"] = 1
+            state.write_text(json.dumps(data), encoding="utf-8")
+            stderr = StringIO()
+            with redirect_stderr(stderr):
+                rc = chain_view_main(["--state", str(state)])
+
+        self.assertEqual(rc, 1)
+        self.assertIn("[chain-view] 입력 오류:", stderr.getvalue())
+
+    def test_missing_state_reports_input_error_without_traceback(self):
         stderr = StringIO()
-        with redirect_stderr(stderr):
-            rc = chain_view_main(["--tasks-json", ""])
+        with tempfile.TemporaryDirectory() as td, redirect_stderr(stderr):
+            rc = chain_view_main(["--state", str(Path(td) / "missing.json")])
 
         self.assertEqual(rc, 1)
         self.assertIn("[chain-view] 입력 오류:", stderr.getvalue())
         self.assertNotIn("Traceback", stderr.getvalue())
 
-    def test_helper_cli_renders_initial_and_task_completion_transition(self):
-        data = json.dumps(
-            {
-                "tasks": [
-                    {"name": "alpha", "engine": "build-worker"},
-                    {
-                        "name": "beta",
-                        "engine": "build-worker",
-                        "closes": "story",
-                    },
-                ]
-            },
-            ensure_ascii=False,
-        )
+    def test_state_derives_current_and_marks_all_done_after_last_task(self):
+        with tempfile.TemporaryDirectory() as td:
+            state = self._write_state(
+                td, [("alpha", "completed"), ("beta", "completed")]
+            )
+            stdout = StringIO()
+            with redirect_stdout(stdout):
+                rc = chain_view_main(["--state", str(state), "--compact"])
 
-        initial = subprocess.run(
-            [
-                str(ROOT / "scripts" / "dcness-helper"),
-                "chain-view",
-                "--tasks-json",
-                data,
-                "--current",
-                "0",
-                "--initial",
-                "--compact",
-            ],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        transition = subprocess.run(
-            [
-                str(ROOT / "scripts" / "dcness-helper"),
-                "chain-view",
-                "--tasks-json",
-                data,
-                "--prev",
-                "0",
-                "--current",
-                "1",
-                "--compact",
-            ],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        self.assertEqual(rc, 0)
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual(payload["current_index"], 2)
+        self.assertEqual(payload["operation_mode"], "transition")
+        self.assertIn("✓ task2 · beta", payload["view"])
+
+    def test_helper_cli_renders_initial_and_task_completion_from_state(self):
+        def run(state, *extra):
+            return subprocess.run(
+                [
+                    str(ROOT / "scripts" / "dcness-helper"),
+                    "chain-view",
+                    "--state",
+                    str(state),
+                    *extra,
+                    "--compact",
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        with tempfile.TemporaryDirectory() as td:
+            state = self._write_state(td, [("alpha", "running"), ("beta", "pending")])
+            initial = run(state, "--initial")
+            self._write_state(td, [("alpha", "completed"), ("beta", "pending")])
+            transition = run(state)
 
         self.assertEqual(initial.returncode, 0, initial.stderr)
         self.assertEqual(transition.returncode, 0, transition.stderr)
-        self.assertIn("▾ task1 · alpha", json.loads(initial.stdout)["view"])
+        first = json.loads(initial.stdout)
+        self.assertEqual(first["operation_mode"], "initial")
+        self.assertIn("▾ task1 · alpha", first["view"])
         updated = json.loads(transition.stdout)
+        self.assertEqual(updated["operation_mode"], "transition")
         self.assertIn("✓ task1 · alpha", updated["view"])
         self.assertIn("▾ task2 · beta", updated["view"])
         self.assertIn(
