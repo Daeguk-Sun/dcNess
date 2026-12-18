@@ -234,6 +234,7 @@ fi
     echo "----- BEGIN $SKILL_NAME SKILL.md -----"
     cat "$SKILL_FILE"
     echo "----- END $SKILL_NAME SKILL.md -----"
+    echo "skill directory (references/ paths above resolve here): $(cd "$(dirname "$SKILL_FILE")" && pwd)"
   else
     echo "Use the $SKILL_NAME Codex skill if it is installed."
   fi

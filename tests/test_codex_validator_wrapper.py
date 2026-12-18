@@ -137,6 +137,8 @@ class CodexValidatorWrapperTests(unittest.TestCase):
             self.assertIn("dcNess validation agent: architecture-validator", prompt)
             self.assertIn("dcNess validation mode: SECOND", prompt)
             self.assertIn("# dcness-architecture-validator", prompt)
+            skill_dir = ROOT / "codex" / "skills" / "dcness-architecture-validator"
+            self.assertIn(f"skill directory (references/ paths above resolve here): {skill_dir}", prompt)
             self.assertNotIn("STALE_INSTALLED_CHECKLIST", prompt)
             self.assertIn("Review this implementation.", prompt)
             self.assertIn("stale installed skill ignored", result.stderr)
