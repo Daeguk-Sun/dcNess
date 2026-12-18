@@ -26,6 +26,8 @@
 
 ## 마감 검사와 push
 
+마감 검사에는 프로젝트 전체 test·lint·build 가 포함됩니다. build-worker 와 작업별 검사는 이 검사를 대신하지 않습니다. 첫 리뷰 전이든 리뷰 수정 뒤든, 최종 커밋에서 재사용할 수 있는 전체 검사 성공 기록이 없으면 이 절차로 1회 실행합니다.
+
 최종 커밋을 확정한 뒤 필수 검사와 `.dcness/lint-build-test.sh`의 명령, 옵션, 대상 모듈과 범위를 비교합니다. 스크립트가 없으면 기존 필수 검사를 모두 실행합니다. 스크립트에 없는 검사와 범위가 다른 검사도 별도로 실행합니다.
 
 - 검증자가 push 전에 결과를 읽어야 하면 프로젝트 루트에서 `python3 "$PLUGIN_ROOT/harness/local_checks.py" finish`를 실행합니다. 실패하면 마감을 중단합니다. 성공하면 해당 명령과 결과를 검증자에게 전달합니다.
@@ -44,7 +46,7 @@
 
 validator는 base부터 frozen tip까지 전체 diff를 한 번에 보는 holistic reviewer다. fixed task/commit fan-out을 만들지 않고 실제 unresolved high-risk 또는 넓은 context가 있을 때만 같은 reviewer가 selective extra investigation을 한다.
 
-MUST FIX가 있으면 root-cause 수정 루프를 돈다. 횟수로 멈추지 않고 [`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md) 기준으로 finding이 수렴하는지 읽어, 수렴하지 않거나 새 정보가 나오지 않으면 멈추고 사용자에게 보고한다. 같은 계열 결함과 삭제된 로직의 잔여 호출·문서·테스트도 함께 찾고, 매 round마다 그 수정이 닿는 gate와 Cartography sync를 다시 수행해 새 candidate를 freeze한 뒤 재검증한다. 구현 owner를 중간에 바꾸지 않는다. MUST FIX가 없으면 NICE TO HAVE를 merge blocker로 승격하지 않는다.
+MUST FIX가 있으면 root-cause 수정 루프를 돈다. 횟수로 멈추지 않고 [`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md) 기준으로 finding이 수렴하는지 읽어, 수렴하지 않거나 새 정보가 나오지 않으면 멈추고 사용자에게 보고한다. 같은 계열 결함과 삭제된 로직의 잔여 호출·문서·테스트도 함께 찾고, 매 round마다 그 수정이 닿는 gate와 Cartography sync를 다시 수행해 새 candidate를 freeze한 뒤 재검증한다. validator가 PASS 한 최종 candidate에서 재사용할 수 있는 전체 검사 성공 기록이 없으면 [마감 검사와 push](#마감-검사와-push) 절차로 전체 검사를 1회 실행한다. 재사용 조건은 같은 절의 훅 기준과 같다. 이전 candidate의 성공 기록은 최종 candidate의 근거가 아니다. 구현 owner를 중간에 바꾸지 않는다. MUST FIX가 없으면 NICE TO HAVE를 merge blocker로 승격하지 않는다.
 
 ## commit·PR·CI
 

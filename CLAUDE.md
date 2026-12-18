@@ -81,7 +81,7 @@
 ## 작업 절차 (모든 변경 공통)
 
 1. **수정 작업**.
-2. **commit 직전**: git pre-commit hook 자동 게이트 (main-block). 단위 테스트는 작업 agent 가 이번 변경이 닿는 테스트를 골라 실행한다. 영향이 넓거나 판단이 어려우면 전체 suite 를 실행한다. 전체 suite 는 PR CI 가 실행한다.
+2. **commit 직전**: git pre-commit hook 자동 게이트 (main-block). 단위 테스트는 작업 agent 가 이번 변경이 닿는 테스트를 골라 실행한다. 영향이 넓거나 판단이 어려우면 전체 suite 를 실행하고 그 이유를 남긴다. 전체 suite 는 PR CI 가 실행한다. 리뷰 지적을 고친 뒤에도 실패했던 테스트와 수정이 닿는 테스트만 다시 실행한다. 하위 agent 에 구현을 맡길 때도 이 기준을 prompt 에 전달한다. 전체 suite 를 실행할 때는 처음부터 종료 코드와 출력을 보존한다(예: `(... < /dev/null > log 2>&1; s=$?; echo "exit=$s" >> log; exit $s)`). 결과를 확인하려고 다시 실행하지 않는다.
 3. **branch → PR → regular merge** (직접 `main` push 금지). codex 독립 리뷰 PASS + CI PASS 후 메인이 즉시 머지 — *사용자 수동 승인 대기 X*.
 4. **종료 시 ExitWorktree** — squash 흡수 검사 후 자동 `keep`/`remove` ([`docs/plugin/loop-procedure.md` worktree 분기](docs/plugin/loop-procedure.md#worktree-분기-action-루프-한정)).
 
