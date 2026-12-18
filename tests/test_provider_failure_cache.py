@@ -445,8 +445,20 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             fixture = self._fixture(tmp)
-            self._fail_diagnostic_reads(tmp)
-            fixture["env"].update(PYTHONPATH=td)
+            # Exercise a persistent append error after the child has exited.
+            (tmp / "sitecustomize.py").write_text(
+                "import os, subprocess, sys\n"
+                "if sys.argv[0] == '-c':\n"
+                "    subprocess.Popen.poll = subprocess.Popen.wait\n"
+                "    write = os.write\n"
+                "    def append(fd, data):\n"
+                "        if data == b'diagnostic\\n':\n"
+                "            open(os.environ['WRITE_FAILED'], 'w').close()\n"
+                "            raise OSError('simulated write error')\n"
+                "        return write(fd, data)\n"
+                "    os.write = append\n"
+            )
+            fixture["env"].update(PYTHONPATH=td, WRITE_FAILED=str(tmp / "failed"))
             write_claude_text_stub(tmp / "bin/claude", """\
                 #!/bin/sh
                 cat >/dev/null
@@ -456,6 +468,7 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
             (tmp / "bin/codex").unlink()
             result = self._run(fixture)
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((tmp / "failed").exists())
             self.assertNotIn("FALLBACK_TO_CLAUDE_MAIN", result.stderr)
 
     def test_missing_cli_is_cached_for_the_rest_of_the_chain(self) -> None:

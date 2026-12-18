@@ -147,9 +147,12 @@ class WorkerDiagnostics:
             data = os.pread(self.stderr.fileno(), min(65536, end - self.copied), self.copied)
             if not data:
                 break
-            self.raw.write(data)
-            self.copied += len(data)
-        self.raw.flush()
+            # Both workers flush the header before forwarding. Write directly
+            # so closing the transcript cannot retry a failed buffered copy.
+            written = os.write(self.raw.fileno(), data)
+            if not written:
+                raise OSError("Cannot append worker stderr")
+            self.copied += written
 
     def record_startup_failure(self, marker: str, fork: bytes, task_output: str) -> None:
         # Codex also sends stdout to raw. Claude sends it to the event stream.
