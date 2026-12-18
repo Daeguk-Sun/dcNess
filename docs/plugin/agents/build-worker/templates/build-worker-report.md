@@ -18,6 +18,7 @@
 
 ## 동작 증거
 
+- 실행한 검사: 검사 명령·대상·종료 코드, 다시 실행한 이유, 도구가 이전 결과를 재사용했는지(예: Gradle `UP-TO-DATE`·`FROM-CACHE`) 실제로 실행했는지, 범위를 넓힌 이유
 - 핵심 AC별 증거:
 - mock/stub/fake 경계:
 - typecheck/compile warning:

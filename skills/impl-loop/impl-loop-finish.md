@@ -132,6 +132,8 @@ local-only/ignored Root는 code PR에 강제 포함하지 않고 canonical local
 
 ## 마감 검사와 push
 
+마감 검사에는 프로젝트 전체 test·lint·build 가 포함됩니다. build-worker 와 작업별 검사는 이 검사를 대신하지 않습니다. 첫 리뷰 전이든 리뷰 수정 뒤든, 최종 커밋에서 재사용할 수 있는 전체 검사 성공 기록이 없으면 이 절차로 1회 실행합니다.
+
 최종 커밋을 확정한 뒤 필수 검사와 `.dcness/lint-build-test.sh`의 명령, 옵션, 대상 모듈과 범위를 비교합니다. 스크립트가 없으면 기존 필수 검사를 모두 실행합니다. 스크립트에 없는 검사와 범위가 다른 검사도 별도로 실행합니다.
 
 - 검증자가 push 전에 결과를 읽어야 하면 프로젝트 루트에서 `python3 "$PLUGIN_ROOT/harness/local_checks.py" finish`를 실행합니다. 실패하면 마감을 중단합니다. 성공하면 해당 명령과 결과를 검증자에게 전달합니다.
@@ -192,7 +194,7 @@ Epic 종료 가능이 아니면 close를 보류하고, 막은 이유마다 어�
 
 ## 마감 복구와 증거 invalidation
 
-- code/harness finding은 same implementation owner가 root-cause 수정한다. tracked tree가 바뀌면 이전 validation sequence의 terminal 판정은 새 candidate의 판정이 아니다. 새 candidate를 freeze하고 validator부터 순서대로 다시 호출한다 — 이 순서는 종료 게이트가 강제한다. 다만 각 단계가 실제로 무엇을 다시 실행·검토할지는 변경분을 읽고 정한다. 메인은 변경이 닿는 lint/build/test와 Cartography sync만 다시 모으고, validator는 delta mode로, product-acceptance는 직전 통과 receipt 이후의 변경분으로 다시 실행할 journey를 고른다. 문서만 바뀐 변경처럼 실행 경로에 닿지 않는 변경은 journey를 다시 실행할 이유가 아니다. 변경분을 계산할 수 없거나 영향이 넓으면 전체를 다시 한다. 직전 validator receipt는 폐기하지 않고 finding과 검토 이력을 증명하는 재리뷰 입력으로 사용한다.
+- code/harness finding은 same implementation owner가 root-cause 수정한다. tracked tree가 바뀌면 이전 validation sequence의 terminal 판정은 새 candidate의 판정이 아니다. 새 candidate를 freeze하고 validator부터 순서대로 다시 호출한다 — 이 순서는 종료 게이트가 강제한다. 다만 각 단계가 실제로 무엇을 다시 실행·검토할지는 변경분을 읽고 정한다. 메인은 수정 중에는 변경이 닿는 lint/build/test와 Cartography sync만 다시 모은다. validator가 PASS 한 새 candidate에서 재사용할 수 있는 전체 검사 성공 기록이 없으면 product-acceptance 전에 [마감 검사와 push](#마감-검사와-push) 절차로 전체 검사를 1회 실행한다. 이전 candidate의 성공 기록은 새 candidate의 근거가 아니다. validator는 delta mode로 다시 검토하고, product-acceptance는 직전 통과 receipt 이후의 변경분으로 다시 실행할 journey를 고른다. 문서만 바뀐 변경처럼 실행 경로에 닿지 않는 변경은 journey를 다시 실행할 이유가 아니다. 변경분을 계산할 수 없거나 영향이 넓으면 전체를 다시 한다. 직전 validator receipt는 폐기하지 않고 finding과 검토 이력을 증명하는 재리뷰 입력으로 사용한다.
 - device/external transient가 발생했지만 tracked HEAD/tree가 그대로면 validator PASS를 유지하고 acceptance만 재실행한다.
 - validator provider/tool transient에서 tracked HEAD/tree가 그대로면 acceptance PASS를 유지하고 validator만 재실행한다.
 - validator PASS 뒤 tracked tree가 바뀌거나 두 receipt의 candidate identity가 다르면 acceptance 결과와 close를 거부한다.

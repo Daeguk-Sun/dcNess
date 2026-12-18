@@ -128,7 +128,7 @@ design-doc 입력이면 `--design-doc <path>`만 추가한다. 대화형 호스�
 - 테스트 가능한 변경은 실패 테스트를 먼저 작성하고 실제 RED를 확인한다.
 - docs-only·단순 설정처럼 테스트할 수 없으면 skip 사유를 한 줄 남긴다.
 - 선택한 소유자가 직접 구현한다. 구현 중 routine 선택을 질문으로 올리지 않는다.
-- 관련 lint/build/test/typecheck/compile을 실제 실행한다.
+- 관련 lint/build/test/typecheck/compile을 실제 실행한다. 첫 실행부터 검사 명령·대상·종료 코드와 출력을 남겨, 결과를 확인하려고 다시 실행하지 않는다. 검사가 실패하면 [`rerun-judgment.md`의 테스트 범위](../../docs/plugin/agents/_shared/rerun-judgment.md#수정-중간-단계의-테스트-범위)를 읽고 실패한 검사부터 다시 실행한다.
 - 첫 edit 뒤 `진행: RED/첫 edit 확인`, green 뒤 `진행: 구현·검증 green · review 시작`만 알린다.
 
 ## GREEN 이후

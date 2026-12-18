@@ -314,5 +314,64 @@ class SingleRetrySourceTests(unittest.TestCase):
         self.assertIn("본 문서는 별도 횟수를 두지 않는다", tech_review)
 
 
+
+class TaskPassAndCloseCheckTests(unittest.TestCase):
+    """작업별 PASS 는 관련 검사로 판정하고 프로젝트 전체 검사는 PR 마감에서 한 번 실행한다."""
+
+    def test_shared_doc_separates_task_pass_from_the_close_check(self) -> None:
+        text = read(SHARED)
+        for needle in (
+            "작업별 PASS 는 그 작업의 변경이 닿는 검사로 판정한다",
+            "한 PR 에 작업이 여러 개여도 프로젝트 전체 검사는 마감에서 한 번 실행한다",
+            "실패한 검사부터 다시 실행한다",
+            "검사 명령, 대상, 종료 코드",
+            "도구가 이전 결과를 재사용했는지 실제로 다시 실행했는지",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+
+    def test_design_does_not_copy_the_full_check_into_every_task(self) -> None:
+        for path in (
+            "docs/plugin/agents/module-architect/templates/impl-task.md",
+            "docs/plugin/agents/module-architect/module-architect-agent.md",
+        ):
+            with self.subTest(path=path):
+                text = read(path)
+                self.assertIn("프로젝트 전체 test·lint·build 명령을 모든 task 의 통과 조건으로 복사하지 않는다", text)
+                self.assertIn("명세나 프로젝트 정책이 요구하는 검사는 유지한다", text)
+
+    def test_build_worker_does_not_run_the_full_check_for_each_task_pass(self) -> None:
+        text = read(BUILD_WORKER)
+        self.assertIn("개별 task PASS 를 위해 프로젝트 전체 검사를 실행하지 않는다", text)
+        self.assertNotIn("마감 절차에 따라 최종 커밋에서 전체 test·lint·build 를 1회 실행합니다", text)
+        report = read("docs/plugin/agents/build-worker/templates/build-worker-report.md")
+        self.assertIn("검사 명령·대상·종료 코드", report)
+        self.assertIn("범위를 넓힌 이유", report)
+
+    def test_dcness_self_keeps_local_runs_selective_and_preserves_exit_codes(self) -> None:
+        text = read("CLAUDE.md")
+        self.assertIn("하위 agent 에 구현을 맡길 때도 이 기준을 prompt 에 전달한다", text)
+        self.assertIn("전체 suite 를 실행할 때는 처음부터 종료 코드와 출력을 보존한다", text)
+        self.assertNotIn("; echo $?`", text)
+
+    def test_review_fixes_stay_selective_and_the_final_candidate_gets_one_full_check(self) -> None:
+        self.assertIn("재사용할 수 있는 전체 검사 성공 기록이 없으면 전체 검사를 1회 실행한다", read(SHARED))
+        self.assertIn("커밋·작업 파일·설정·명령·실행 환경이 모두 같다고 확인될 때만", read(SHARED))
+        for path in (FINISH, "skills/impl/impl-finish.md"):
+            with self.subTest(path=path):
+                text = read(path)
+                self.assertIn("재사용할 수 있는 전체 검사 성공 기록이 없으면", text)
+                self.assertIn("절차로 전체 검사를 1회 실행한다", text)
+                self.assertIn("이전 candidate의 성공 기록은", text)
+                close = text.split("## 마감 검사와 push", 1)[1].split("\n## ", 1)[0]
+                self.assertIn("마감 검사에는 프로젝트 전체 test·lint·build 가 포함됩니다", close)
+                self.assertIn("첫 리뷰 전이든 리뷰 수정 뒤든", close)
+
+    def test_main_direct_impl_reads_the_rerun_scope_when_a_check_fails(self) -> None:
+        text = read("skills/impl/SKILL.md")
+        self.assertIn("검사가 실패하면 [`rerun-judgment.md`의 테스트 범위]", text)
+        self.assertIn("첫 실행부터 검사 명령·대상·종료 코드와 출력을 남겨", text)
+
+
 if __name__ == "__main__":
     unittest.main()
