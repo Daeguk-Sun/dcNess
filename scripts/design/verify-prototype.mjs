@@ -157,7 +157,8 @@ export function verify(projectRoot) {
     }
   }
   errors.push(...copiedMarkup(nodes, node => [...node.parents, node].some(parent => parent.attrs['data-proto-drawn'])));
-  return { errors: sorted(errors), warnings: sorted(warnings), drawn, browser: '미실행 (기본 정적 검사)', journey };
+  const notRun = '기본 정적 검사';
+  return { errors: sorted(errors), warnings: sorted(warnings), drawn, browser: `미실행 (${notRun})`, browser_checks: browserCoverage(journey, { notRun }), journey };
 }
 
 export async function inspectPage(page, url) {
@@ -214,11 +215,28 @@ function mismatch(probe) {
   return null;
 }
 
+// Report only what the browser actually did: a journey without back steps
+// has no back check, and an undeclared journey differs from a skipped browser.
+// run = { notRun: reason } or { progress: { clicks, backs } } from journeyCheck.
+export function browserCoverage(journey, run) {
+  const steps = journey ?? [];
+  const declaredBacks = steps.filter(step => step.back).length;
+  const done = run.progress ?? {};
+  const executed = (done.clicks ?? 0) + (done.backs ?? 0);
+  const notRun = run.notRun ? `미실행: ${run.notRun}` : null;
+  return {
+    load: notRun ?? '실행',
+    journey: !journey ? '미선언' : notRun ?? `실행 ${executed}/${steps.length}단계`,
+    back: !journey ? '미선언' : !declaredBacks ? '미검사: 여정에 뒤로 단계 없음' : notRun ?? `실행 ${done.backs ?? 0}/${declaredBacks}회`,
+  };
+}
+
 // Run the declared core journey once. At every step the prototype state, the
 // shown iframe and the iframe's actual file and variant must agree, and the
 // state must equal the expectation the author declared for that click or back.
-export async function journeyCheck(page, journey, press = pressNode) {
+export async function journeyCheck(page, journey, press = pressNode, progress = {}) {
   const errors = [];
+  progress.clicks = 0; progress.backs = 0;
   const settle = async (label, expected = null) => {
     let probe = null; let problem = null;
     for (let attempt = 0; attempt < 30; attempt += 1) {
@@ -233,10 +251,11 @@ export async function journeyCheck(page, journey, press = pressNode) {
   if (!await settle('시작')) return errors;
   for (const [index, step] of journey.entries()) {
     const label = step.back ? `${index + 1}단계 브라우저 뒤로` : `${index + 1}단계 ${step.node}`;
-    if (step.back) await page.goBack();
+    if (step.back) { await page.goBack(); progress.backs += 1; }
     else {
       const problem = await press(page, step.node);
       if (problem) { errors.push(`여정 ${label}: ${problem}`); return errors; }
+      progress.clicks += 1;
     }
     await page.waitForTimeout(400);
     if (!await settle(`여정 ${label}`, step.back ?? step.expect)) return errors;
@@ -256,7 +275,7 @@ async function browserCheck(root, journey) {
     if (error.code !== 'MODULE_NOT_FOUND') throw error;
     try { const loaded = await import('playwright'); chromium = loaded.chromium ?? loaded.default?.chromium; }
     catch (fallback) {
-      if (fallback.code === 'ERR_MODULE_NOT_FOUND') return { errors: [], warnings: [], status: '미실행: Playwright 없음' };
+      if (fallback.code === 'ERR_MODULE_NOT_FOUND') return { errors: [], warnings: [], status: '미실행: Playwright 없음', checks: browserCoverage(journey, { notRun: 'Playwright 없음' }) };
       throw fallback;
     }
   }
@@ -278,9 +297,11 @@ async function browserCheck(root, journey) {
     const page = await browser.newPage();
     const errors = await inspectPage(page, `${baseUrl}prototype.html`);
     const warnings = [];
-    if (journey) errors.push(...await journeyCheck(page, journey));
+    const progress = {};
+    if (journey) errors.push(...await journeyCheck(page, journey, pressNode, progress));
     else warnings.push('핵심 여정 미선언: proto-map journey 가 없어 여정·뒤로 검사를 건너뜀');
-    return { errors, warnings, status: journey ? '실행 (초기 로드·핵심 여정·뒤로)' : '실행 (초기 로드)' };
+    const checks = browserCoverage(journey, { progress });
+    return { errors, warnings, status: `실행 (초기 로드 · 여정 ${checks.journey} · 뒤로 ${checks.back})`, checks };
   } finally {
     if (browser) await browser.close();
     await new Promise(done => server.close(done));
@@ -304,6 +325,7 @@ async function main() {
     report.errors = sorted([...report.errors, ...result.errors]);
     report.warnings = sorted([...report.warnings, ...result.warnings]);
     report.browser = result.status;
+    report.browser_checks = result.checks;
   }
   delete report.journey;
   console.log(JSON.stringify(report, null, 2));

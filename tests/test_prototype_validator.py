@@ -33,7 +33,7 @@ class PrototypeValidatorTests(unittest.TestCase):
         first = self.run_check()
         self.assertEqual(first.returncode, 0, first.stderr)
         # Unlinked ux-flow pairs and unreachable screens are reported by the author, not the script.
-        self.assertEqual(set(json.loads(first.stdout)), {'errors', 'warnings', 'drawn', 'browser'})
+        self.assertEqual(set(json.loads(first.stdout)), {'errors', 'warnings', 'drawn', 'browser', 'browser_checks'})
         self.assertEqual(first.stdout, self.run_check().stdout)
         legacy = subprocess.run(['node', str(SCRIPT), '--project-root', str(self.root), '--ux-flow', 'docs/epics/missing/ux-flow.md'], capture_output=True, text=True, check=False)
         self.assertEqual((legacy.returncode, legacy.stdout), (first.returncode, first.stdout), legacy.stderr)
@@ -285,6 +285,45 @@ if (!missing.some(e => e.includes('nothing'))) { console.log('missing', missing)
             with self.subTest(journey=journey):
                 self.map['journey'] = journey
                 self.assertEqual(self.run_check().returncode == 0, ok)
+
+    def test_browser_checks_report_only_executed_back_steps(self):
+        # 뒤로 단계가 없는 여정은 뒤로 검사를 했다고 표시하지 않는다.
+        # 여정 미선언과 브라우저 미실행은 서로 다른 값으로 남는다.
+        self.run_module("""import { journeyCheck, browserCoverage } from %s;
+const fail = (label, value) => { console.log(label, JSON.stringify(value)); process.exit(1); };
+const page = () => { let state = 'A#ready'; return {
+  waitForTimeout: async () => {}, goBack: async () => { state = 'A#ready'; },
+  evaluate: async () => { const [id, variant] = state.split('#'); return {state, frames: [{visible: true, path: `/docs/design-variants/screens/${id}.html`, variant}]}; },
+  press: async nodeId => { if (nodeId !== 'A.open') return '보이는 요소 없음'; state = 'B#ready'; return null; },
+}; };
+const press = (target, nodeId) => target.press(nodeId);
+const clickOnly = [{node: 'A.open', expect: 'B#ready'}];
+const progress = {};
+if ((await journeyCheck(page(), clickOnly, press, progress)).length) fail('clickOnly errors', progress);
+let checks = browserCoverage(clickOnly, {progress});
+if (checks.back.startsWith('실행') || !checks.back.includes('뒤로 단계 없음') || checks.journey !== '실행 1/1단계') fail('no-back', checks);
+const withBack = [...clickOnly, {back: 'A#ready'}];
+const backProgress = {};
+await journeyCheck(page(), withBack, press, backProgress);
+checks = browserCoverage(withBack, {progress: backProgress});
+if (checks.back !== '실행 1/1회') fail('with-back', checks);
+const stopped = {};
+await journeyCheck(page(), [{node: 'missing', expect: 'B#ready'}, {back: 'A#ready'}], press, stopped);
+checks = browserCoverage([{node: 'missing', expect: 'B#ready'}, {back: 'A#ready'}], {progress: stopped});
+if (checks.back !== '실행 0/1회' || checks.journey !== '실행 0/2단계') fail('stopped', checks);
+const undeclared = browserCoverage(null, {progress: {}});
+if (undeclared.journey !== '미선언' || undeclared.back !== '미선언' || undeclared.load !== '실행') fail('undeclared', undeclared);
+const notRun = browserCoverage(withBack, {notRun: 'Playwright 없음'});
+if (!notRun.load.startsWith('미실행') || !notRun.journey.startsWith('미실행') || !notRun.back.startsWith('미실행')) fail('notRun', notRun);
+const notRunUndeclared = browserCoverage(null, {notRun: 'Playwright 없음'});
+if (notRunUndeclared.journey !== '미선언') fail('notRunUndeclared', notRunUndeclared);
+""")
+
+    def test_static_report_marks_browser_checks_not_run(self):
+        self.map['journey'] = [{'node': 'A.open', 'expect': 'B#ready'}]
+        report = json.loads(self.run_check().stdout)
+        self.assertTrue(report['browser_checks']['journey'].startswith('미실행'))
+        self.assertEqual(report['browser_checks']['back'], '미검사: 여정에 뒤로 단계 없음')
 
 if __name__ == '__main__':
     unittest.main()

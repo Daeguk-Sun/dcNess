@@ -143,7 +143,7 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root .
 node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root . --browser
 ```
 
-Node 표준 라이브러리만으로 정적 검사를 실행한다. `--ux-flow <경로>`는 이전 호출과의 호환을 위해 받지만 읽지 않는다. stdout은 정렬·중복 제거한 JSON 보고(`errors`, `warnings`, `drawn`, `browser`)다. 오류가 있으면 stderr에도 이유를 쓰고 종료코드 1, 없으면 0이다.
+Node 표준 라이브러리만으로 정적 검사를 실행한다. `--ux-flow <경로>`는 이전 호출과의 호환을 위해 받지만 읽지 않는다. stdout은 정렬·중복 제거한 JSON 보고(`errors`, `warnings`, `drawn`, `browser`, `browser_checks`)다. `browser_checks`는 초기 로드(`load`)·여정(`journey`)·뒤로(`back`) 검사를 실제로 했는지 따로 적는다. 값은 `실행`(여정은 `실행 <실행한 단계>/<선언한 단계>단계`, 뒤로는 `실행 <실행한 횟수>/<선언한 횟수>회`), `미실행: <이유>`(브라우저를 실행하지 않음), `미선언`(`journey` 없음), `미검사: 여정에 뒤로 단계 없음` 중 하나다. 실행하지 않은 검사를 실행한 것으로 보고하지 않는다. 오류가 있으면 stderr에도 이유를 쓰고 종료코드 1, 없으면 0이다.
 
 - 실패: 시작·연결 node-id·도착 화면/변형 실존, iframe URL/기기 모드, 확정본 식별 속성(`data-variant`, 직접 그린 요소 밖의 `data-node-id`), 기록된 확정 목업 해시 변경/삭제(재작성 필요), 확정 목업 파일 안 중복 `id`.
 - 경고: 해시 미기록은 변경 여부를 확인할 수 없다는 뜻이며 변경으로 판정하지 않는다. `src`를 실행 중 설정하는 iframe은 정적 검사로 동작을 증명할 수 없어 실행 확인 대상으로 보고한다. 빈 `src` 자체는 실패가 아니며, `srcdoc`과 잘못된 정적 URL은 실패한다.
