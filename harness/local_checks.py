@@ -36,9 +36,10 @@ def snapshot(head: str, *, before_run: bool = False) -> tuple[str, str] | None:
         if (root / ".dcness/lint-build-test.sh").read_bytes() != template.read_bytes():
             return None
         outputs = ("app/build", "build", ".gradle")
-        if git("ls-files", "--", *outputs, ".claude/harness-state"):
+        records = (".claude/harness-state", ".dcness-work/product-journey")
+        if git("ls-files", "--", *outputs, *records):
             return None
-        excluded = {root / ".git", root / ".claude/harness-state"}
+        excluded = {root / ".git", *(root / name for name in records)}
         generated = {root / name for name in outputs}
         digest = hashlib.sha256()
         digest.update(json.dumps(
@@ -106,7 +107,7 @@ def run(finish: bool, head: str) -> int:
                 return 0
             return run_suite()
 
-        before = snapshot(head, before_run=True)
+        before = snapshot(head, before_run=True) if head else None
         status = run_suite()
         after = snapshot(head) if status == 0 and before else None
         if before and after and before[0] == after[0]:
@@ -126,10 +127,14 @@ if __name__ == "__main__":
     # Apple Git and Python can both prepend the same SDK manual directories.
     if "MANPATH" in os.environ:
         os.environ["MANPATH"] = os.pathsep.join(dict.fromkeys(os.environ["MANPATH"].split(os.pathsep)))
-    if sys.argv[1:] == ["finish"]:
-        try:
-            candidate = git("rev-parse", "HEAD")
-        except subprocess.CalledProcessError:
-            candidate = ""
+    if sys.argv[1:2] == ["finish"]:
+        # A script cannot infer arbitrary Gradle inputs. Only the caller that
+        # reviewed the actual project can establish the scope for reuse.
+        candidate = ""
+        if sys.argv[2:] == ["--project-inputs"]:
+            try:
+                candidate = git("rev-parse", "HEAD")
+            except subprocess.CalledProcessError:
+                candidate = ""
         sys.exit(run(True, candidate))
     sys.exit(run(False, sys.argv[2]))

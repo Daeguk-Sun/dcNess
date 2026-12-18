@@ -109,6 +109,8 @@ local-only/ignored Root는 code PR에 강제 포함하지 않고 canonical local
 최종 커밋을 확정한 뒤 필수 검사와 `.dcness/lint-build-test.sh`의 명령, 옵션, 대상 모듈과 범위를 비교합니다. 스크립트가 없으면 기존 필수 검사를 모두 실행합니다. 스크립트에 없는 검사와 범위가 다른 검사도 별도로 실행합니다.
 
 - 검증자가 push 전에 결과를 읽어야 하면 프로젝트 루트에서 `python3 "$PLUGIN_ROOT/harness/local_checks.py" finish`를 실행합니다. 실패하면 마감을 중단합니다. 성공하면 해당 명령과 결과를 검증자에게 전달합니다.
+  - 마감 담당자가 빌드 설정과 실제 입력을 확인합니다. 검사 입력이 프로젝트 소스·설정과 Gradle 사용자 설정 안에 있고, `.gradle`, `build`, `app/build`와 하네스 기록이 출력 전용일 때만 명령 끝에 `--project-inputs`를 붙여 성공 기록을 남깁니다.
+  - 저장소 밖의 스크립트를 불러오거나 출력 디렉터리에서 설정을 읽는 경우, 입력을 확정할 수 없는 경우에는 옵션 없이 실행합니다. 훅이 다시 검사합니다.
 - 결과가 push 전에 필요하지 않은 중복 검사는 pre-push 훅에서 한 번 실행합니다. 훅이 설치되지 않았으면 마감 때 직접 실행합니다.
 - 훅은 같은 커밋, 작업 파일, 설정, 명령과 환경에서 성공한 기록을 한 번만 사용합니다. 동일한 조건인지 확인할 수 없으면 다시 실행합니다. CI와 검토한 커밋의 일치 확인은 그대로 수행합니다.
 
@@ -214,7 +216,7 @@ node "$PLUGIN_ROOT/scripts/check_issue_body.mjs" \
 
 ## 종료
 
-처리 N/N, task commit, story/QA PR URL, final tip, review round, acceptance, Cartography freshness, target issue AC close audit, human verification 잔여를 보고한다. phase prose 3개·commit·state mark·필수 review/acceptance/audit 중 하나라도 없으면 clean으로 보고하지 않는다.
+처리 N/N, task commit, story/QA PR URL, final tip, review round, acceptance, 구조도 대조가 필요한 경우의 Cartography freshness, target issue AC close audit, human verification 잔여를 보고한다. phase prose 3개·commit·state mark·필수 review/acceptance/audit 중 하나라도 없으면 clean으로 보고하지 않는다.
 
 PR/merge handoff 전에는 story worktree를 유지한다. 종료 시점에만 [`loop-procedure.md` worktree 분기](../../docs/plugin/loop-procedure.md#worktree-분기-action-루프-한정)를 읽고, 커밋 흡수와 clean 상태가 모두 증명된 worktree만 `ExitWorktree(action="remove")`하며 dirty/unmerged worktree는 `ExitWorktree(action="keep")`한다.
 

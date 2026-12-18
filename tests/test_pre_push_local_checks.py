@@ -62,7 +62,7 @@ class PrePushLocalChecksTests(unittest.TestCase):
             timeout=30,
         )
 
-    def _candidate(self) -> str:
+    def _candidate(self, settings: str = "") -> str:
         template = ROOT / "templates/local-checks/lint-build-test/android.sh"
         self._script("").write_bytes(template.read_bytes())
         wrapper = self.root / "gradlew"
@@ -73,9 +73,8 @@ class PrePushLocalChecksTests(unittest.TestCase):
         )
         wrapper.chmod(0o755)
         (self.root / "code").write_text("original")
-        (self.root / "settings.gradle.kts").write_text('apply(from = ".gradle/local.gradle.kts")')
+        (self.root / "settings.gradle.kts").write_text(settings)
         (self.root / ".gradle").mkdir()
-        (self.root / ".gradle/local.gradle.kts").write_text("// local config")
         (self.root / ".gitignore").write_text("local.properties\napp/build/\n.gradle/\n.claude/harness-state/\n")
         subprocess.run(["git", "add", "."], cwd=self.root, check=True)
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base"],
@@ -83,8 +82,9 @@ class PrePushLocalChecksTests(unittest.TestCase):
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.root, text=True).strip()
         return UPDATE.replace(" abc ", f" {head} ")
 
-    def _finish(self) -> None:
-        subprocess.run(["python3", str(ROOT / "harness/local_checks.py"), "finish"],
+    def _finish(self, *, project_inputs: bool = True) -> None:
+        options = ["--project-inputs"] if project_inputs else []
+        subprocess.run(["python3", str(ROOT / "harness/local_checks.py"), "finish", *options],
                        cwd=self.root, env=_env(), check=True, stdin=subprocess.DEVNULL)
 
     def _counts(self) -> list[str]:
@@ -111,6 +111,9 @@ class PrePushLocalChecksTests(unittest.TestCase):
             evidence = self.root / ".claude/harness-state/run/validator.md"
             evidence.parent.mkdir(parents=True)
             evidence.write_text("PASS")
+            journey = self.root / ".dcness-work/product-journey/receipt.json"
+            journey.parent.mkdir(parents=True)
+            journey.write_text("{}")
             pushed = subprocess.run(
                 ["git", "push", str(remote), "HEAD:refs/heads/feature/local_checks"],
                 cwd=self.root, env=_env(), capture_output=True, text=True, timeout=30,
@@ -122,6 +125,23 @@ class PrePushLocalChecksTests(unittest.TestCase):
         refs = self._candidate()
         self._finish()
         (self.root / ".gradle/local.gradle.kts").write_text("error(\"changed\")")
+        self.assertEqual(self._push(refs).returncode, 0)
+        self.assertEqual(self._counts(), TASKS * 2)
+
+    def test_external_inputs_require_recheck(self) -> None:
+        refs = self._candidate('apply(from = "../local.gradle.kts")')
+        config = self.root.parent / "local.gradle.kts"
+        config.write_text("// original")
+        self._finish(project_inputs=False)
+        config.write_text("error(\"changed\")")
+        self.assertEqual(self._push(refs).returncode, 0)
+        self.assertEqual(self._counts(), TASKS * 2)
+
+    def test_mixed_gradle_inputs_and_outputs_cannot_seed_reuse(self) -> None:
+        refs = self._candidate('apply(from = ".gradle/local.gradle.kts")')
+        config = self.root / ".gradle/local.gradle.kts"
+        config.write_text("// original")
+        self._finish(project_inputs=False)
         self.assertEqual(self._push(refs).returncode, 0)
         self.assertEqual(self._counts(), TASKS * 2)
 
