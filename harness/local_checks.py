@@ -41,6 +41,7 @@ def snapshot(head: str, *, before_run: bool = False) -> tuple[str, str] | None:
             return None
         excluded = {root / ".git", *(root / name for name in records)}
         generated = {root / name for name in outputs}
+        record_parents = {(root / name).parent for name in records}
         digest = hashlib.sha256()
         digest.update(json.dumps(
             [str(root), head, "sh .dcness/lint-build-test.sh", dict(os.environ)],
@@ -62,10 +63,14 @@ def snapshot(head: str, *, before_run: bool = False) -> tuple[str, str] | None:
             if before_run and in_output:
                 continue
             info = path.lstat()
+            target = result if in_output else digest
             if stat.S_ISDIR(info.st_mode):
-                pending.extend(sorted(child for child in path.iterdir() if child not in excluded))
+                children = sorted(child for child in path.iterdir() if child not in excluded)
+                # A run may create both the evidence directory and its parent.
+                if children or path not in record_parents:
+                    target.update(json.dumps([str(path), info.st_mode]).encode())
+                pending.extend(children)
             elif stat.S_ISREG(info.st_mode):
-                target = result if in_output else digest
                 target.update(json.dumps([str(path), info.st_mode, info.st_size]).encode())
                 with path.open("rb") as source:
                     while block := source.read(1024 * 1024):

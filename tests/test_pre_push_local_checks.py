@@ -69,9 +69,12 @@ class PrePushLocalChecksTests(unittest.TestCase):
         wrapper.write_text(
             '#!/bin/sh\nset -e\nmkdir -p app/build/reports .gradle\n'
             'echo "$1" >> app/build/reports/tasks\necho "$1" >> .gradle/history\n'
+            'test -d vendor\n'
             'test ! -f "$GRADLE_USER_HOME/init.d/fail.gradle"\n'
         )
         wrapper.chmod(0o755)
+        (self.root / "vendor").mkdir()
+        (self.root / "app").mkdir()
         (self.root / "code").write_text("original")
         (self.root / "settings.gradle.kts").write_text(settings)
         (self.root / ".gradle").mkdir()
@@ -125,6 +128,18 @@ class PrePushLocalChecksTests(unittest.TestCase):
         refs = self._candidate()
         self._finish()
         (self.root / ".gradle/local.gradle.kts").write_text("error(\"changed\")")
+        self.assertEqual(self._push(refs).returncode, 0)
+        self.assertEqual(self._counts(), TASKS * 2)
+
+    def test_removing_required_empty_directory_blocks_push(self) -> None:
+        refs = self._candidate()
+        self._finish()
+        (self.root / "vendor").rmdir()
+        self.assertEqual(self._push(refs).returncode, 1)
+
+    def test_without_verified_scope_always_rechecks(self) -> None:
+        refs = self._candidate()
+        self._finish(project_inputs=False)
         self.assertEqual(self._push(refs).returncode, 0)
         self.assertEqual(self._counts(), TASKS * 2)
 
