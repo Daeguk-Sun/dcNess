@@ -58,7 +58,7 @@ MUST FIX가 있으면 root-cause 수정 루프를 돈다. 횟수로 멈추지 �
 - hook을 우회하지 않는다. 각 commit은 독립적으로 green이어야 한다. 커밋마다 실행할 검증은 그 커밋의 변경이 닿는 범위로 고르고, 프로젝트 전체 test·lint·build 는 마감 candidate 에서 1회 실행한다([`rerun-judgment.md` 테스트 범위](../../docs/plugin/agents/_shared/rerun-judgment.md#수정-중간-단계의-테스트-범위)).
 - PR body는 저장소 template, 관련 issue trailer, 배경/문제, 원인, 작업내용, 결정 근거, Test Plan을 채운다.
 - dcNess 배포물 변경이면 외부 활성 프로젝트에 도달하는 배포 경로를 적는다.
-- PR 생성 후 CI를 확인하고 red면 원인을 수정해 다시 검증한다.
+- PR 생성 후 CI를 확인하고 red면 원인을 수정해 다시 검증한다. CI 결과를 기다리는 `gh pr checks --watch`는 Bash `run_in_background: true`로 실행한다. 기다리는 동안에도 사용자 메시지에 바로 답하고, 명령이 끝나면 오는 알림으로 결과를 확인한다.
 
 ## target GitHub issue AC close audit
 

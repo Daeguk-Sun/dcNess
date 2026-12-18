@@ -242,7 +242,7 @@ node "$PLUGIN_ROOT/scripts/check_issue_body.mjs" \
 - 사람 확인이 남으면 최초 PR 생성 뒤 `human verification 대기`로 멈추고 별도 merge gate로 보존한다. 이 대기는 blocked가 아니다.
 - 사용자가 유일한 merge gate다. 자동 merge 금지다.
 - 승인 뒤 story 순서대로 base를 main으로 리타겟하고 최신 main 위로 rebase한다. tree가 바뀌면 review/acceptance/AC audit을 다시 수행한다.
-- 각 PR의 review·acceptance·AC audit과 사용자 승인이 확인된 뒤에만 `$PLUGIN_ROOT/scripts/pr-finalize.sh`를 호출한다.
+- 각 PR의 review·acceptance·AC audit과 사용자 승인이 확인된 뒤에만 `$PLUGIN_ROOT/scripts/pr-finalize.sh`를 호출한다. `pr-finalize.sh`는 CI 결과를 기다리므로 Bash `run_in_background: true`로 실행한다. 기다리는 동안에도 사용자 메시지에 바로 답하고, 명령이 끝나면 오는 알림으로 결과를 확인한다.
 
 ## 종료
 
