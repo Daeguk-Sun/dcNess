@@ -17,32 +17,52 @@ def git(*args: str) -> str:
     ).strip()
 
 
+def gradle_inputs() -> list[Path]:
+    home = Path(os.environ.get("GRADLE_USER_HOME") or Path.home() / ".gradle")
+    files = [home / name for name in ("gradle.properties", "init.gradle", "init.gradle.kts", "init.d")]
+    if os.environ.get("GRADLE_HOME"):
+        files.append(Path(os.environ["GRADLE_HOME"]) / "init.d")
+    return files
+
+
 def snapshot(head: str) -> str | None:
     """Reject ambiguous inputs. Include ignored settings and untracked sources."""
     try:
         if head != git("rev-parse", "HEAD") or git("status", "--porcelain", "-uno"):
             return None
         root = Path.cwd()
+        # Only the shipped Android suite has known inputs and output directories.
+        template = Path(__file__).resolve().parents[1] / "templates/local-checks/lint-build-test/android.sh"
+        if (root / ".dcness/lint-build-test.sh").read_bytes() != template.read_bytes():
+            return None
+        outputs = ("app/build", "build", ".gradle", ".claude/harness-state", ".dcness-work")
+        if git("ls-files", "--", *outputs):
+            return None
+        excluded = {root / ".git", *(root / name for name in outputs)}
         digest = hashlib.sha256()
         digest.update(json.dumps(
             [str(root), head, "sh .dcness/lint-build-test.sh", dict(os.environ)],
             sort_keys=True,
         ).encode())
         pending = [root]
+        for path in gradle_inputs():
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                continue
+            pending.append(path)
         while pending:
-            for path in sorted(pending.pop().iterdir()):
-                if path == root / ".git":
-                    continue
-                info = path.lstat()
-                if stat.S_ISDIR(info.st_mode):
-                    pending.append(path)
-                elif stat.S_ISREG(info.st_mode):
-                    digest.update(json.dumps([str(path), info.st_mode, info.st_size]).encode())
-                    with path.open("rb") as source:
-                        while block := source.read(1024 * 1024):
-                            digest.update(block)
-                else:
-                    return None
+            path = pending.pop()
+            info = path.lstat()
+            if stat.S_ISDIR(info.st_mode):
+                pending.extend(sorted(child for child in path.iterdir() if child not in excluded))
+            elif stat.S_ISREG(info.st_mode):
+                digest.update(json.dumps([str(path), info.st_mode, info.st_size]).encode())
+                with path.open("rb") as source:
+                    while block := source.read(1024 * 1024):
+                        digest.update(block)
+            else:
+                return None
         return digest.hexdigest()
     except (OSError, subprocess.CalledProcessError):
         return None
@@ -57,8 +77,8 @@ def run_suite() -> int:
 def run(finish: bool, head: str) -> int:
     try:
         receipt = Path(git("rev-parse", "--absolute-git-dir")) / "dcness-local-checks"
-        handle = open(receipt,
-            "a+b", opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW, 0o600)
+        handle = open(
+            receipt, "a+b", opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW, 0o600)
         )
     except (OSError, subprocess.CalledProcessError):
         return run_suite()

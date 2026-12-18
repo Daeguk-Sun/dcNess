@@ -17,6 +17,7 @@ from harness.guard_telemetry import read_events
 
 ROOT = Path(__file__).resolve().parents[1]
 PRE_PUSH = ROOT / "scripts" / "hooks" / "pre-push"
+TASKS = [":app:lintDebug", ":app:assembleDebug", ":app:testDebugUnitTest"]
 ZERO = "0" * 40
 UPDATE = "refs/heads/feature/local_checks abc refs/heads/feature/local_checks def\n"
 
@@ -32,7 +33,12 @@ def _env() -> dict[str, str]:
 class PrePushLocalChecksTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = TemporaryDirectory()
-        self.root = Path(self._tmp.name)
+        self.root = Path(self._tmp.name) / "project"
+        self.gradle_home = Path(self._tmp.name) / "gradle"
+        self.gradle_home.mkdir()
+        override = unittest.mock.patch.dict(os.environ, {"GRADLE_USER_HOME": str(self.gradle_home)})
+        override.start()
+        self.addCleanup(override.stop)
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
 
     def tearDown(self) -> None:
@@ -57,9 +63,17 @@ class PrePushLocalChecksTests(unittest.TestCase):
         )
 
     def _candidate(self) -> str:
-        self._script('set -e\nfor check in lint build test; do echo "$check" >> .git/counts; done\n')
+        template = ROOT / "templates/local-checks/lint-build-test/android.sh"
+        self._script("").write_bytes(template.read_bytes())
+        wrapper = self.root / "gradlew"
+        wrapper.write_text(
+            '#!/bin/sh\nset -e\nmkdir -p app/build/reports .gradle\n'
+            'echo "$1" >> app/build/reports/tasks\necho "$1" >> .gradle/history\n'
+            'test ! -f "$GRADLE_USER_HOME/init.d/fail.gradle"\n'
+        )
+        wrapper.chmod(0o755)
         (self.root / "code").write_text("original")
-        (self.root / ".gitignore").write_text("local.properties\n")
+        (self.root / ".gitignore").write_text("local.properties\napp/build/\n.gradle/\n.claude/harness-state/\n")
         subprocess.run(["git", "add", "."], cwd=self.root, check=True)
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base"],
                        cwd=self.root, check=True)
@@ -71,16 +85,16 @@ class PrePushLocalChecksTests(unittest.TestCase):
                        cwd=self.root, env=_env(), check=True, stdin=subprocess.DEVNULL)
 
     def _counts(self) -> list[str]:
-        return (self.root / ".git/counts").read_text().splitlines()
+        return (self.root / "app/build/reports/tasks").read_text().splitlines()
 
     def test_finish_and_push_run_the_installed_suite_once(self) -> None:
         refs = self._candidate()
         self._finish()
         pushed = self._push(refs)
         self.assertEqual(pushed.returncode, 0, pushed.stderr)
-        self.assertEqual(self._counts(), ["lint", "build", "test"], pushed.stderr)
+        self.assertEqual(self._counts(), TASKS, pushed.stderr)
         self.assertEqual(self._push(refs).returncode, 0)
-        self.assertEqual(self._counts(), ["lint", "build", "test"] * 2)
+        self.assertEqual(self._counts(), TASKS * 2)
 
     def test_real_push_consumes_the_finish_result(self) -> None:
         self._candidate()
@@ -91,12 +105,26 @@ class PrePushLocalChecksTests(unittest.TestCase):
             hook.write_bytes(PRE_PUSH.read_bytes())
             hook.chmod(0o755)
             self._finish()
+            evidence = self.root / ".claude/harness-state/run/validator.md"
+            evidence.parent.mkdir(parents=True)
+            evidence.write_text("PASS")
             pushed = subprocess.run(
                 ["git", "push", str(remote), "HEAD:refs/heads/feature/local_checks"],
                 cwd=self.root, env=_env(), capture_output=True, text=True, timeout=30,
             )
             self.assertEqual(pushed.returncode, 0, pushed.stderr)
-            self.assertEqual(self._counts(), ["lint", "build", "test"], pushed.stderr)
+            self.assertEqual(self._counts(), TASKS, pushed.stderr)
+
+    def test_gradle_user_settings_invalidate_the_result(self) -> None:
+        refs = self._candidate()
+        self._finish()
+        (self.gradle_home / "gradle.properties").write_text("org.gradle.parallel=true")
+        self.assertEqual(self._push(refs).returncode, 0)
+        self.assertEqual(self._counts(), TASKS * 2)
+        self._finish()
+        (self.gradle_home / "init.d").mkdir()
+        (self.gradle_home / "init.d/fail.gradle").write_text("throw new Exception()")
+        self.assertEqual(self._push(refs).returncode, 1)
 
     def test_ambiguous_or_failed_finish_cannot_leave_a_success(self) -> None:
         refs = self._candidate()
@@ -108,10 +136,10 @@ class PrePushLocalChecksTests(unittest.TestCase):
             self._finish()
         script.write_bytes(original)
         self.assertEqual(self._push(refs).returncode, 0)
-        self.assertEqual(self._counts(), ["lint", "build", "test"] * 2)
+        self.assertEqual(self._counts(), TASKS * 2)
         self._finish()
         self.assertEqual(self._push(refs + UPDATE).returncode, 0)
-        self.assertEqual(self._counts(), ["lint", "build", "test"] * 4)
+        self.assertEqual(self._counts(), TASKS * 4)
 
     def test_worktree_inputs_or_ref_changes_force_rerun(self) -> None:
         refs = self._candidate()
@@ -122,7 +150,7 @@ class PrePushLocalChecksTests(unittest.TestCase):
                     (self.root / name).write_text("change")
                 pushed = self._push(UPDATE if name == "ref" else refs)
                 self.assertEqual(pushed.returncode, 0, pushed.stderr)
-                self.assertEqual(self._counts(), ["lint", "build", "test"] * (2 * i))
+                self.assertEqual(self._counts(), TASKS * (2 * i))
                 if name == "code":
                     (self.root / name).write_text("original")
                 elif name != "ref":
@@ -133,7 +161,7 @@ class PrePushLocalChecksTests(unittest.TestCase):
         self._finish()
         with unittest.mock.patch.dict(os.environ, {"JAVA_HOME": "/different"}):
             self.assertEqual(self._push(refs).returncode, 0)
-        self.assertEqual(self._counts(), ["lint", "build", "test"] * 2)
+        self.assertEqual(self._counts(), TASKS * 2)
         self._finish()
         self._script("exit 3\n")
         self.assertEqual(self._push(refs).returncode, 1)

@@ -28,6 +28,13 @@ class CartographyWorkflowIntegrationTests(unittest.TestCase):
                     self.assertIn("local_checks.py", text)
                     self.assertIn(".dcness/lint-build-test.sh", text)
 
+                if "impl-validator" in path:
+                    self.assertIn("누락을 지적하고 확인 전에는 PASS하지 않습니다", text)
+        worker = read("docs/plugin/agents/build-worker/build-worker-agent.md")
+        self.assertNotIn("변화가 없으면 없다고 명시한다", worker)
+        report = read("docs/plugin/agents/build-worker/templates/build-worker-report.md")
+        self.assertIn("구조도 대조가 필요한 경우만", report)
+
     def test_design_preflight_checks_current_code_without_stealing_bounded_writes(self) -> None:
         skill = read("skills/design/SKILL.md")
         routing = read("skills/design/design-routing.md")
