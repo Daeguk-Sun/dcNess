@@ -7,6 +7,7 @@
 1. 반드시 **branch → PR → merge** 로 진행한다 (main 직접 commit 금지)
 2. **commit 직전**: git pre-commit hook 자동 실행 (main-block). 전체 단위 테스트는 PR CI 가 실행한다. 로컬 테스트 범위는 [`CLAUDE.md` 작업 절차](CLAUDE.md#작업-절차-모든-변경-공통) 2번을 따른다.
 3. **PR**: `.github/PULL_REQUEST_TEMPLATE.md` 체크리스트 작성.
+4. **검증**: 에이전트가 실행할 수 있는 확인은 사람에게 넘기지 않고 직접 검증한다. 무엇을 사용자에게 남기는지는 [`CLAUDE.md` 작업 절차](CLAUDE.md#작업-절차-모든-변경-공통)를 따른다.
 
 ## 금지
 
