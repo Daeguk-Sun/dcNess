@@ -413,16 +413,20 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
                 self.assertEqual("PROVIDER_CACHE_HIT" in second.stderr, cacheable, second.stderr)
                 self.assertEqual(self._count(fixture["claude_calls"]), 1 if cacheable else 2)
 
+    @staticmethod
+    def _fail_diagnostic_reads(tmp: Path) -> None:
+        (tmp / "sitecustomize.py").write_text(
+            "import os, sys\n"
+            "if sys.argv[0] == '-c':\n"
+            "    def fail(*args): raise OSError('simulated read error')\n"
+            "    os.pread = fail\n"
+        )
+
     def test_log_copy_failure_stops_the_child_before_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             fixture = self._fixture(tmp)
-            (tmp / "sitecustomize.py").write_text(
-                "import os, sys\n"
-                "if sys.argv[0] == '-c':\n"
-                "    def fail(*args): raise OSError('simulated read error')\n"
-                "    os.pread = fail\n"
-            )
+            self._fail_diagnostic_reads(tmp)
             fixture["env"].update(PYTHONPATH=td, CHILD_PID=str(tmp / "child"))
             _write_executable(tmp / "bin/codex", """\
                 #!/bin/sh
@@ -436,6 +440,23 @@ class ImplementationChainMemoizationTests(unittest.TestCase):
             self.assertEqual(self._count(fixture["claude_calls"]), 1, result.stderr)
             with self.assertRaises(ProcessLookupError):
                 os.kill(int((tmp / "child").read_text()), 0)
+
+    def test_log_copy_failure_preserves_completed_claude_result(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            fixture = self._fixture(tmp)
+            self._fail_diagnostic_reads(tmp)
+            fixture["env"].update(PYTHONPATH=td)
+            write_claude_text_stub(tmp / "bin/claude", """\
+                #!/bin/sh
+                cat >/dev/null
+                echo 'diagnostic' >&2
+                printf 'Completed\\n\\n결론: PASS\\nMUST FIX: 0\\n'
+            """)
+            (tmp / "bin/codex").unlink()
+            result = self._run(fixture)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("FALLBACK_TO_CLAUDE_MAIN", result.stderr)
 
     def test_missing_cli_is_cached_for_the_rest_of_the_chain(self) -> None:
         with tempfile.TemporaryDirectory() as td:

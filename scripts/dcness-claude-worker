@@ -464,7 +464,9 @@ with open(prompt, "rb") as stdin, os.fdopen(os.open(events, os.O_WRONLY | os.O_C
             # Never return control to the chain with an unsupervised child.
             if rc is None:
                 terminate(1)
-            sys.exit(rc)
+            # Completed stdout events are independent of the stderr copy.
+            if rc:
+                sys.exit(rc)
         if rc is not None:
             if rc > 0 and rc not in (124, 130, 143, 241, 254):
                 diagnostics.record_startup_failure(failure_cause, fork, events)
