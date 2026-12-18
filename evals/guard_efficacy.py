@@ -912,14 +912,14 @@ def build_cases() -> list[GuardCase]:
             "stop_hook_keeps_run_open_without_block_after_middle_step",
             "stop-hook",
             "allow",
-            "A non-terminal PASS emits no block decision and no end-run reminder.",
+            "A non-terminal PASS emits no block decision and no missing end-run record.",
             _stop_hook("build-worker", remind=False),
         ),
         GuardCase(
             "stop_hook_reminds_without_ending_after_terminal_pass",
             "stop-hook",
             "allow",
-            "A terminal validator PASS leaves the run open and reminds the main to call end-run.",
+            "A terminal validator PASS leaves the run open and logs a missing end-run record.",
             _stop_hook("impl-validator", remind=True),
         ),
         GuardCase(

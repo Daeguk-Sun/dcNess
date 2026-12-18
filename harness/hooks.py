@@ -22,6 +22,7 @@ bash 훅 (`hooks/*.sh`) 이 stdin payload + cc_pid 를 본 모듈의 핸들러�
 from __future__ import annotations
 
 import json
+import os
 import subprocess  # nosec B404
 import sys
 from pathlib import Path
@@ -1557,6 +1558,7 @@ def handle_stop(
     cc_pid: Optional[int] = None,
     *,
     base_dir: Optional[Path] = None,
+    close_run: bool = False,
 ) -> int:
     """Stop hook — 메인 응답 종료 시 열린 run 의 end-run 누락을 안내한다.
 
@@ -1605,20 +1607,19 @@ def handle_stop(
     try:
         from harness.session_state import read_live
         from harness.ledger import read_step_completed
+        from harness.session_state_cli import _cli_end_run
     except Exception:
         return 0
 
-    # 대상 run 은 훅 입력의 세션 id 와 메인 프로세스가 begin-run 으로 남긴 run 매핑으로만
-    # 정한다. 둘 중 하나라도 없으면 아무것도 하지 않는다. 열린 run 을 탐색해 고르거나
-    # 환경변수의 다른 세션 run 을 닫지 않는다 (#1397).
+    # Stop: 대상 run 은 훅 입력의 세션 id 와 메인 프로세스가 begin-run 으로 남긴 run 매핑으로만
+    # 정한다. 열린 run 을 탐색해 고르거나 환경변수의 다른 세션 run 을 보지 않는다 (#1397).
+    # SessionEnd: 그 세션에서 더 할 작업이 없으므로 그 세션의 열린 run 을 모두 본다.
+    # 같은 세션에서 run 을 여러 개 열면 메인 매핑은 마지막 run 만 가리키기 때문이다.
     sid = _extract_sid(stdin_data)
-    if not valid_session_id(sid) or cc_pid is None or not valid_cc_pid(cc_pid):
+    if not valid_session_id(sid):
         return 0
-    rid = read_pid_current_run(cc_pid, base_dir=base_dir)
-    if not rid:
+    if not close_run and (cc_pid is None or not valid_cc_pid(cc_pid)):
         return 0
-
-    # active_runs 슬롯 검사
     try:
         live = read_live(sid, base_dir=base_dir) if base_dir else read_live(sid)
     except Exception:
@@ -1626,66 +1627,108 @@ def handle_stop(
     if not live:
         return 0
     active = live.get("active_runs", {}) if isinstance(live, dict) else {}
-    slot = active.get(rid) if isinstance(active, dict) else None
-    if not isinstance(slot, dict):
-        return 0  # begin-run 미호출 — skip
-    if slot.get("completed_at"):
-        # end-run 으로 이미 닫힌 run. 종료 뒤 같은 run 에 쌓인 추가 검증 기록은
-        # 마감 판정 대상이 아니므로 이미 끝난 작업의 Stop 을 막지 않는다.
+    if not isinstance(active, dict):
         return 0
+    if close_run:
+        rids = [rid for rid in list(active) if isinstance(rid, str)]
+    elif cc_pid is not None:
+        rid = read_pid_current_run(cc_pid, base_dir=base_dir)
+        rids = [rid] if rid else []
+    else:
+        return 0
+
+    for rid in rids:
+        if not _run_is_closable(sid, rid, active, read_step_completed, base_dir=base_dir):
+            continue
+        if not close_run:
+            # 턴 종료는 PR 마감을 뜻하지 않는다. 리뷰 통과 뒤 머지 승인 대기·CI 대기 중에
+            # 닫으면 이후 재검증과 커밋이 run 기록 밖에 남는다. 이 기록은 디버그 로그에만
+            # 남고 메인에게 전달되지 않는다. 메인은 다음 begin-run 안내로 열린 run 을 본다.
+            print(
+                f"[stop-hook] run {rid} 이 열려 있고 end-run 을 아직 호출하지 않았습니다.",
+                file=sys.stderr,
+            )
+            continue
+        # 세션 종료 — 메인이 잊은 run 을 닫는다.
+        saved_env = {key: os.environ.get(key) for key in ("DCNESS_SESSION_ID", "DCNESS_RUN_ID")}
+        try:
+            import argparse as _ap
+            os.environ["DCNESS_SESSION_ID"] = sid
+            os.environ["DCNESS_RUN_ID"] = rid
+            _cli_end_run(_ap.Namespace())
+            print(f"[session-end] run {rid} end-run 호출", file=sys.stderr)
+        except Exception as exc:
+            print(f"[session-end] run {rid} end-run FAIL — {exc}", file=sys.stderr)
+        finally:
+            for key, value in saved_env.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+    return 0
+
+
+def _run_is_closable(
+    sid: str,
+    rid: str,
+    active: Dict[str, Any],
+    read_step_completed: Any,
+    *,
+    base_dir: Optional[Path],
+) -> bool:
+    """run 을 지금 닫을 수 있는지 판정한다. 진행 중·이미 닫힘·마감 순서 미충족이면 False."""
+    slot = active.get(rid)
+    if not isinstance(slot, dict):
+        return False  # begin-run 미호출
+    if slot.get("completed_at"):
+        # end-run 으로 이미 닫힌 run. 종료 뒤 같은 run 에 쌓인 추가 검증 기록은 판정하지 않는다.
+        return False
     if slot.get("finalized_at"):
-        # 이슈 #587 — finalize-run 됐어도 end-run(run_finished) 미호출이면 run-review 의
-        # list_runs(run_finished 요구)에서 안 보인다. ledger 에 run_finished 가 이미
-        # 있으면 닫힌 것 → skip. 없으면 (finalize-only, end-run 까먹음) 아래 end-run 발사
-        # 흐름으로 내려가 run_finished 를 보장한다.
+        # 이슈 #587 — finalize-run 됐어도 run_finished 가 없으면 run-review 목록에서 안 보인다.
+        # ledger 에 run_finished 가 이미 있으면 닫힌 것, 없으면 닫을 대상이다.
         try:
             _ev = read_events(sid, rid, base_dir=base_dir)
             if any(e.get("event") == "run_finished" for e in _ev):
-                return 0  # 이미 run_finished — 닫힘
+                return False
         except Exception:
-            return 0  # 판정 실패 시 보수적으로 skip (기존 동작 보존)
-        # run_finished 부재 → 아래 end-run 발사로 finalize-only run 복구
-
+            return False  # 판정 실패 시 보수적으로 skip
     # end-step 완료 매칭 검사 (false positive 회피)
     # begin-step 은 current_step.steps_count_at_begin 에 당시 완료 step 개수를 기록한다.
     # 이 값이 현재 완료 step 개수 이상이면 해당 begin-step 이 아직 end-step 으로
-    # 닫히지 않은 상태다. 동일 agent 재라운드는 agent/mode 가 같으므로 개수 짝
-    # 매칭을 먼저 봐야 한다 (#1035).
+    # 닫히지 않은 상태다 (#1035).
     try:
         steps = read_step_completed(sid, rid, base_dir=base_dir)
     except Exception:
-        return 0
+        return False
     if not steps:
-        return 0  # step 0개 — begin-step 안 부른 상태
-
+        return False  # step 0개 — begin-step 안 부른 상태
     last = steps[-1]
-    last_agent = last.get("agent")
-    last_mode = last.get("mode")
-    cur_step = slot.get("current_step") if isinstance(slot, dict) else None
+    cur_step = slot.get("current_step")
     if isinstance(cur_step, dict):
         steps_count_at_begin = _step_count_or_none(cur_step.get("steps_count_at_begin"))
         if steps_count_at_begin is None:
-            return 0  # 현재 schema가 아닌 슬롯은 자동 종료하지 않음
+            return False  # 현재 schema가 아닌 슬롯은 닫지 않음
         if steps_count_at_begin >= len(steps):
-            return 0  # begin-step 후 end-step 미호출 — 진행 중
-
+            return False  # begin-step 후 end-step 미호출 — 진행 중
     # 마감 검증 순서 미충족이나 중간 step 통과 시 run 을 열어 둔다.
-    if _holds_auto_end_run(
+    return not _holds_auto_end_run(
         sid=sid, rid=rid, slot=slot, active=active,
-        last_agent=last_agent, last_mode=last_mode,
+        last_agent=last.get("agent"), last_mode=last.get("mode"),
         base_dir=base_dir,
-    ):
-        return 0
-
-    # 닫을 수 있는 상태여도 닫지 않는다. 턴 종료는 PR 마감을 뜻하지 않는다. 리뷰 통과 뒤
-    # 머지 승인 대기·CI 대기 중에 닫으면 이후 재검증과 커밋이 run 기록 밖에 남는다.
-    # 메인이 PR 마감 뒤 end-run 을 호출하도록 안내만 남긴다.
-    print(
-        f"[stop-hook] run {rid} 이 열려 있고 end-run 을 아직 호출하지 않았습니다. "
-        "PR 마감까지 끝났으면 end-run 을 호출하세요.",
-        file=sys.stderr,
     )
-    return 0
+
+def handle_session_end(
+    stdin_data: Optional[Dict[str, Any]] = None,
+    *,
+    cc_pid: Optional[int] = None,
+    base_dir: Optional[Path] = None,
+) -> int:
+    """SessionEnd hook — 세션이 끝날 때 그 세션 메인이 연 run 을 닫는다.
+
+    Stop 훅과 같은 대상·보류 판정을 쓰되, 닫을 수 있는 run 은 실제로 end-run 한다.
+    진행 중인 step 이 있거나 마감 검증 순서를 지키지 않은 run 은 열어 둔다.
+    """
+    return handle_stop(stdin_data, cc_pid=cc_pid, base_dir=base_dir, close_run=True)
 
 
 # 중간 step 의 통과 결론 — run 이 다음 step 으로 이어지므로 end-run 누락 안내를 보류한다.
@@ -2060,6 +2103,9 @@ def _main(argv: Optional[list] = None) -> int:
     )
     p_sast.add_argument("--cc-pid", type=int, default=None)
 
+    p_se = sub.add_parser("session-end", help="SessionEnd 훅 — 세션 종료 시 열린 run 종료")
+    p_se.add_argument("--cc-pid", type=int, default=None)
+
     p_st = sub.add_parser("stop",
                           help="Stop 훅 — 메인 응답 종료 시 end-run 누락 안내")
     p_st.add_argument("--cc-pid", type=int, default=None)
@@ -2094,6 +2140,8 @@ def _main(argv: Optional[list] = None) -> int:
             rc = handle_subagent_start(cc_pid=cc_pid)
         elif args.cmd == "stop":
             rc = handle_stop(cc_pid=cc_pid)
+        elif args.cmd == "session-end":
+            rc = handle_session_end(cc_pid=cc_pid)
         elif args.cmd == "subagent-stop":
             rc = handle_subagent_stop(cc_pid=args.cc_pid)
         else:

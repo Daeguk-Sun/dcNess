@@ -24,6 +24,7 @@ from harness.hooks import (
     handle_posttooluse_agent,
     handle_pretooluse_agent,
     handle_session_start,
+    handle_session_end,
     handle_stop,
     handle_subagent_start,
     handle_subagent_stop,
@@ -378,6 +379,67 @@ class StopHookContractTests(unittest.TestCase):
             self.assertEqual(handle_stop(None), 0)
         self.assertEqual(handle_stop("invalid"), 0)  # type: ignore[arg-type]
         self.assertEqual(handle_stop({"stop_hook_active": True}), 0)
+
+    def test_session_end_closes_only_a_run_that_could_close(self) -> None:
+        """세션이 끝나면 그 세션 메인이 연 run 을 닫는다. 진행 중이거나 이미 닫힌 run 은 건드리지 않는다."""
+        cases = ("completed-step", "finalize-only", "already-finished", "next-step-active")
+        expected_calls = (1, 1, 0, 0)
+        for index, (case, expected) in enumerate(zip(cases, expected_calls), start=1):
+            with self.subTest(case=case), TemporaryDirectory() as td:
+                base = Path(td)
+                rid = f"run-1000000{index}"
+                self._complete_step(base, rid, "impl-validator")
+                if case in {"finalize-only", "already-finished"}:
+                    transition(self.sid, "run_finalized", run_id=rid, base_dir=base)
+                if case == "already-finished":
+                    transition(self.sid, "run_completed", run_id=rid, base_dir=base)
+                if case == "next-step-active":
+                    transition(
+                        self.sid, "step_started", run_id=rid,
+                        agent="impl-validator", mode=None, base_dir=base,
+                    )
+                write_pid_current_run(STOP_PID, rid, base_dir=base)
+                with patch(
+                    "harness.session_state_cli._cli_end_run", return_value=0
+                ) as end_run:
+                    self.assertEqual(
+                        handle_session_end(
+                            {"session_id": self.sid}, cc_pid=STOP_PID, base_dir=base
+                        ),
+                        0,
+                    )
+                self.assertEqual(end_run.call_count, expected)
+
+    def test_session_end_closes_every_closable_run_of_the_session(self) -> None:
+        """같은 세션에서 run A 를 닫지 않고 run B 를 열어도 세션 종료 때 둘 다 닫는다."""
+        with TemporaryDirectory() as td:
+            base = Path(td)
+            self._complete_step(base, "run-20000001", "impl-validator")
+            self._complete_step(base, "run-20000002", "impl-validator")
+            write_pid_current_run(STOP_PID, "run-20000002", base_dir=base)
+            closed: list[str] = []
+
+            def capture(_args: object) -> int:
+                closed.append(os.environ.get("DCNESS_RUN_ID", ""))
+                return 0
+
+            with patch("harness.session_state_cli._cli_end_run", side_effect=capture):
+                self.assertEqual(
+                    handle_session_end({"session_id": self.sid}, cc_pid=STOP_PID, base_dir=base),
+                    0,
+                )
+            self.assertEqual(sorted(closed), ["run-20000001", "run-20000002"])
+
+    def test_session_end_hook_is_registered_and_reaches_the_handler(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        config = json.loads((root / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+        command = config["hooks"]["SessionEnd"][0]["hooks"][0]["command"]
+        self.assertIn("hooks/session-end-close-run.sh", command)
+        script = (root / "hooks" / "session-end-close-run.sh").read_text(encoding="utf-8")
+        self.assertIn("python3 -m harness.hooks session-end --cc-pid", script)
+        with patch("harness.hooks.handle_session_end", return_value=0) as handler:
+            self.assertEqual(hooks._main(["session-end", "--cc-pid", "4321"]), 0)
+        handler.assert_called_once_with(cc_pid=4321)
 
     def test_run_without_explicit_value_or_own_mapping_is_not_auto_ended(self) -> None:
         """#1397 — 명시값·메인 프로세스 매핑이 없으면 열린 run 을 골라 닫지 않는다.
