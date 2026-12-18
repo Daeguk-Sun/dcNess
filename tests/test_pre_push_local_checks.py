@@ -211,6 +211,19 @@ class PrePushLocalChecksTests(unittest.TestCase):
         self._script("exit 3\n")
         self.assertEqual(self._push(refs).returncode, 1)
 
+    def test_only_stock_checks_run_in_the_environment_used_for_comparison(self) -> None:
+        refs = self._candidate()
+        git_path = subprocess.check_output(["git", "--exec-path"], text=True).strip()
+        with unittest.mock.patch.dict(os.environ, {"GIT_EXEC_PATH": git_path}):
+            (self.root / "gradlew").write_text(
+                '#!/bin/sh\ntest -z "$GIT_EXEC_PATH" || exit 1\n'
+            )
+            self._finish()
+            self.assertEqual(self._push(refs).returncode, 0)
+            self._script('test -n "$GIT_EXEC_PATH"\n')
+            self._finish()
+            self.assertEqual(self._push(refs).returncode, 0)
+
     def test_custom_script_can_resolve_siblings_after_changing_directory(self) -> None:
         (self.root / "app").mkdir()
         script = self._script(

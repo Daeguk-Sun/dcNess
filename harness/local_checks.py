@@ -17,7 +17,15 @@ def git(*args: str) -> str:
     ).strip()
 
 
-def check_environment() -> dict[str, str]:
+def check_environment() -> dict[str, str] | None:
+    # Keep the original environment for custom checks. Only the shipped
+    # Android suite has known inputs and output directories.
+    template = Path(__file__).resolve().parents[1] / "templates/local-checks/lint-build-test/android.sh"
+    try:
+        if Path(".dcness/lint-build-test.sh").read_bytes() != template.read_bytes():
+            return None
+    except OSError:
+        return None
     env = dict(os.environ)
     # Git prepends its own command directory to PATH in a hook. Run the
     # same shell with the same environment in both phases.
@@ -41,16 +49,12 @@ def gradle_inputs() -> list[Path]:
     return files
 
 
-def snapshot(head: str, *, before_run: bool = False) -> tuple[str, str] | None:
+def snapshot(head: str, env: dict[str, str] | None, *, before_run: bool = False) -> tuple[str, str] | None:
     """Reject ambiguous inputs. Include ignored settings and untracked sources."""
     try:
-        if head != git("rev-parse", "HEAD") or git("status", "--porcelain", "-uno"):
+        if env is None or head != git("rev-parse", "HEAD") or git("status", "--porcelain", "-uno"):
             return None
         root = Path.cwd()
-        # Only the shipped Android suite has known inputs and output directories.
-        template = Path(__file__).resolve().parents[1] / "templates/local-checks/lint-build-test/android.sh"
-        if (root / ".dcness/lint-build-test.sh").read_bytes() != template.read_bytes():
-            return None
         outputs = ("app/build", "build", ".gradle")
         records = (".claude/harness-state", ".dcness-work/product-journey")
         if git("ls-files", "--", *outputs, *records):
@@ -60,7 +64,7 @@ def snapshot(head: str, *, before_run: bool = False) -> tuple[str, str] | None:
         record_parents = {(root / name).parent for name in records}
         digest = hashlib.sha256()
         digest.update(json.dumps(
-            [str(root), head, "sh .dcness/lint-build-test.sh", check_environment()],
+            [str(root), head, "sh .dcness/lint-build-test.sh", env],
             sort_keys=True,
         ).encode())
         # Gradle may produce files during the check. Compare these directories
@@ -99,38 +103,39 @@ def snapshot(head: str, *, before_run: bool = False) -> tuple[str, str] | None:
         return None
 
 
-def run_suite() -> int:
+def run_suite(env: dict[str, str] | None) -> int:
     return subprocess.call(  # nosec B603 B607
-        ["sh", str(Path.cwd() / ".dcness/lint-build-test.sh")], stdin=subprocess.DEVNULL
+        ["sh", str(Path.cwd() / ".dcness/lint-build-test.sh")], env=env, stdin=subprocess.DEVNULL
     )
 
 
 def run(finish: bool, head: str) -> int:
+    env = check_environment()
     try:
         receipt = Path(git("rev-parse", "--absolute-git-dir")) / "dcness-local-checks"
         handle = open(
             receipt, "a+b", opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW, 0o600)
         )
     except (OSError, subprocess.CalledProcessError):
-        return run_suite()
+        return run_suite(env)
 
     with handle:
         if os.fstat(handle.fileno()).st_nlink != 1:
-            return run_suite()
+            return run_suite(env)
         fcntl.flock(handle, fcntl.LOCK_EX)
         handle.seek(0)
         previous = handle.read(65)
         handle.truncate(0)
         if not finish:
-            current = snapshot(head) if len(previous) == 64 and head else None
+            current = snapshot(head, env) if len(previous) == 64 and head else None
             if current and current[1].encode("ascii") == previous:
                 print("[pre-push] 동일한 작업 파일과 환경에서 로컬 검사를 통과했습니다.", file=sys.stderr)
                 return 0
-            return run_suite()
+            return run_suite(env)
 
-        before = snapshot(head, before_run=True) if head else None
-        status = run_suite()
-        after = snapshot(head) if status == 0 and before else None
+        before = snapshot(head, env, before_run=True) if head else None
+        status = run_suite(env)
+        after = snapshot(head, env) if status == 0 and before else None
         if before and after and before[0] == after[0]:
             handle.write(after[1].encode("ascii"))
         return status
