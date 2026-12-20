@@ -258,6 +258,34 @@ class WriteBoundaryTests(unittest.TestCase):
                         )
                     )
 
+    def test_impl_task_scope_opens_only_listed_docs(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, external_boundary():
+            root = Path(directory)
+            scope = ("docs/api.md", "docs/site/", "docs/site", "docs/epics/*.md", "docs/plan.md")
+            (root / "docs").mkdir()
+            (root / "docs" / "plan.md").write_text(" ###  수정허용\n- docs/api.md\n", encoding="utf-8")
+            (root / "docs" / "api.md").write_text("api\n", encoding="utf-8")
+            (root / "docs" / "prd.md").symlink_to("api.md")
+            (root / "docs" / "site").mkdir()
+            self.assertIsNone(
+                check_write_allowed("build-worker", scope[0], cwd=root, task_scope_paths=scope)
+            )
+            for other in (
+                "docs/prd.md",
+                "docs/design-variants/screens/home.html",
+                "docs/epics/epic-01/impl/02-b.md",
+                "docs/site/page.md",
+                "docs/site/",
+                "docs/site",
+                "docs/epics/issue-1.md",
+                "docs/epics/*.md",
+                "docs/plan.md",
+            ):
+                with self.subTest(other=other):
+                    self.assertIsNotNone(
+                        check_write_allowed("build-worker", other, cwd=root, task_scope_paths=scope)
+                    )
+
     def test_impl_task_scope_cannot_open_write_zero_agent(self) -> None:
         with tempfile.TemporaryDirectory() as directory, external_boundary():
             root = Path(directory)
