@@ -377,7 +377,7 @@ phase prose 실제 기록 디렉토리 = wrapper가 prompt에 주입하는 canon
 | `TESTS_FAIL` → build-worker rework | 직전 build-worker task | `TaskUpdate(<task>, in_progress)` |
 | impl-validator `FAIL` → root-cause 수정 | 직전 impl-validator task 또는 main fix task | `TaskUpdate(<task>, in_progress)` |
 | rework 후 impl-validator 재실행 | 직전 impl-validator task | `TaskUpdate(<task>, in_progress)` |
-| `VALIDATION_BLOCKED` → permission receipt면 사용자 승인·Codex 1회 제한 재시도, 아니면 메인 검증 대행 후 build-worker rework | 직전 build-worker task | `TaskUpdate(<task>, in_progress)` |
+| `VALIDATION_BLOCKED` → [기존 권한으로 메인이 검증](../../skills/impl-loop/impl-loop-routing.md#검증-대행) | 직전 build-worker task | `TaskUpdate(<task>, in_progress)` |
 | architecture-validator final `FAIL: SYSTEM_BOUNDARY` → system checkpoint | 직전 system-architect task 또는 새 opt-in checkpoint task | `TaskUpdate(<task>, in_progress)` 또는 checkpoint task 생성 |
 | architecture-validator final `FAIL: TASK_LOCAL` → module-architect 재진입 | 직전 module-architect task | `TaskUpdate(<task>, in_progress)` |
 | ux-architect self-check FAIL → ux-architect 재진입 | 직전 ux-architect task | `TaskUpdate(<task>, in_progress)` (prose 내부 cycle — 별도 task X) |

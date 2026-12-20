@@ -8,6 +8,7 @@ provider chain cannot silently widen permissions or fall through elsewhere.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -341,7 +342,7 @@ def _append_ledger_event(
             capabilities=receipt.get("capabilities", []),
             suggested_writable_roots=receipt.get("suggested_writable_roots", []),
             detail=(
-                "Codex workspace-write sandbox denial requires explicit user approval"
+                "Worker sandbox blocked validation. Check existing authority before requesting additional access."
             ),
         )
     except Exception as exc:  # noqa: BLE001
@@ -451,14 +452,119 @@ def _approved_env(receipt: Mapping[str, Any], project_root: Path) -> dict[str, s
             if not isinstance(raw, str):
                 raise ValueError("writable root는 절대경로 문자열이어야 합니다")
             path = Path(raw)
-            if not _root_is_safe(path, project_root):
+            if os.pathsep in str(path.resolve()) or not _root_is_safe(path, project_root):
                 raise ValueError(f"안전하지 않은 writable root 제안입니다: {raw}")
             safe_roots.append(str(path.resolve(strict=False)))
         approved[WRITABLE_ROOTS_ENV] = os.pathsep.join(safe_roots)
     return approved
 
 
+def _git_bytes(project: Path, *args: str) -> bytes:
+    result = subprocess.run(  # nosec B603 B607
+        ["git", "-C", str(project), *args],
+        stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=False,
+    )
+    if result.returncode or not result.stdout:
+        raise ValueError("Git 작업 폴더를 확인할 수 없습니다")
+    return result.stdout
+
+
+def _permission_paths(project: Path) -> tuple[Path, Path]:
+    main = project.resolve()
+    raw = _git_bytes(main, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    common = Path(os.fsdecode(raw.removesuffix(b"\n"))).resolve(strict=True)
+    # A .git pointer alone does not prove this checkout belongs to the repository.
+    listing = _git_bytes(main, "worktree", "list", "--porcelain", "-z")
+    registered = [
+        Path(os.fsdecode(field[len(b"worktree "):]))
+        for field in listing.split(b"\0")
+        if field.startswith(b"worktree ")
+    ]
+    if main in registered:
+        main = registered[0].resolve()
+    key_data = hashlib.sha256()
+    for path in (main, common):
+        info = path.stat()
+        identity = (info.st_dev, info.st_ino, getattr(info, "st_birthtime", None))
+        key_data.update(os.fsencode(path) + b"\0" + repr(identity).encode("ascii"))
+    key = key_data.hexdigest()
+    directory = Path.home() / ".claude/plugins/data/dcness-dcness/worker-approvals"
+    return main / ".claude/settings.local.json", directory / f"{key}.json"
+
+
+def _roots(values: Mapping[str, str]) -> list[str]:
+    return [p for p in values.get(WRITABLE_ROOTS_ENV, "").split(os.pathsep) if p]
+
+
+def _combine(*sources: Mapping[str, str]) -> dict[str, str]:
+    result = {}
+    paths = []
+    for source in sources:
+        if NETWORK_ENV in source:
+            result[NETWORK_ENV] = source[NETWORK_ENV]
+        paths.extend(_roots(source))
+    if paths:
+        result[WRITABLE_ROOTS_ENV] = os.pathsep.join(dict.fromkeys(paths))
+    return result
+
+
+def project_permissions(project: Path) -> dict[str, str]:
+    if not (project / ".git").exists():
+        return {}
+    try:
+        settings, grant = _permission_paths(project)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+    allowed = _saved_permissions(settings, grant)
+    roots = [p for p in _roots(allowed) if _root_is_safe(Path(p), project)]
+    if roots:
+        allowed[WRITABLE_ROOTS_ENV] = os.pathsep.join(roots)
+    else:
+        allowed.pop(WRITABLE_ROOTS_ENV, None)
+    return allowed
+
+
+def _saved_permissions(settings: Path, grant: Path) -> dict[str, str]:
+    """Keep the repository grant independent of any one checkout's writable paths."""
+    if not grant.is_file() or not settings.is_file() or settings.resolve() != settings:
+        return {}
+    try:
+        approved = json.loads(grant.read_text())
+        saved = json.loads(settings.read_text()).get("env", {})
+        allowed = {}
+        if approved.get(NETWORK_ENV) == saved.get(NETWORK_ENV) == "1":
+            allowed[NETWORK_ENV] = "1"
+        roots = [
+            p
+            for p in _roots(approved)
+            if p in _roots(saved) and str(Path(p).resolve()) == p
+        ]
+        if roots:
+            allowed[WRITABLE_ROOTS_ENV] = os.pathsep.join(roots)
+        return allowed
+    except (OSError, ValueError, AttributeError, TypeError, RuntimeError):
+        return {}
+
+
+def _save_permissions(project: Path, approved: Mapping[str, str]) -> None:
+    import fcntl
+
+    if not (project / ".git").exists():
+        settings = project.resolve() / ".claude/settings.local.json"
+        _merge_project_settings(settings, approved)
+        return
+    settings, grant = _permission_paths(project)
+    grant.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with grant.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        shared = _combine(_saved_permissions(settings, grant), approved)
+        _merge_project_settings(settings, approved)
+        _atomic_write_json(grant, shared)
+
+
 def _merge_project_settings(settings_path: Path, approved: Mapping[str, str]) -> None:
+    if settings_path.resolve() != settings_path:
+        raise ValueError("연결된 설정 파일에는 권한을 저장할 수 없습니다")
     if settings_path.exists():
         original = settings_path.read_bytes()
         try:
@@ -478,7 +584,9 @@ def _merge_project_settings(settings_path: Path, approved: Mapping[str, str]) ->
     if not isinstance(existing_env, dict):
         raise ValueError(f"settings env 값이 JSON object가 아닙니다: {settings_path}")
     merged_env = dict(existing_env)
-    merged_env.update(approved)
+    if not isinstance(existing_env.get(WRITABLE_ROOTS_ENV, ""), str):
+        raise ValueError("기존 writable roots 설정이 올바르지 않습니다")
+    merged_env.update(_combine(existing_env, approved))
     payload["env"] = merged_env
     _atomic_write_json(settings_path, payload)
 
@@ -528,10 +636,8 @@ def retry_main(
         if not prompt_file.is_file():
             raise ValueError(f"재시도 prompt 파일이 없습니다: {prompt_file}")
         if decision == "project":
-            _merge_project_settings(
-                project / ".claude" / "settings.local.json", approved
-            )
-    except (OSError, ValueError) as exc:
+            _save_permissions(project, approved)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"[dcness-codex-permission] BLOCKED: {exc}", file=sys.stderr)
         return 2
 
@@ -544,9 +650,11 @@ def retry_main(
         approved_env_keys=sorted(approved),
     )
     child_env = dict(environ if environ is not None else os.environ)
-    child_env.pop(NETWORK_ENV, None)
+    network = child_env.pop(NETWORK_ENV, None)
     child_env.pop(WRITABLE_ROOTS_ENV, None)
-    child_env.update(approved)
+    child_env.update(_combine(project_permissions(project), approved))
+    if network in {"0", "off", "false", ""} and NETWORK_ENV not in approved:
+        child_env[NETWORK_ENV] = network
     child_env[RETRY_RECEIPT_ENV] = str(receipt_path)
 
     command = [

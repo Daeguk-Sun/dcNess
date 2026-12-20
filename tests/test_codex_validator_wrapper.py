@@ -926,6 +926,7 @@ class CodexWorkerWrapperTests(unittest.TestCase):
         network_access: str | None = None,
         writable_roots: list[str] | None = None,
         project_kind: str = "plain",
+        project_approval: bool = False,
         gradle_opts: str | None = None,
     ) -> tuple[subprocess.CompletedProcess[str], list[str], str]:
         with tempfile.TemporaryDirectory() as td:
@@ -1031,6 +1032,18 @@ class CodexWorkerWrapperTests(unittest.TestCase):
                     "PROSE_CAPTURE": str(prose_capture),
                 }
             )
+            if project_approval:
+                from unittest.mock import patch
+                from harness.codex_sandbox_permission import (
+                    _save_permissions, NETWORK_ENV, WRITABLE_ROOTS_ENV,
+                )
+                env["HOME"] = str(tmp)
+                with patch.dict(os.environ, {"HOME": str(tmp)}):
+                    _save_permissions((tmp / "project").resolve(), {
+                        NETWORK_ENV: "1",
+                        WRITABLE_ROOTS_ENV: str((tmp / "approved cache").resolve()),
+                    })
+
             if network_access is not None:
                 env["DCNESS_CODEX_NETWORK_ACCESS"] = network_access
             if writable_roots is not None:
@@ -1238,6 +1251,18 @@ class CodexWorkerWrapperTests(unittest.TestCase):
                 self.assertEqual(actual_configs, expected_configs)
                 self.assertEqual(args.count("-c"), len(expected_configs))
                 self.assertIn("workspace-write", args)
+
+    def test_worker_receives_project_approval_and_respects_network_opt_out(self):
+        for network in (None, "off"):
+            result, args, _ = self._run_worker_for_args(
+                project_kind="worktree", network_access=network, project_approval=True,
+                writable_roots=["/tmp/caller"],
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            roots = self._writable_roots_from_args(args)
+            self.assertIn("/tmp/caller", roots)
+            self.assertTrue(any(root.endswith("/approved cache") for root in roots))
+            self.assertEqual("sandbox_workspace_write.network_access=true" in args, network is None)
 
     # issue #1223 — a linked worktree keeps its real git metadata outside the
     # workspace, so the worker must open it itself or local commits fail while

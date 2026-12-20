@@ -88,8 +88,6 @@ CODEX_TIMEOUT="${DCNESS_CODEX_TIMEOUT:-3000}"
 CODEX_IDLE_TIMEOUT="${DCNESS_CODEX_IDLE_TIMEOUT:-900}"
 CODEX_MODEL="${DCNESS_CODEX_MODEL:-}"
 CODEX_EFFORT="${DCNESS_CODEX_EFFORT:-}"
-CODEX_NETWORK_ACCESS="${DCNESS_CODEX_NETWORK_ACCESS:-}"
-CODEX_WRITABLE_ROOTS="${DCNESS_CODEX_WRITABLE_ROOTS:-}"
 CODEX_PERMISSION_RECEIPT="${DCNESS_CODEX_PERMISSION_RECEIPT:-}"
 PROVIDER_FAILURE_FILE="${DCNESS_PROVIDER_FAILURE_FILE:-}"
 
@@ -173,19 +171,6 @@ if ! command -v python3 >/dev/null 2>&1; then
   exit 127
 fi
 
-CODEX_NETWORK_CONFIG=""
-case "$CODEX_NETWORK_ACCESS" in
-  '') ;;
-  1|true|on)
-    CODEX_NETWORK_CONFIG="sandbox_workspace_write.network_access=true"
-    ;;
-  0|false|off) ;;
-  *)
-    echo "[dcness-codex-worker] DCNESS_CODEX_NETWORK_ACCESS must be one of 1/true/on or 0/false/off: $CODEX_NETWORK_ACCESS" >&2
-    exit 2
-    ;;
-esac
-
 cd "$PROJECT_ROOT"
 
 dcness_resolve_headless_context "dcness-codex-worker" "$PROJECT_ROOT" "$SCRIPT_DIR"
@@ -230,33 +215,48 @@ if [ -n "$GIT_METADATA_DIR" ]; then
 fi
 
 CODEX_WRITABLE_ROOTS_CONFIG=""
-if [ -n "$CODEX_WRITABLE_ROOTS" ] || [ -n "$CANONICAL_RUN_DIR" ] || [ -n "$GIT_METADATA_DIR" ]; then
-  export DCNESS_CANONICAL_RUN_DIR="$CANONICAL_RUN_DIR"
-  export DCNESS_GIT_METADATA_COMMON_DIR="$GIT_METADATA_COMMON_DIR"
-  export DCNESS_GIT_METADATA_DIR="$GIT_METADATA_DIR"
-  if ! CODEX_WRITABLE_ROOTS_TOML="$(python3 -c '
+export DCNESS_CANONICAL_RUN_DIR="$CANONICAL_RUN_DIR"
+export DCNESS_GIT_METADATA_COMMON_DIR="$GIT_METADATA_COMMON_DIR"
+export DCNESS_GIT_METADATA_DIR="$GIT_METADATA_DIR"
+if ! sandbox_config="$(python3 -I -c '
 import json
 import os
+from pathlib import Path
+import sys
+sys.path.insert(0, sys.argv[1])
+from harness.codex_sandbox_permission import NETWORK_ENV, WRITABLE_ROOTS_ENV, project_permissions
 
+shared = project_permissions(Path.cwd())
 roots = [
-    root
-    for root in os.environ.get("DCNESS_CODEX_WRITABLE_ROOTS", "").split(os.pathsep)
-    if root
+    path for value in (os.environ.get(WRITABLE_ROOTS_ENV, ""), shared.get(WRITABLE_ROOTS_ENV, ""))
+    for path in value.split(os.pathsep) if path
 ]
-for extra in (
-    os.environ.get("DCNESS_CANONICAL_RUN_DIR", ""),
-    os.environ.get("DCNESS_GIT_METADATA_COMMON_DIR", ""),
-    os.environ.get("DCNESS_GIT_METADATA_DIR", ""),
-):
-    if extra and extra not in roots:
-        roots.append(extra)
-print(json.dumps(roots, ensure_ascii=False))
-')"; then
-    echo "[dcness-codex-worker] failed to encode writable roots as a TOML string array" >&2
-    exit 2
-  fi
+for key in ("DCNESS_CANONICAL_RUN_DIR", "DCNESS_GIT_METADATA_COMMON_DIR", "DCNESS_GIT_METADATA_DIR"):
+    if os.environ.get(key):
+        roots.append(os.environ[key])
+print(shared.get(NETWORK_ENV, ""))
+print(json.dumps(list(dict.fromkeys(roots)), ensure_ascii=False))
+' "$SCRIPT_DIR/..")"; then
+  echo "[dcness-codex-worker] failed to resolve sandbox permissions" >&2
+  exit 2
+fi
+CODEX_WRITABLE_ROOTS_TOML="${sandbox_config#*$'\n'}"
+if [ "$CODEX_WRITABLE_ROOTS_TOML" != "[]" ]; then
   CODEX_WRITABLE_ROOTS_CONFIG="sandbox_workspace_write.writable_roots=$CODEX_WRITABLE_ROOTS_TOML"
 fi
+CODEX_NETWORK_ACCESS="${DCNESS_CODEX_NETWORK_ACCESS-${sandbox_config%%$'\n'*}}"
+CODEX_NETWORK_CONFIG=""
+case "$CODEX_NETWORK_ACCESS" in
+  '') ;;
+  1|true|on)
+    CODEX_NETWORK_CONFIG="sandbox_workspace_write.network_access=true"
+    ;;
+  0|false|off) ;;
+  *)
+    echo "[dcness-codex-worker] DCNESS_CODEX_NETWORK_ACCESS must be one of 1/true/on or 0/false/off: $CODEX_NETWORK_ACCESS" >&2
+    exit 2
+    ;;
+esac
 
 BEFORE_HEAD="$(git -C "$PROJECT_ROOT" rev-parse --verify HEAD 2>/dev/null || true)"
 BEFORE_FINGERPRINT="$(dcness_workspace_fingerprint "$PROJECT_ROOT" untracked)" || BEFORE_FINGERPRINT=""

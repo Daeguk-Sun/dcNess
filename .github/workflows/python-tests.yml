@@ -85,6 +85,11 @@ on:
       - 'docs/plugin/loop-procedure.md'
       - '.github/workflows/python-tests.yml'
 
+# Preserve push checks and explicit reruns. Only supersede the same PR's older check.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.run_attempt == 1 && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
+
 permissions:
   contents: read
 

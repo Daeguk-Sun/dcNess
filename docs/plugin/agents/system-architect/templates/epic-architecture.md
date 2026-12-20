@@ -23,7 +23,7 @@
 
 ## 모듈 목록
 
-> durable 설계 진본이다. cross-task 불변조건, forbidden append, flow/state owner, 공개 entrypoint 책임은 해당 모듈의 `책임` 또는 `공개 인터페이스` 칸에 한 줄로 둔다. 긴 사유와 대안 폐기는 `docs/decisions/NNNN-slug.md` 로 분리하고 이 표에는 decision id/link 만 남긴다.
+> 모듈의 책임·공개 인터페이스에 cross-task 불변조건, forbidden append, flow/state owner, 공개 entrypoint 책임을 적는다. 검증 경로는 작업별 확인과 에픽 마감을 구분한다. 긴 사유와 기각한 대안은 `docs/decisions/NNNN-slug.md`에 두고 decision id/link만 남긴다.
 
 | 모듈 | 책임 | 의존 모듈 | 공개 인터페이스 | 검증 경로 | 결정 |
 |---|---|---|---|---|---|

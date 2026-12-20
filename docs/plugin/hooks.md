@@ -276,16 +276,18 @@ PR/repo 외부 상태 변경 (`gh pr ...` / `merge_pull_request` / `push_files` 
 
 **Codex build-worker Gradle 데몬**: wrapper 는 Codex 실행 환경의 `GRADLE_OPTS` 에 `-Dorg.gradle.daemon=false` 를 덧붙인다(기존 값은 보존). sandbox 안에서 뜬 Gradle 데몬은 sandbox 의 제한된 권한을 유지한 채 worker 종료 뒤에도 남는다. 이후 호스트의 gradle 이 그 데몬에 다시 붙으면 `Operation not permitted` 로 빌드를 시작하지 못한다. 대가로 worker 안의 Gradle 호출마다 JVM 기동 시간이 더해진다. 이 변경 전에 남은 데몬은 호스트에서 `./gradlew --stop` 으로 정리한다.
 
-**Codex build-worker sandbox 승인 복구**: 기본 호출은 sandbox 완화 환경변수 없이 `-s workspace-write`만 전달한다. build-worker가 `VALIDATION_BLOCKED`를 보고하고 명령 실행 증거에 `SocketException: Operation not permitted` 같은 좁은 Codex sandbox signature가 있을 때만 wrapper가 run 디렉터리에 helper-generated `permission_required` receipt를 남긴다. 명령 실행 증거는 raw log(최종 prose 제외)와, raw log 의 `session id` 로 찾은 Codex 세션 rollout(`$CODEX_HOME/sessions`, 기본 `~/.codex/sessions`)의 도구 출력이다. Codex 는 코드 실행 도구로 돌린 명령의 출력을 raw log 에 남기지 않을 수 있어 rollout 도 함께 읽는다. rollout 의 assistant 메시지는 증거로 쓰지 않는다. Gradle cache 쓰기 거부는 Codex 가 별도 문구를 출력하지 않으므로 도구가 남기는 `<path>: Operation not permitted`, `Operation not permitted: '<path>'`, `<path> (Operation not permitted)` 형식으로 인식하고, `.gradle`·`.konan` 루트나 `GRADLE_USER_HOME` 아래 경로만 writable root 로 제안한다. 분류는 post-run file-boundary/TDD guard 종료보다 먼저 실행하므로 guard 실패와 sandbox permission 요구가 겹치면 두 evidence가 함께 남는다. implementation chain은 이 조합을 같은 권한으로 자동 재시도하거나 dirty workspace를 다른 provider에 넘기지 않는다. assertion/compile/test 실패, 일반 `Permission denied`, Codex CLI/auth/timeout 실패는 permission request로 분류하지 않는다.
+### Codex 작업자 권한
 
-메인 `/impl-loop`은 receipt의 capability, 제안 writable root 절대경로, 근거를 읽고 다음 사실을 사용자에게 설명한 뒤 승인을 받는다.
+`VALIDATION_BLOCKED`의 실행 로그에서 sandbox 거부를 확인하면 wrapper가 `permission_required` 기록을 남긴다. [메인이 검증을 대행](../../skills/impl-loop/impl-loop-routing.md#검증-대행)할 수 없고 권한을 늘려야 할 때만 기록에 있는 근거와 범위를 설명하고 승인을 받는다.
 
 - `network_access`는 loopback만 여는 옵션이 아니라 Codex `workspace-write`의 **outbound network** 접근을 허용한다.
 - 추가 writable root는 로그에서 확인된 `GRADLE_USER_HOME` 또는 `~/.gradle`처럼 안전하게 좁힌 절대경로만 제안한다. 안전한 root를 추론하지 못하면 root 권한을 제안하지 않는다.
 - 승인 여부와 무관하게 sandbox는 `workspace-write`로 유지한다. `danger-full-access`는 자동 폴백이나 사용자 선택지로 제공하지 않는다.
-- 선택지는 **이번 실행에만 허용 / 이 프로젝트에 저장 / 거부**다.
+- **이번 실행에만 허용 / 이 프로젝트에 저장 / 거부**는 `dcness-codex-permission retry --decision once|project|deny`로 처리한다.
 
-`이번 실행에만 허용`은 승인한 env를 Codex build-worker 재시도 프로세스 한 번에만 전달하며 `.claude/settings.local.json`을 생성하거나 수정하지 않는다. `이 프로젝트에 저장`은 기존 JSON의 다른 최상위 키와 기존 `env` 키를 보존하면서 승인한 키만 아래처럼 병합하고, 현재 세션의 제한 재시도에도 같은 값을 명시적으로 전달한다. 저장값은 이미 실행 중인 임의 프로세스에 소급 적용되지 않으며, 이후 **새 세션**에서는 Claude Code가 `.claude/settings.local.json`의 `env`를 로드한 뒤 spawn하는 Codex worker부터 적용된다.
+이번 실행에만 허용한 권한은 재시도에만 쓴다. 프로젝트에 저장하면 Git 작업 목록의 첫 경로에 있는 `.claude/settings.local.json`에 기록한다. 새 세션과 같은 목록에 등록된 worktree에서 공유한다. 목록에 없는 폴더는 자체 설정만 쓴다.
+
+작업자는 주 작업 폴더와 Git 공용 디렉터리로 저장소를 구분한다. 프로젝트 설정과 사용자별 승인 기록(`~/.claude/plugins/data/dcness-dcness/worker-approvals/`)이 일치하는 권한만 공유한다. 설정을 지우거나 저장소를 교체하면 공유가 중단된다. 작업자에게 직접 넘긴 환경변수는 별도로 적용된다. 활성 세션의 기존 환경변수는 세션을 다시 열어 갱신한다.
 
 ```json
 {
@@ -296,11 +298,11 @@ PR/repo 외부 상태 변경 (`gh pr ...` / `merge_pull_request` / `push_files` 
 }
 ```
 
-- `DCNESS_CODEX_NETWORK_ACCESS=1|true|on`은 `-c sandbox_workspace_write.network_access=true`만 추가한다. 미설정 또는 `0|false|off`는 옵션을 추가하지 않으며, 그 밖의 값은 오타로 보고 worker 시작을 거부한다.
+- `DCNESS_CODEX_NETWORK_ACCESS=1|true|on`은 `-c sandbox_workspace_write.network_access=true`만 추가한다. 미설정이면 저장한 승인을 따르고 `0|false|off`는 옵션을 추가하지 않으며, 그 밖의 값은 오타로 보고 worker 시작을 거부한다.
 - `DCNESS_CODEX_WRITABLE_ROOTS`는 플랫폼 path separator(macOS/Linux `:`)로 구분한 절대경로 목록이다. wrapper가 각 원소를 JSON 호환 TOML string array로 encode한 뒤 `-c sandbox_workspace_write.writable_roots=[...]`를 추가하므로 공백·따옴표·backslash가 한 CLI 인자 안에서 보존된다.
 - worker는 이 env와 별개로 대상 프로젝트의 git 메타데이터 위치를 git에 직접 물어 writable root에 자동으로 추가한다. linked worktree에서 `.git`은 디렉터리가 아니라 주 저장소를 가리키는 파일이고 실제 메타데이터는 워크스페이스 밖에 있으므로, 이 자동 확인이 없으면 구현·테스트·빌드가 모두 성공한 뒤 로컬 커밋만 실패한다. 공용 메타데이터와 worktree 전용 메타데이터를 함께 열며, 일반 체크아웃은 둘이 같은 경로라 한 번만 추가한다. git 저장소가 아닌 프로젝트에서는 조용히 no-op이고 실행을 막지 않는다. 호출자가 env로 넘긴 root는 이 자동 확인이 대체하지 않고 함께 유지한다.
 - 두 opt-in은 서로 독립이며 `workspace-write`를 유지한다. git 메타데이터 자동 확인도 sandbox를 `workspace-write` 위로 올리지 않는다. `danger-full-access` 전환은 제공하지 않는다.
-- 승인 후 자동 재시도는 최대 1회다. 같은 sandbox 거부가 반복되면 추가 root/network 확대 없이 중단한다. malformed settings는 덮어쓰지 않으며, 사용자 거부·안전한 root 추론 실패와 함께 `VALIDATION_BLOCKED` 상태를 유지한다. 이 permission 경로에서는 host 직접 검증이나 다른 provider로 우회하지 않는다.
+- 승인 후 자동 재시도는 최대 1회다. 같은 sandbox 거부가 반복되면 추가 root/network 확대 없이 중단한다. malformed settings는 덮어쓰지 않으며, 사용자 거부·안전한 root 추론 실패와 함께 `VALIDATION_BLOCKED` 상태를 유지한다. 거부된 권한을 호스트나 다른 provider로 우회하지 않는다.
 - 이 계약은 Codex 설정 키를 사용하는 `codex-headless` build-worker 전용이다. `claude-headless` worker는 Claude Code의 `--permission-mode acceptEdits` 경로이며 Codex sandbox 설정을 소비하지 않으므로 동일 env를 적용하지 않는다. 다른 provider로의 자동 확장은 범위 밖이다.
 
 **차단**: test 부재 시 `exit 2` + 한국어 안내. Bash write target 차단 메시지는 `TDD GUARD[Bash]` 로 시작해 어떤 target 이 matching-test enforcement 에 실패했는지 함께 표시한다. Headless worker 차단 메시지는 `[dcness-codex-worker] BLOCKED: TDD GUARD ...` 또는 `[dcness-claude-worker] BLOCKED: TDD GUARD ...` 로 시작하고 위반 파일 목록을 포함한다.
