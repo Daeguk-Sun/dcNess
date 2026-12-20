@@ -379,7 +379,22 @@ dcness_record_end_step() {
     rc=$?
   fi
 
-  if [ "$rc" -ne 0 ] && [ "${DCNESS_HEADLESS_CONTEXT_DEGRADED:-0}" = "1" ]; then
+  [ "$rc" -ne 0 ] || return 0
+
+  # A recording failure must not suppress the findings.
+  PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
+    python3 - "$prose_file" "$agent" "$provider" >&2 <<'PY'
+import sys
+from pathlib import Path
+
+from harness.report_conclusion import parse_report
+
+prose = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+if parse_report(prose, agent=sys.argv[2]).needs_full_review(sys.argv[2], sys.argv[3]):
+    print(prose)
+PY
+
+  if [ "${DCNESS_HEADLESS_CONTEXT_DEGRADED:-0}" = "1" ]; then
     echo "[$prefix] WARN: end-step recording skipped in degraded context (exit $rc); provider result is preserved. raw log: $raw_log" >&2
     {
       echo
@@ -389,6 +404,7 @@ dcness_record_end_step() {
     return 0
   fi
 
+  echo "[$prefix] NOT RECORDED: end-step failed (exit $rc). raw log: $raw_log" >&2
   return "$rc"
 }
 
