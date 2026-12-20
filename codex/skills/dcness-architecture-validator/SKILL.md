@@ -54,7 +54,7 @@ Claude-side `architecture-validator` prompt를 복제하지 않는다. 같은 �
 - 명시적 위임: 제품 동작·데이터·권한·사용자 약속·외부 계약을 바꾸지 않는 낮은 영향의 선택을 사용자 또는 설계 agent가 구현자에게 맡기고, 위임 사실과 지킬 경계를 짧게 남긴다. 설계 agent의 자체 위임도 근거 있는 처리로 인정하며, 그 위임만으로 FAIL하거나 사용자 재확인을 요구하지 않는다.
 
 - Engineer가 정책을 새로 만들지 않고 구현할 수 있을 만큼 concrete interface, ownership boundary, state transition, data contract가 충분한가.
-- Story AC가 원 PRD 유저 시나리오에 붙어 있고, 제품 REQ마다 `(from AC-NNN)` 출처가 있으며 실행 가능한 명령 또는 `(AGENT READ)` 관찰 증거로 검증되는가.
+- PRD 시나리오와 Story AC가 연결되고 제품 REQ에 `(from AC-NNN)`과 실행 명령 또는 `(AGENT READ)` 근거가 있는가. 마감 검사를 작업마다 요구한 근거는?
 - `report_ac_coverage.mjs` 결과와 실제 산출물을 대조했을 때 미커버 AC, 무출처 REQ, 존재하지 않는 AC 참조가 없는가. 소수 기술 REQ만 `(technical: 이유)`로 분리되는가.
 - Story 마지막 task 의 종합 검증이 Story AC 전항목을 덮는가. 앞 task 가 이미 실행·관찰했고 이후 task 의 변경이 닿지 않는 AC 는 마지막 task 가 다시 실행하지 않아도 되지만, 그 경우 어느 task 의 증거로 덮는지와 닿지 않는 이유가 적혀 있어야 한다.
 - Cross-story 또는 cross-module producer/consumer contract가 서로 같은 의미를 가리키는가.

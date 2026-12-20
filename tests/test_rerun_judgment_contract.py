@@ -330,15 +330,17 @@ class TaskPassAndCloseCheckTests(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
 
-    def test_design_does_not_copy_the_full_check_into_every_task(self) -> None:
+    def test_design_keeps_close_checks_separate_from_task_requirements(self) -> None:
         for path in (
+            "docs/plugin/agents/system-architect/templates/epic-architecture.md",
             "docs/plugin/agents/module-architect/templates/impl-task.md",
             "docs/plugin/agents/module-architect/module-architect-agent.md",
+            "docs/plugin/agents/architecture-validator/architecture-validator-agent.md",
+            "codex/skills/dcness-architecture-validator/SKILL.md",
         ):
             with self.subTest(path=path):
-                text = read(path)
-                self.assertIn("프로젝트 전체 test·lint·build 명령을 모든 task 의 통과 조건으로 복사하지 않는다", text)
-                self.assertIn("명세나 프로젝트 정책이 요구하는 검사는 유지한다", text)
+                self.assertRegex(read(path), r"마감[^\n]*(개별|작업)|작업별[^\n]*마감")
+        self.assertIn("개별 작업에 명시된 필수 검사는 유지한다", read(SHARED))
 
     def test_build_worker_does_not_run_the_full_check_for_each_task_pass(self) -> None:
         text = read(BUILD_WORKER)

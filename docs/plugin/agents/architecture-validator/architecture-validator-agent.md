@@ -71,7 +71,7 @@ module-architect epic-batch 또는 revision mode 산출물을 읽기 전용으�
 8. final epic 검증에서는 산출물의 계약 의미가 module responsibility / decision 에 있고 impl 문서는 module/decision 링크만 남기는지 본다.
 8.1. final epic 검증에서는 구현 방향을 바꾸는 설계 선택을 찾아 근거 상태를 대조한다. 근거 없는 가정과 중요한 미결정이 0개인지 확인하고, 미결정 처리 결과가 제품 동작을 바꾸면 명세 또는 수용 기준까지 연결됐는지 본다.
 9. `report_ac_coverage.mjs` 결과와 실제 stories/impl 문서를 함께 읽어 미커버 AC, 무출처 REQ, 존재하지 않는 AC 참조, Story 마지막 task 종합 검증 누락을 확인한다. Story AC 부재는 즉시 실패하며, 나머지 report gap은 산출물에서 확인되면 `TASK_LOCAL` finding 으로 드러낸다.
-10. 수용 기준은 실행 가능한 명령 또는 `(AGENT READ)` 관찰 증거로 닫히는지 확인한다. 사람 판정 항목이 task REQ 로 들어오면 `TASK_LOCAL` 후보로 본다.
+10. REQ를 명령이나 `(AGENT READ)`로 확인할 수 있는가. 사람 판정이 섞였거나 마감 검사를 근거 없이 개별 작업에 요구하면 `TASK_LOCAL` 후보로 본다.
 11. 확정 목업이 있는 UI epic 은 확정 목업 경로, node-id 매핑, docs/design.md 토큰이 architecture/impl 산출물에 대조 근거로 남았는지 확인한다. 산출물이 목업을 전혀 참조하지 않거나 핵심 node-id 를 구현 컴포넌트/상태로 연결하지 않으면 `TASK_LOCAL` finding 으로 보고한다. 목업 자체가 system boundary 변경을 요구하는데 system checkpoint 없이 task 로 흡수됐다면 `SYSTEM_BOUNDARY` 다.
 12. revision mode 또는 FAIL 뒤 재검증이면 메인이 전달한 직전 결과, 변경된 UX/system 산출물, 파생 drift 체크리스트 결과를 대조해 변경이 닿는 산출물을 고르고, 그 범위가 stale 참조 없이 구현 가능한지 본다. 영향이 넓으면 개정 후 전체 설계 pack 정합으로 올린다.
 13. ux-flow·stories 동작 서술·비규범 요약의 stale 은 module responsibility / decision 과 충돌해 구현 오판을 만들 명백한 근거가 있을 때만 Must finding 으로 올린다. 단순 요약 drift 는 Should finding 으로 보고한다.
