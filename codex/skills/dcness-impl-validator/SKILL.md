@@ -27,7 +27,7 @@ Epic close에서는 같은 holistic merge-review invocation에 `CODEBASE_SANITY`
 - `CODEBASE_SANITY`이면 code revision/tree identity, 적용 scope, 메인이 발견·실행한 test/lint/build/typecheck/coverage 명령별 exit code와 warning
 - 구조도 대조가 필요할 때만 구현자가 자유 prose로 남긴 build-worker impact 보고. direct 구현이면 같은 의미 축의 Cartography impact 보고
 - 대조가 필요한 경우 impact가 가리키는 affected Root Cartography 좌표와 tracked/local-only 문서 정책
-- 재리뷰이면 retry round, 직전 `step_completed` receipt 식별자인 `prose_file` + `sha256`, receipt 전문, 직전 candidate HEAD/tree/workspace root, 현재 candidate HEAD/tree/workspace root, 직전 candidate HEAD..현재 candidate HEAD의 commit·변경 파일 목록
+- 재리뷰이면 실행 도구가 붙인 `[PREVIOUS_RECEIPT]`: 직전 `step_completed` receipt의 `prose_file` + `sha256`, 직전 candidate HEAD/tree/workspace root, 현재 candidate HEAD/tree/workspace root. receipt 전문과 직전 candidate HEAD..현재 candidate HEAD의 commit·변경 파일은 직접 읽는다.
 - 다중 story/epic invocation이면 포함된 story PR/조건부 QA PR 목록과 최종 stack tip
 
 ## 먼저 볼 기준

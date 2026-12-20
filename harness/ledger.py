@@ -40,6 +40,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import subprocess  # nosec B404
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -53,6 +54,8 @@ __all__ = [
     "read_step_completed",
     "read_step_completed_at",
     "count_step_completed",
+    "candidate_identity",
+    "previous_receipt_note",
     "sha256_text",
     "extract_evidence_paths",
     "infer_next_action",
@@ -228,6 +231,55 @@ def read_step_completed(
         for e in read_events(sid, rid, base_dir=base_dir)
         if e.get("event") == "step_completed"
     ]
+
+
+_CANDIDATE_KEYS = ("candidate_head", "candidate_tree", "candidate_root")
+
+
+def _git_lines(cwd: Any, *args: str) -> List[str]:
+    try:
+        out = subprocess.run(  # nosec B603, B607
+            ["git", *args], cwd=cwd, capture_output=True, text=True, check=False, timeout=5
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return out.stdout.splitlines() if out.returncode == 0 else []
+
+
+def candidate_identity(cwd: Any) -> Dict[str, str]:
+    """cwd 의 HEAD/tree/workspace root. 읽지 못하면 빈 dict."""
+    lines = _git_lines(cwd, "rev-parse", "HEAD", "HEAD^{tree}", "--show-toplevel")
+    if len(lines) != 3:
+        return {}
+    return dict(zip(_CANDIDATE_KEYS, lines))
+
+
+def previous_receipt_note(
+    sid: str, rid: str, agent: str, cwd: Any, *, base_dir: Optional[Path] = None
+) -> str:
+    """같은 run 의 직전 impl-validator receipt 를 재리뷰 입력으로 적는다. 첫 라운드면 빈 문자열."""
+    if agent != "impl-validator":
+        return ""
+    prior = next(
+        (e for e in reversed(read_step_completed(sid, rid, base_dir=base_dir))
+         if e.get("agent") == agent),
+        None,
+    )
+    if prior is None:
+        return ""
+    current = candidate_identity(cwd)
+
+    def identity(record: Dict[str, Any]) -> str:
+        values = [str(record.get(k) or "") for k in _CANDIDATE_KEYS]
+        return " / ".join(values) if all(values) else "기록 없음"
+
+    return "\n".join([
+        "[PREVIOUS_RECEIPT] 같은 run 의 직전 impl-validator 결과입니다. 재리뷰 delta mode 입력입니다.",
+        f"- prose_file: {prior.get('prose_file')}",
+        f"- sha256: {prior.get('sha256')}",
+        f"- 직전 candidate HEAD/tree/workspace root: {identity(prior)}",
+        f"- 현재 candidate HEAD/tree/workspace root: {identity(current)}",
+    ])
 
 
 def count_step_completed(

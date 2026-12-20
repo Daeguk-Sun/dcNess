@@ -44,7 +44,7 @@ class ImplValidatorDeltaReviewContractTests(unittest.TestCase):
             "`prose_file` + `sha256`",
             "직전 candidate HEAD/tree/workspace root",
             "현재 candidate HEAD/tree/workspace root",
-            "직전 candidate HEAD..현재 candidate HEAD",
+            "validator 실행 도구가 같은 run의 직전 receipt를 `[PREVIOUS_RECEIPT]`로 붙인다",
             "재리뷰는 횟수 한도가 아니라 수렴 판단으로 이어가며",
         ):
             with self.subTest(needle=needle):

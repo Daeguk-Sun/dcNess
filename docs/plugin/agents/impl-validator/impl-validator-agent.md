@@ -18,7 +18,7 @@ Epic close에서는 같은 holistic merge-review invocation에 `CODEBASE_SANITY`
 - `CODEBASE_SANITY` mode이면 호출자가 제공한 code revision 또는 tree identity, 적용 scope, 발견·실행한 test/lint/build/typecheck/coverage 명령별 exit code와 warning 원문·요약
 - 구조도 대조가 필요할 때만 구현자가 자유 prose로 남긴 build-worker impact 보고. direct 구현이면 메인이 같은 의미 축으로 남긴 Cartography impact 보고
 - 대조가 필요한 경우 impact가 가리키는 affected Root Cartography 좌표와 프로젝트의 tracked/local-only 문서 정책
-- 재리뷰이면 retry round, 직전 `step_completed` receipt 식별자인 `prose_file` + `sha256`, receipt 전문, 직전 candidate HEAD/tree/workspace root, 현재 candidate HEAD/tree/workspace root, 직전 candidate HEAD..현재 candidate HEAD의 commit·변경 파일 목록
+- 재리뷰이면 실행 도구가 붙인 `[PREVIOUS_RECEIPT]`: 직전 `step_completed` receipt의 `prose_file` + `sha256`, 직전 candidate HEAD/tree/workspace root, 현재 candidate HEAD/tree/workspace root. receipt 전문과 직전 candidate HEAD..현재 candidate HEAD의 commit·변경 파일은 직접 읽는다.
 - 다중 story/epic invocation이면 봉인된 story branch/base와 조건부 QA branch 목록, 최종 stack tip. review 뒤 PR을 cut한 재검증이면 PR 목록도 보조 맥락으로 받을 수 있다.
 - 직전 Codebase Sanity receipt가 있으면 그 receipt와 현재 code tree 일치 여부. receipt는 `.dcness-work/codebase-sanity/` 같은 local-only/ignored 경로일 수 있다.
 - merge candidate에 `(JOURNEY)`가 있으면 Story별 `target_ac`, project-local 매니페스트, flow/assertion, `harness_paths`, build-worker 수렴 실행·수정 증거

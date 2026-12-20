@@ -650,7 +650,8 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
         """마감 표시가 없는 run 은 이 게이트의 진단 대상이 아니다 (#1225 리뷰).
 
         표시 없는 run 의 유일한 신호는 begin-step 경고다. 마감 문서가
-        종료 게이트 차단을 약속하지 않도록 이 동작을 고정한다.
+        종료 게이트 차단을 약속하지 않도록 이 동작을 고정한다. 일반 run 의
+        impl-validator receipt 에도 candidate 가 남지만 그것만으로 마감 run 이 되지 않는다.
         """
         open_rid = "run-1225open"
         session_state.transition(
@@ -672,6 +673,9 @@ class CloseValidationSequenceStateTests(unittest.TestCase):
                 base_dir=self.base,
                 agent=agent,
                 mode=mode,
+                candidate_head="a" * 40,
+                candidate_tree="b" * 40,
+                candidate_root=str(self.base),
             )
             prose = f"{agent} complete\n\n결론: PASS\nMUST FIX: 0\n"
             path = (

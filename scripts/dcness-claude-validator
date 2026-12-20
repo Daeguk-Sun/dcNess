@@ -231,6 +231,7 @@ PLUGIN_ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
   echo "session id: ${DCNESS_SESSION_ID:-UNATTRIBUTED}"
   echo "run id: ${DCNESS_RUN_ID:-UNATTRIBUTED}"
   echo
+  dcness_previous_receipt_note
   echo "----- BEGIN CALLER PROMPT -----"
   cat "$PROMPT_FILE"
   echo "----- END CALLER PROMPT -----"

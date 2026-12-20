@@ -529,8 +529,8 @@ def _cli_begin_step(args: Any) -> int:
             # 마감 시퀀스라면 여기서 candidate 를 얼려야 하는데 run 표시가 없다.
             # 조용히 건너뛰면 종료 게이트가 한참 뒤에 다른 모습으로 실패한다.
             print(
-                "[begin-step] WARN — run 에 마감 표시가 없어 candidate "
-                "HEAD/tree/workspace 를 기록하지 않습니다. story/epic 마감 시퀀스라면 "
+                "[begin-step] WARN — run 에 마감 표시가 없어 HEAD/tree/workspace 를 "
+                "마감 candidate 로 고정하지 않습니다. story/epic 마감 시퀀스라면 "
                 "begin-run 또는 next-task 를 --acceptance-required 로 다시 열고 "
                 "리뷰·검수 step 을 여십시오",
                 file=sys.stderr,
@@ -595,6 +595,10 @@ def _cli_begin_step(args: Any) -> int:
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         print(f"[begin-step] FAIL — candidate freeze probe: {exc}", file=sys.stderr)
         return 1
+    if not candidate and agent == "impl-validator":
+        # 마감 run 이 아니어도 재리뷰 입력이 직전 candidate 를 가리킬 수 있게 남긴다.
+        from harness.ledger import candidate_identity
+        candidate = candidate_identity(Path.cwd())
     try:
         gate_message = evaluate_order_gate_for_step(
             sid,

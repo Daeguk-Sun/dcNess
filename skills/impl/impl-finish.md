@@ -46,7 +46,7 @@
 
 validator는 base부터 frozen tip까지 전체 diff를 한 번에 보는 holistic reviewer다. fixed task/commit fan-out을 만들지 않고 실제 unresolved high-risk 또는 넓은 context가 있을 때만 같은 reviewer가 selective extra investigation을 한다.
 
-첫 라운드는 base..candidate 전체 holistic 입력을 준다. 같은 close의 재리뷰에서는 `FAIL` 뒤 root-cause 수정이든 직전 `PASS` 뒤 추가 커밋이든 직전 `step_completed` receipt 식별자인 `prose_file` + `sha256`, receipt 전문, 직전 candidate HEAD/tree/workspace root, 현재 candidate HEAD/tree/workspace root, 직전 candidate HEAD..현재 candidate HEAD의 commit·변경 파일 목록을 함께 준다. delta mode로 볼지 전체를 다시 읽을지는 validator가 판단한다. 이 입력은 holistic 판정을 대신하지 않고, validator가 직전 holistic 검토 이력 중 무엇을 재사용할 수 있는지 판단하는 근거다. history rewrite 등으로 두 candidate 사이 delta를 증명할 수 없으면 그 사실을 적고 전체 holistic 입력으로 되돌린다.
+첫 라운드는 base..candidate 전체 holistic 입력을 준다. 같은 close의 재리뷰(`FAIL` 뒤 root-cause 수정이든 직전 `PASS` 뒤 추가 커밋이든)에서는 validator 실행 도구가 같은 run의 직전 receipt를 `[PREVIOUS_RECEIPT]`로 붙인다. 여기에 `prose_file` + `sha256`, 직전 candidate HEAD/tree/workspace root, 현재 candidate HEAD/tree/workspace root가 들어가므로 메인 prompt에는 이번 finding과 판단 맥락만 쓴다. delta mode로 볼지 전체를 다시 읽을지는 validator가 판단한다.
 
 MUST FIX가 있으면 root-cause 수정 루프를 돈다. 횟수로 멈추지 않고 [`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md) 기준으로 finding이 수렴하는지 읽어, 수렴하지 않거나 새 정보가 나오지 않으면 멈추고 사용자에게 보고한다. 같은 계열 결함과 삭제된 로직의 잔여 호출·문서·테스트도 함께 찾고, 매 round마다 그 수정이 닿는 gate와 Cartography sync를 다시 수행해 새 candidate를 freeze한 뒤 재검증한다. validator가 PASS 한 최종 candidate에서 재사용할 수 있는 전체 검사 성공 기록이 없으면 [마감 검사와 push](#마감-검사와-push) 절차로 전체 검사를 1회 실행한다. 재사용 조건은 같은 절의 훅 기준과 같다. 이전 candidate의 성공 기록은 최종 candidate의 근거가 아니다. 구현 owner를 중간에 바꾸지 않는다. MUST FIX가 없으면 NICE TO HAVE를 merge blocker로 승격하지 않는다.
 
