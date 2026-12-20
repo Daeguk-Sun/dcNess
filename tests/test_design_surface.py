@@ -309,6 +309,18 @@ class DesignSurfaceContractTests(unittest.TestCase):
                 self.assertIn("재시도를 계속할지 정하지 않는다", text)
                 self.assertIn("메인이 design-routing.md 의 재시도 이력 계약", text)
 
+    def test_final_failure_routes_to_history_before_redispatch(self) -> None:
+        stage = (ROOT / "skills/design-system/SKILL.md").read_text(encoding="utf-8")
+        validation = next(
+            line for line in stage.splitlines() if "**architecture-validator(final epic 검증)**" in line
+        )
+        history = "design-routing.md#final-검증-재시도-이력-계약"
+        self.assertIn(history, validation)
+        for agent in ("module-architect", "system-architect"):
+            guide = ROOT / "docs/plugin/agents" / agent / f"{agent}-agent.md"
+            with self.subTest(agent=agent):
+                self.assertIn(history, guide.read_text(encoding="utf-8"))
+
     def test_design_dispatches_internal_ux_and_system_stages(self) -> None:
         """#958 — /design remains public while durable artifacts select an internal stage."""
         design_dir = ROOT / "skills" / "design"
