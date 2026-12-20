@@ -3,15 +3,20 @@
 > **Status**: ACTIVE
 > **Scope**: dcNess 표준 issue/label lifecycle, 선택적 GitHub Project v2 축, repo label, 상태 전이의 SSOT. 실행 메커니즘은 [`issue-lifecycle.md`](issue-lifecycle.md), git/PR trailer 룰은 [`git-spec.md`](git-spec.md), `/to-issue` 입력 필드 요약은 [`../../skills/to-issue/issue-fields.md`](../../skills/to-issue/issue-fields.md)를 함께 본다.
 
-dcNess 활성 repo 의 기계 SSOT 는 GitHub issue 자체다. `IssueType` 은 repo label 6종 중 정확히 1개, `Priority` 는 Issue Brief 본문 줄, `Status` 는 issue open/closed 상태와 `in-progress` label 로 판정한다. GitHub Project v2 의 `Status`, `IssueType`, `Priority` 세 축은 원하는 프로젝트가 쓰는 사람용 파생 뷰이며, dcNess 는 좌표가 설정된 repo 에서만 best-effort 로 보드 상태를 미러한다. Project 좌표 부재는 정상 skip 이고, Project item 부재·권한 실패·field/option 불일치·API 실패는 warning 으로 보고하되 issue/label lifecycle 의 성패를 바꾸지 않는다. `/init-dcness` bootstrap 은 선택 시 Project 축과 lifecycle repo label 7종(`IssueType` 6종 + `in-progress`)을 점검하고, `--apply` 경로에서는 부족한 repo label 과 새 Project field 를 만들 수 있다. 기존 Project field 에 option 이 빠진 경우는 GitHub CLI 가 option 추가를 직접 지원하지 않으므로 명확한 복구 안내를 낸다.
+dcNess 활성 repo 의 기계 SSOT 는 GitHub issue 자체다. `IssueType` 은 repo label 6종 중 정확히 1개, `Priority` 는 Issue Brief 본문 줄, `Status` 는 [Status](#status) 규칙대로 GitHub issue 상태 또는 `in-progress` label 로 판정한다. GitHub Project v2 의 `Status`, `IssueType`, `Priority` 세 축은 원하는 프로젝트가 쓰는 사람용 파생 뷰이며, dcNess 는 좌표가 설정된 repo 에서만 best-effort 로 보드 상태를 미러한다. Project 좌표 부재는 정상 skip 이고, Project item 부재·권한 실패·field/option 불일치·API 실패는 warning 으로 보고하되 issue/label lifecycle 의 성패를 바꾸지 않는다. `/init-dcness` bootstrap 은 선택 시 Project 축과 lifecycle repo label 7종(`IssueType` 6종 + `in-progress`)을 점검하고, `--apply` 경로에서는 부족한 repo label 과 새 Project field 를 만들 수 있다. 기존 Project field 에 option 이 빠진 경우는 GitHub CLI 가 option 추가를 직접 지원하지 않으므로 명확한 복구 안내를 낸다.
 
 ## Status
 
-| Value | Meaning | Usage example |
-| --- | --- | --- |
-| `Todo` | open issue 이며 `in-progress` label 이 없는 상태. | 새 issue 생성 직후 기본 상태. |
-| `In progress` | open issue 이며 `in-progress` label 이 있는 상태. | `/impl #663` 처럼 특정 issue 구현을 시작하면 `start-work` 경로가 label 을 붙인다. |
-| `Done` | closed issue. 별도 `done` label 은 만들지 않는다. | default branch 로 merge 된 PR 이 `Closes`, `Fixes`, `Resolves` 로 issue 를 close 하면 완료 상태가 된다. |
+repo 에 GitHub issue 상태 기능이 있으면(GraphQL `repository.planningStatuses` 가 비어 있지 않음) issue 상태가 진본이고 `in-progress` label 은 쓰지 않는다. 상태 기능이 없거나 조회에 실패하면 open/closed 와 `in-progress` label 로 판정한다.
+
+| Value | 상태 기능 repo | label 방식 repo | 바꾸는 시점 |
+| --- | --- | --- | --- |
+| `Todo` | 상태 `Todo` | open + `in-progress` label 없음 | `/to-issue` 등록 직후. GitHub 은 새 issue 를 `Backlog` 로 만들므로 등록한 쪽이 바꾼다. |
+| `In progress` | 상태 `In progress` | open + `in-progress` label | 특정 issue 의 설계·구현 착수 (`start-work`) |
+| `In review` | 상태 `In review` | 구분하지 않음 (`In progress` 유지) | 그 issue 를 close 할 PR 생성 |
+| `Done` | closed. close 때 GitHub 이 상태를 `Done` 으로 바꾼다. | closed + `in-progress` label 제거 | 완료 PR 이 default branch 에 merge |
+
+상태는 GraphQL `setIssueStatus` 로 바꾸고, 상태 ID 는 `planningStatuses` 에서 이름으로 찾는다. label 방식에서 상태 방식으로 옮길 때는 open issue 를 한 번 맞춘다. `in-progress` label 이 있는 issue 는 `In progress` 로 바꾸고 label 을 뗀다. 상태가 비어 있는 나머지는 `Todo` 로 바꾼다.
 
 ## IssueType
 
@@ -24,7 +29,7 @@ dcNess 활성 repo 의 기계 SSOT 는 GitHub issue 자체다. `IssueType` 은 r
 | `subTask` | `subTask` | parent issue 아래에서만 의미가 있는 child work item. | 큰 issue 를 세부 실행 단위로 나눈 경우. |
 | `bug` | `bug` | 깨진 동작 또는 회귀를 복구해야 하는 issue. | 관측 가능한 실패와 복구 기대 동작이 있는 신고. |
 
-IssueType repo label 6종은 `epic`, `feature`, `story`, `task`, `subTask`, `bug` 이며 issue 는 이 중 정확히 하나를 가진다. 작업 중에는 `in-progress` label 이 추가될 수 있으므로 기계 계약 label 은 평상시 1개, 작업 중 최대 2개다. Project `IssueType` 은 이 label 의 선택적 미러다.
+IssueType repo label 6종은 `epic`, `feature`, `story`, `task`, `subTask`, `bug` 이며 issue 는 이 중 정확히 하나를 가진다. label 방식 repo 에서는 작업 중 `in-progress` label 이 더해져 최대 2개가 된다. Project `IssueType` 은 이 label 의 선택적 미러다.
 
 ## Priority
 
@@ -40,9 +45,7 @@ Priority 처리는 경로별로 다르다. 단발 `/to-issue` 는 Priority 를 �
 
 ## Lifecycle
 
-이슈 등록 직후 상태는 `open` + `in-progress` label 없음, 즉 `Todo` 다. 특정 issue 를 대상으로 설계나 구현 흐름을 실제 시작하면 `start-work` 가 `in-progress` label 을 붙인다. default branch 에 merge 된 PR 이 `Closes #N`, `Fixes #N`, `Resolves #N` 또는 GitHub 의 실제 closing issue reference 로 issue 를 완료하면 GitHub native close 가 `Done` 진본이 되고, 후처리 경로는 `in-progress` label 만 제거한다.
-
-`Part of #N` 은 중간 연결일 뿐 완료 신호가 아니다. `Part of #N` 만 있는 PR 은 issue 를 close 하지 않고 `in-progress` label 제거 대상으로도 보지 않는다.
+전이 시점은 [Status](#status) 표를 따른다. 완료 신호는 default branch 에 merge 된 PR 의 `Closes #N`, `Fixes #N`, `Resolves #N` 또는 GitHub 의 실제 closing issue reference 뿐이다. `Part of #N` 은 중간 연결이라 issue 를 close 하지 않는다.
 
 등록 명령, 선택적 보드 좌표 해석, 멱등 backfill, PR merge 후처리 같은 실행 메커니즘은 [`issue-lifecycle.md#issuelabel-status-lifecycle`](issue-lifecycle.md#issuelabel-status-lifecycle) 가 소유한다. 본 문서는 issue/label 계약과 선택적 Project 축, drift 메시지의 의미만 정의한다.
 

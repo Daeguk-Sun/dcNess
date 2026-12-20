@@ -80,11 +80,11 @@ reader 결과는 한 경계에서 해석한다. 전항목이 `[command]`/`[agent
 
 ## Issue/label Status lifecycle
 
-계약 축 정의의 SSOT 는 [`github-project.md`](github-project.md) 이다. 본 절은 issue 등록, `/spec`, `/design`, `/impl`, `/ux`, PR merge 후처리가 issue/label 상태를 어떻게 갱신하는지만 다룬다. GitHub Project v2 보드는 선택적 사람용 파생 뷰이며, 기계 필수 경로가 아니다.
+계약 축 정의의 SSOT 는 [`github-project.md`](github-project.md) 이다. 본 절은 issue 등록, `/spec`, `/design`, `/impl`, `/ux`, PR 생성·merge 후처리가 issue 상태 또는 label 을 어떻게 갱신하는지만 다룬다. GitHub Project v2 보드는 선택적 사람용 파생 뷰이며, 기계 필수 경로가 아니다.
 
 ### 이슈 등록 — open + IssueType label
 
-issue 생성 시 `epic`, `feature`, `story`, `task`, `subTask`, `bug` 중 정확히 하나의 IssueType label 을 붙인다. Priority 는 Issue Brief 본문의 `Priority` 줄이 진본이며 priority label 은 만들지 않는다. 새 issue 의 Status 의미는 `open` + `in-progress` label 없음, 즉 `Todo` 다.
+issue 생성 시 `epic`, `feature`, `story`, `task`, `subTask`, `bug` 중 정확히 하나의 IssueType label 을 붙인다. Priority 는 Issue Brief 본문의 `Priority` 줄이 진본이며 priority label 은 만들지 않는다. 새 issue 는 [`Todo`](github-project.md#status) 다.
 
 선택적으로 Project 보드를 쓰는 repo 는 사람용 보드 미러를 위해 `register-issue` 로 Project item 을 backfill 할 수 있다. 이 경로는 item 이 없으면 추가하고 `Status=Todo` + `IssueType` + `Priority` 를 설정한다.
 
@@ -98,13 +98,13 @@ node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" register-issue \
 
 ### 다음 작업 조회 — read-only
 
-`/next-work` 는 open issue 목록의 label 과 body 를 읽어 L1→L2→L3 계층 후보를 결정한다. 이 명령은 read-only 유틸리티라 `--apply` 를 받지 않고 issue/label/Project/PR 상태를 변경하지 않는다.
+`/next-work` 는 open issue 의 상태·label·body 를 읽어 L1→L2→L3 계층 후보를 결정한다. 이 명령은 read-only 유틸리티라 `--apply` 를 받지 않고 issue/label/Project/PR 상태를 변경하지 않는다.
 
 ```bash
 node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" next-work --repo OWNER/REPO
 ```
 
-- L1: `in-progress` label 이 붙은 open issue 전부.
+- L1: 진행 중인 open issue 전부. 상태 기능 repo 는 상태 분류 `started`(`In progress`·`In review`)만 보고 label 은 무시한다. label 방식 repo 는 `in-progress` label 을 본다.
 - L2: L1 을 제외한 blocker/critical issue. 단 **story 는 제외** — story 는 priority 와 무관하게 소속 epic 의 설계 phase 로 다음 액션이 결정되므로 항상 L3 로 흘려보낸다(L2 승격 시 phase 판정 우회).
 - L3: story → feature → task → bug 순. story 는 `epic-NN-<slug>` label 의 NN 오름차순, 같은 epic 안에서는 issue 번호 오름차순이다. feature/task/bug 는 Priority rank 후 issue 번호 오름차순이다.
 - L3 story 는 epic 단위로 로컬 설계 산출물(`docs/epics/epic-NN-<slug>/architecture.md` + `impl/NN-*.md`) 존재를 확인해 다음 액션을 구분한다. **설계 미완 epic** 은 story 를 impl 후보로 내밀지 않고 `/design <epic-path>` 를 제시하고, **설계 완료 epic** 만 story 를 impl 후보(L3)로 승격한다. UI epic 에서 `ux-flow.md` 는 있으나 full design pack 이 없으면 **ux 완료 · system 미완** 으로 표시하되 다음 액션은 여전히 `/design <epic-path>` 다. 로컬 산출물은 *현재 git checkout* 의 repo 를 서술하므로 대상 repo 가 현재 checkout(git remote) 과 다르면(`--repo`/`GH_REPO` override) 로컬 phase 판정을 쓰지 않고 보류한다.
@@ -112,9 +112,9 @@ node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" next-work --repo OWNER/
 
 GitHub 조회가 실패하면 실패를 명시하고 로컬 대안 경로를 안내한다. `docs/index.md` 는 live 상태를 복제하지 않고 issue/label 상태, epic/story issue, `/next-work` 를 가리키는 정적 포인터만 둔다. 기존 `docs/index.md` 에 해당 포인터 섹션이 없으면 `/init-dcness` 가 파일을 덮지 않고 섹션만 append 한다.
 
-### 작업 시작 — in-progress label
+### 작업 시작과 PR 생성
 
-특정 GitHub issue 를 대상으로 `/spec`, `/design`, `/impl`, `/ux` 같은 설계나 구현 흐름을 실제 시작하면 메인은 시작 직전에 `in-progress` label 을 붙인다. Project 좌표가 설정된 repo 에서는 label 전이 뒤에 Project item `Status=In progress` 이동을 best-effort 로 1회 시도한다. 좌표 부재는 정상 skip 이고, item 부재·권한 실패·field/option 불일치·API 실패는 warning 으로만 보고한다.
+특정 GitHub issue 를 대상으로 `/spec`, `/design`, `/impl`, `/ux` 같은 설계나 구현 흐름을 실제 시작하면 메인은 시작 직전에 `start-work` 로 issue 를 `In progress` 로 바꾼다. 이 명령은 상태 기능 repo 에서는 issue 상태를, 그 밖의 repo 에서는 `in-progress` label 을 바꾼다. 그 issue 를 close 할 PR 을 만들면 상태 기능 repo 에서는 메인이 상태를 `In review` 로 바꾼다([Status](github-project.md#status)). Project 좌표가 설정된 repo 에서는 상태 전이 뒤에 Project item `Status=In progress` 이동을 best-effort 로 1회 시도한다. 좌표 부재는 정상 skip 이고, item 부재·권한 실패·field/option 불일치·API 실패는 warning 으로만 보고한다.
 
 ```bash
 node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" start-work \
@@ -123,7 +123,7 @@ node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" start-work \
   --apply
 ```
 
-Project 미러까지 원하면 `--owner` / `--project` 를 명시하거나 repo variable `DCNESS_PROJECT_NUMBER` / `DCNESS_PROJECT_OWNER` 를 둔다. `--apply` 없이 실행하면 `in-progress` label 잔존 여부와, Project 좌표가 있는 경우 Status drift warning 을 함께 보고한다. 이때 명령의 실패 판정은 label 상태만 본다.
+Project 미러까지 원하면 `--owner` / `--project` 를 명시하거나 repo variable `DCNESS_PROJECT_NUMBER` / `DCNESS_PROJECT_OWNER` 를 둔다. `--apply` 없이 실행하면 현재 상태(또는 label)만 보고한다. 이미 진행 중이거나 닫힌 issue 의 상태는 바꾸지 않는다.
 
 ### PR merge 후처리 — close + label cleanup
 
@@ -138,7 +138,7 @@ node "$PLUGIN_ROOT/scripts/check_issue_body.mjs" \
 
 정확한 `PASS`면 typed 자동 항목의 close 감사가 끝난다. AC 부재·검증 주체 미기재·미체크 항목은 실패하고 body 갱신 전 merge를 정지한다. 남은 사람 확인 항목은 [에이전트 검증과 사용자 결정 구분](#에이전트-검증과-사용자-결정-구분) 순서로 다시 본 뒤, 실제로 사용자가 결정할 항목만 checklist와 분리한 human verification 목록으로 보고하며, 이는 구현 실패인 `blocked`가 아니라 `human verification 대기`다.
 
-default branch 로 PR merge 가 끝난 뒤 GitHub closing reference 가 issue close 를 발동한다. 후처리 경로는 PR body 또는 GitHub closing issue reference 에서 완료 후보 issue 를 찾고, `in-progress` label 을 제거한다. Project 좌표가 설정된 repo 에서는 label 제거 뒤에 Project item `Status=Done` 이동을 best-effort 로 1회 시도한다. 보드 미러 실패는 warning 으로만 보고하고 label cleanup 성공을 실패로 바꾸지 않는다.
+default branch 로 PR merge 가 끝난 뒤 GitHub closing reference 가 issue close 를 발동한다. 상태 기능 repo 는 이때 GitHub 이 상태를 `Done` 으로 바꾼다. 후처리 경로는 PR body 또는 GitHub closing issue reference 에서 완료 후보 issue 를 찾고, 남아 있는 `in-progress` label 을 제거한다. Project 좌표가 설정된 repo 에서는 label 제거 뒤에 Project item `Status=Done` 이동을 best-effort 로 1회 시도한다. 보드 미러 실패는 warning 으로만 보고하고 label cleanup 성공을 실패로 바꾸지 않는다.
 
 ```bash
 node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" pr-merged \

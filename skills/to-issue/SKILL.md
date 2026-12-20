@@ -119,6 +119,8 @@ gh issue create --title "<title>" --body-file <brief.md> --label "<IssueType>"
 
 validator 실패 시 `gh issue create` 를 실행하지 않는다. 실제 issue 생성 preflight 는 `--labels` 를 함께 넘겨 label 계약까지 검증하고, 본문 초안만 점검할 때만 `--body-only` 를 명시한다. 실패 메시지가 지적한 section, IssueType/Priority 값, repo label 매핑을 고친 뒤 다시 검증한다.
 
+repo 에 issue 상태 기능이 있으면 생성 직후 상태를 `Todo` 로 바꾼다([`github-project.md` Status](../../docs/plugin/github-project.md#status)).
+
 보드 좌표가 있으면(또는 위에서 셋업했으면) 생성된 issue 를 Project 보드에 선택 등록한다. `register-issue` 가 item 추가(없으면 add, 멱등) + `Status=Todo` + 선택한 `IssueType` + 추론·확정한 `Priority` 설정 + drift 사후검증을 한 번에 처리한다. Project field 와 option id 는 스크립트가 `gh project field-list` 로 조회한 실제 값만 사용한다. `--priority` 에는 추론·확정한 Priority 를 항상 명시한다 — 생략하면 `register-issue` 가 스크립트 기본값(major)으로 fallback 하므로, 단발 등록에서는 생략하지 않는다 (epic/story 일괄 생성만 그 fallback 에 의존한다).
 
 ```bash
@@ -141,7 +143,7 @@ node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" register-issue \
 - title
 - IssueType / Priority (Priority 는 추론값과 추론 근거를 함께 표기)
 - repo label: IssueType 과 같은 repo label
-- lifecycle state: open issue + `in-progress` label 없음 (`Todo`)
+- lifecycle state: `Todo` ([`github-project.md` Status](../../docs/plugin/github-project.md#status))
 - optional Project backfill: Project 좌표가 있으면 `Status=Todo`, Project `IssueType`, Project `Priority`
 - parent issue: 있으면 참조만 하고 닫거나 임의 수정하지 않는다
 

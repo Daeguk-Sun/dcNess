@@ -36,7 +36,7 @@ class ContextDocsTests(unittest.TestCase):
             self.assertIn("## Workflow", text)
             self.assertIn(COLD_START_TITLE, text)
             self.assertIn("`/next-work`", text)
-            self.assertIn("GitHub issue open/closed 상태", text)
+            self.assertIn("live 상태 진본: GitHub issue 상태", text)
             self.assertLess(len(text.splitlines()), 200)
             self.assertNotRegex(text, r"TODO|TBD|<TODO>|<TBD>")
             self.assertIn("created", result.actions)

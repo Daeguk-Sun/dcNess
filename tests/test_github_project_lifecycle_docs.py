@@ -97,7 +97,7 @@ class GithubProjectLifecycleDocsTests(unittest.TestCase):
 
     def test_to_issue_contract_references_project_lifecycle_ssot(self) -> None:
         self.assertIn("[`../../docs/plugin/github-project.md`]", self.issue_fields)
-        self.assertIn("open issue + `in-progress` label 없음", self.to_issue)
+        self.assertIn("lifecycle state: `Todo` ([`github-project.md` Status]", self.to_issue)
         self.assertIn('github_project_lifecycle.mjs" validate-issue', self.to_issue)
         self.assertIn("Project backfill 을 수행한 경우", self.to_issue)
         self.assertIn("--expected-issue-type", self.to_issue)

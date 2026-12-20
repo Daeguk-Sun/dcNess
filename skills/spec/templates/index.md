@@ -24,7 +24,7 @@
 
 ## 진행 상태 · 다음 작업
 
-- 진행 상태 진본: GitHub issue open/closed 상태 + `in-progress` label
+- 진행 상태 진본: GitHub issue 상태 (상태 기능이 없는 repo 는 `in-progress` label)
 - 작업 단위: GitHub epic/story issue 와 PR
 - 콜드스타트 다음 작업 확인: `/next-work`
 

@@ -95,7 +95,7 @@ class ToIssueSkillTests(unittest.TestCase):
             "Status=Todo",
             "repo label",
             "IssueType 과 같은 repo label",
-            "lifecycle state: open issue + `in-progress` label 없음 (`Todo`)",
+            "lifecycle state: `Todo` ([`github-project.md` Status]",
             "parent issue",
             "닫거나 임의 수정하지 않는다",
         ):

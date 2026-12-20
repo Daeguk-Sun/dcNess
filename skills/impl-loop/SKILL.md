@@ -92,6 +92,7 @@ feature worktree 상태를 이미 확정했으면 이 snapshot을 다시 `ls`/`f
 - story branch는 main 또는 직전 story branch를 base로 만든다.
 - worktree 진입 뒤 task pointer와 test seam만 다시 잡는다.
 - `.dcness-work` state, `begin-run`, issue lifecycle mutation은 worktree 진입 전 실행하지 않는다.
+- worktree 진입 뒤, 그리고 다음 story 를 시작할 때마다 그 story issue 를 [작업 시작](../../docs/plugin/issue-lifecycle.md#작업-시작과-pr-생성) 대로 `start-work --apply` 로 `In progress` 로 바꾼다.
 - canvas-design의 seed·draft·확정본 mutation도 worktree 안에서만 수행한다.
 
 첫 메시지는 다음 한 줄이면 충분하다.
