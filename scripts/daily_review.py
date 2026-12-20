@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Daily, local dcNess review. Only the publisher has a GitHub write path."""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess  # nosec B404 - local CLI clients, no shell
+import sys
+import tempfile
+from pathlib import Path
+
+if __package__:
+    from .loop_diagnose import DEFAULT_PROJECTS_FILE, _load_projects, _parse_ts
+else:
+    from loop_diagnose import DEFAULT_PROJECTS_FILE, _load_projects, _parse_ts
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = "Daeguk-Sun/dcNess"
+STATE = DEFAULT_PROJECTS_FILE.parent / "daily-review"
+NONE = "결론: 없음"
+RUN = re.compile(r"(?<![A-Za-z0-9_])run-[0-9a-f]{8}(?![A-Za-z0-9_])")
+PRIVATE = re.compile(
+    r"@|://|/Users/|/home/|/private/|/tmp/|~/|\.\./|\\\\|<|>|"
+    r"(?:gh[pousr]_|github_pat_|sk-|AKIA|Bearer\s)\S+|[a-zA-Z0-9_+/=-]{40,}|"
+    r"\b(?:\d{1,3}\.){3}\d{1,3}\b|\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b",
+    re.I,
+)
+
+
+def digest(blob):
+    return hashlib.sha256(blob).hexdigest()
+
+
+def command(args, *, cwd=ROOT, text=None, timeout=90):
+    result = subprocess.run(  # nosec B603 - fixed tools and flags, separate argv or stdin
+        args, cwd=cwd, input=text, capture_output=True, timeout=timeout, text=True, check=True
+    )
+    return result.stdout
+
+
+def issues():
+    return json.loads(
+        command(
+            [
+                "gh",
+                "issue",
+                "list",
+                "--repo",
+                REPO,
+                "--state",
+                "all",
+                "--limit",
+                "300",
+                "--json",
+                "number,title,body",
+            ]
+        )
+    )
+
+
+def copy_file(source, dest):
+    if source.is_symlink() or not source.is_file():
+        raise ValueError("일반 파일만 분석할 수 있습니다.")
+    shutil.copyfile(source, dest)
+
+
+def conversation(session, events, out):
+    """Keep only the main conversation within this run, not the whole session."""
+    start = _parse_ts(events[0].get("ts"))
+    end = _parse_ts(events[-1].get("ts"))
+    if not start or not end:
+        return
+    for src in (Path.home() / ".claude/projects").glob(f"*/{session}.jsonl"):
+        if src.is_symlink() or not src.is_file():
+            continue
+        with src.open() as stream, (out / "main.jsonl").open("w") as dest:
+            for line in stream:
+                msg = json.loads(line)
+                when = _parse_ts(msg.get("timestamp"))
+                if when and start <= when <= end and msg.get("type") in ("assistant", "user"):
+                    dest.write(line)
+        return
+
+
+def collect(projects, seen, folder):
+    inputs = {}
+    failed = False
+    for project in projects:
+        base = project / ".claude/harness-state/.sessions"
+        for log in sorted(base.glob("*/runs/*/ledger.jsonl")):
+            run = log.parent
+            session = run.parent.parent.name
+            if not RUN.fullmatch(run.name) or not re.fullmatch("[a-zA-Z0-9_-]+", session):
+                continue
+            out = folder / run.name
+            if out.exists():
+                raise ValueError("실행 번호가 겹쳐 원문을 구분할 수 없습니다.")
+            try:
+                item = collect_run(log, session, seen, out)
+            except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
+                # One incomplete project must not stall the other projects.
+                if out.exists():
+                    shutil.rmtree(out)
+                print(
+                    f"{run.name} 원문 확인 실패 ({type(exc).__name__}). 다음에 재시도합니다.",
+                    file=sys.stderr,
+                )
+                failed = True
+                continue
+            if item:
+                key, evidence = item
+                inputs[key] = (run.name, evidence)
+    if failed and not inputs:
+        raise ValueError("확인에 실패한 실행 기록이 있습니다.")
+    return inputs
+
+
+def collect_run(log, session, seen, out):
+    run = log.parent
+    if log.resolve() != log:
+        raise ValueError("연결된 실행 경로는 사용할 수 없습니다.")
+    blob = log.read_bytes()
+    key = digest(str(log).encode() + b"\0" + blob)
+    if key in seen:
+        return None
+    if b"run_finished" not in blob:
+        return None
+    events = [json.loads(line) for line in blob.splitlines() if line.strip()]
+    if not any(e.get("event") == "run_finished" for e in events):
+        return None
+    out.mkdir()
+    (out / log.name).write_bytes(blob)
+    evidence = []
+    for row in events:
+        if row.get("event") != "step_completed":
+            continue
+        name = Path(row["prose_file"]).name
+        copy_file(run / name, out / name)
+        report = (out / name).read_bytes()
+        if digest(report) != row["sha256"]:
+            raise ValueError(f"{run.name} 원문이 기록과 다릅니다.")
+        lines = [
+            s.strip()
+            for s in report.decode().splitlines()
+            if re.fullmatch(r"(?:결론: [A-Z_]+|MUST FIX: [0-9]+)", s.strip())
+        ]
+        if lines and re.fullmatch(
+            r"(?:impl-validator|architecture-validator|product-acceptance)"
+            r"(?:-(?:retry|STORY_ACCEPTANCE|EPIC_ACCEPTANCE|[0-9]+))*\.md",
+            name,
+        ):
+            evidence.append(f"{name} · " + " · ".join(lines[-2:]))
+    logs = run / "headless-logs"
+    if logs.is_dir() and not logs.is_symlink():
+        for source in logs.glob("*.log"):
+            copy_file(source, out / source.name)
+    conversation(session, events, out)
+    return key, evidence
+
+
+def analyze(folder, titles):
+    brief = (ROOT / "skills/to-issue/templates/issue-brief.md").read_text()
+    instructions = (ROOT / "scripts/daily_review.md").read_text()
+    prompt = f"{instructions}\n\n{brief}\n\n이미 등록한 이슈(닫힌 이슈 포함)\n" + "\n".join(titles)
+    output = command(
+        [
+            "claude",
+            "--safe-mode",
+            "--restricted",
+            "--strict-mcp-config",
+            "--no-session-persistence",
+            "--permission-mode",
+            "dontAsk",
+            "--tools",
+            "Read,Grep,Glob",
+            "--output-format",
+            "json",
+            "-p",
+        ],
+        cwd=folder,
+        text=prompt,
+        timeout=1800,
+    )
+    response = json.loads(output)
+    if (
+        response.get("is_error")
+        or response.get("subtype") != "success"
+        or response.get("permission_denials")
+    ):
+        raise RuntimeError("Claude가 원자료를 읽거나 분석하지 못했습니다.")
+    return response["result"].strip()
+
+
+def title_key(title):
+    return digest(re.sub(r"\W+", "", title.casefold()).encode())
+
+
+def proposal(answer, sources, projects):
+    title, sep, body = answer.partition("\n")
+    body = body.strip()
+    if not sep or not title.startswith("[task] ") or not body.startswith("## Issue Brief"):
+        raise ValueError("Issue Brief 형식을 확인할 수 없습니다.")
+    if PRIVATE.search(answer) or any(
+        len(p.name) >= 3 and p.name.casefold() in answer.casefold()
+        for p in projects
+        if p.name.casefold() != "dcness"
+    ):
+        raise ValueError("외부 프로젝트 정보일 수 있어 게시하지 않았습니다.")
+    cited = set(RUN.findall(body))
+    evidence = dict(sources.values())
+    if not cited or not cited.issubset(evidence) or not all(evidence[r] for r in cited):
+        raise ValueError("실행 번호와 리뷰 근거를 확인할 수 없습니다.")
+    notes = []
+    for rid in sorted(cited):
+        selected = [line for line in evidence[rid] if "결론: PASS" not in line]
+        if evidence[rid][-1] not in selected:
+            selected.append(evidence[rid][-1])
+        notes.extend(f"- {rid} · {line}" for line in selected)
+    return title, body + "\n\n### 실행 기록에서 확인한 판정\n\n" + "\n".join(notes)
+
+
+def publish(title, body, preview=False):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "issue.md"
+        path.write_text(body)
+        command(
+            ["node", "scripts/check_issue_body.mjs", "--body-file", str(path), "--labels", "task"]
+        )
+        if preview:
+            return title + "\n\n" + body
+        return command(
+            [
+                "gh",
+                "issue",
+                "create",
+                "--repo",
+                REPO,
+                "--title",
+                title,
+                "--body-file",
+                str(path),
+                "--label",
+                "task",
+            ]
+        ).strip()
+
+
+def run(registry, state, preview=False):
+    projects = _load_projects(registry)
+    if not projects:
+        raise ValueError("활성 프로젝트 목록을 확인할 수 없습니다.")
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (state / "lock").open("a") as lock, tempfile.TemporaryDirectory() as tmp:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        record = state / "processed.json"
+        prior = json.loads(record.read_text()) if record.exists() else {"seen": [], "titles": []}
+        inputs = collect(projects, set(prior["seen"]), Path(tmp))
+        if not inputs:
+            return "새로 완료된 실행이 없습니다."
+        history = issues()
+        titles = set(prior["titles"]) | {i["title"] for i in history}
+        marker = "<!-- dcness-daily:" + digest("".join(sorted(inputs)).encode()) + " -->"
+        # A previous publication may have succeeded before the local state was saved.
+        posted = next((i for i in history if marker in (i.get("body") or "")), None)
+        if posted:
+            prior["titles"].append(posted["title"])
+        answer = NONE if posted else analyze(Path(tmp), sorted(titles))
+        result = f"{len(inputs)}건 분석. 새 후보가 없습니다."
+        if answer != NONE:
+            title, body = proposal(answer, inputs, projects)
+            key = title_key(title)
+            if key not in {title_key(t) for t in titles}:
+                result = publish(title, body + "\n\n" + marker, preview)
+                prior["titles"].append(title)
+        if not preview:
+            prior["seen"].extend(inputs)
+            staged = state / "processed.tmp"
+            staged.write_text(json.dumps(prior, ensure_ascii=False))
+            staged.replace(record)
+        return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--preview", action="store_true")
+    mode.add_argument("--publish", action="store_true")
+    args = parser.parse_args()
+    os.umask(0o077)
+    print(run(DEFAULT_PROJECTS_FILE, STATE, args.preview))
