@@ -203,13 +203,7 @@ Epic 종료 가능이 아니면 close를 보류하고, 막은 이유마다 어�
 - validator provider/tool transient에서 tracked HEAD/tree가 그대로면 acceptance PASS를 유지하고 validator만 재실행한다.
 - validator PASS 뒤 tracked tree가 바뀌거나 두 receipt의 candidate identity가 다르면 acceptance 결과와 close를 거부한다.
 
-재리뷰와 재검수는 횟수로 멈추지 않는다. `impl-validator FAIL → root-cause 수정 → 재리뷰`와 `product-acceptance auto-fixable gap → rework → 재검수`를 다시 돌리기 전에 메인은 [`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md) 기준으로 수렴 여부를 읽는다.
-
-- finding이 줄거나 좁아지면 진전이므로 계속한다.
-- 같은 영역 finding이 반복되면 줄 단위 점 패치로 다시 돌리지 않고 root cause를 재검토한다.
-- finding의 분류·영역·파일·provider가 바뀌었다는 사실만으로 새 시도로 보지 않는다.
-- 재검수 지시에 판정 항목(이전에 대조하지 않은 화면의 목업 대조 등)을 추가하면 검수 실행이 늘 수 있다. 추가 항목이 필요하면 그 항목과 이유만 명시하고, 증거를 얻는 방법은 product-acceptance 가 [판정 항목 선택 기준](../../docs/plugin/agents/_shared/rerun-judgment.md#다시-볼-판정-항목을-고른다)으로 정하게 둔다.
-- 새 정보가 나오지 않거나 누적 비용이 얻는 정보보다 크면 멈추고 시도한 것·남은 finding·남은 가설·누적 횟수와 시간을 사용자에게 보고한다.
+재리뷰와 재검수는 횟수로 멈추지 않는다. `impl-validator FAIL → root-cause 수정 → 재리뷰`와 `product-acceptance auto-fixable gap → rework → 재검수`를 다시 돌리기 전에 메인은 [`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md#검증-지적이-반복될-때) 기준으로 수렴 여부를 읽고, 멈추면 [멈출 때의 보고](../../docs/plugin/agents/_shared/rerun-judgment.md#멈출-때의-보고)대로 알린다. 재검수 지시에 판정 항목(이전에 대조하지 않은 화면의 목업 대조 등)을 추가해야 하면 그 항목과 이유만 명시하고, 증거를 얻는 방법은 product-acceptance 가 [판정 항목 선택 기준](../../docs/plugin/agents/_shared/rerun-judgment.md#다시-볼-판정-항목을-고른다)으로 정하게 둔다.
 
 비자동 acceptance gap, 설계·AC 충돌, `ESCALATE`는 사용자에게 넘긴다. 그중 마감 PR 밖의 별도 작업으로 넘기는 gap 은 [`acceptance-routing.md` Gap 처리](../acceptance/acceptance-routing.md#gap-처리)의 등록 규칙(묻지 않고 `/to-issue` 등록, 공개 위험 gap 예외, 사용자 거부 시 보고만)을 따른다.
 

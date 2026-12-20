@@ -229,6 +229,20 @@ class SessionCliLifecycleContractTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("hook staging 없음", missing.getvalue())
 
+    def test_end_step_keeps_conclusion_count_and_prose_path_after_long_summary(self) -> None:
+        findings = "\n".join(f"{i}. 지적 {i}: " + "상세 " * 40 for i in range(1, 16))
+        source = self._complete("impl-validator", f"## 요약\n{findings}\n\n결론: FAIL\nMUST FIX: 15\n")
+        stderr = StringIO()
+        with redirect_stdout(StringIO()), redirect_stderr(stderr):
+            rc = finalize._cli_end_step(SimpleNamespace(
+                agent="impl-validator", mode=None, prose_file=str(source), provider=None,
+            ))
+        self.assertEqual(rc, 0)
+        tail = stderr.getvalue().splitlines()[-3:]
+        self.assertEqual(tail[:2], ["결론: FAIL", "MUST FIX: 15"])
+        prose_path = Path(tail[2].removeprefix("prose: "))
+        self.assertIn("15. 지적 15", prose_path.read_text(encoding="utf-8"))
+
     def test_close_begin_step_freezes_absolute_worktree_root(self) -> None:
         close_rid = "run-c1d2e3f4"
         session_state.transition(

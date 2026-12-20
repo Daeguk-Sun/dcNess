@@ -164,6 +164,11 @@ def _cli_end_step(args: Any) -> int:
     summary = _extract_prose_summary(prose)
     if summary:
         print(summary, file=sys.stderr)
+    # 요약은 잘릴 수 있으므로 진행 판정 줄과 원문 경로는 요약 길이와 무관하게 끝에 남긴다.
+    print(f"결론: {result.conclusion}", file=sys.stderr)
+    if result.must_fix_count is not None:
+        print(f"MUST FIX: {result.must_fix_count}", file=sys.stderr)
+    print(f"prose: {prose_path}", file=sys.stderr)
     # step status append — finalize-run / 회고용
     _append_step_status(
         sid,
