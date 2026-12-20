@@ -243,6 +243,43 @@ class SessionCliLifecycleContractTests(unittest.TestCase):
         prose_path = Path(tail[2].removeprefix("prose: "))
         self.assertIn("15. 지적 15", prose_path.read_text(encoding="utf-8"))
 
+    def test_headless_review_delivers_all_findings_even_after_a_summary_heading(self) -> None:
+        for agent, provider in (("impl-validator", "codex-headless"), ("architecture-validator", "claude-headless")):
+            with self.subTest(provider=provider):
+                prose = (
+                    "## 요약\n수정이 필요합니다.\n## 상세\n첫째, 취소 직후 중복 전송됩니다.\n"
+                    + "처리 순서와 재현 근거입니다.\n" * 15
+                    + "둘째, 새 예약을 삭제합니다.\n결론: FAIL\nMUST FIX: 2\n"
+                )
+                source = self._complete(agent, prose)
+                stdout, stderr = StringIO(), StringIO()
+                with redirect_stdout(stdout), redirect_stderr(stderr):
+                    rc = finalize._cli_end_step(SimpleNamespace(
+                        agent=agent, mode=None, prose_file=str(source), provider=provider,
+                    ))
+                self.assertEqual(rc, 0)
+                self.assertEqual(stdout.getvalue(), "PROSE_LOGGED\n")
+                self.assertIn(prose, stderr.getvalue())
+                self.assertEqual(stderr.getvalue().count("MUST FIX: 2"), 1)
+                tail = stderr.getvalue().splitlines()[-3:]
+                self.assertEqual(tail[:2], ["결론: FAIL", "MUST FIX: 2"])
+                self.assertEqual(Path(tail[-1].removeprefix("prose: ")).read_text(), prose)
+
+    def test_headless_pass_and_foreground_review_keep_short_output(self) -> None:
+        for provider, conclusion, count in (("codex-headless", "PASS", 0), (None, "FAIL", 1)):
+            with self.subTest(provider=provider):
+                source = self._complete(
+                    "impl-validator", f"## 요약\n검토 완료\n## 상세\n추가 근거\n결론: {conclusion}\nMUST FIX: {count}\n",
+                )
+                stderr = StringIO()
+                with redirect_stdout(StringIO()), redirect_stderr(stderr):
+                    rc = finalize._cli_end_step(SimpleNamespace(
+                        agent="impl-validator", mode=None, prose_file=str(source), provider=provider,
+                    ))
+                self.assertEqual(rc, 0)
+                self.assertIn("검토 완료", stderr.getvalue())
+                self.assertNotIn("추가 근거", stderr.getvalue())
+
     def test_close_begin_step_freezes_absolute_worktree_root(self) -> None:
         close_rid = "run-c1d2e3f4"
         session_state.transition(

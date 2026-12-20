@@ -60,11 +60,10 @@ def _find_prose_fallback(sid: str, rid: str, agent: str, mode: Optional[str]) ->
 def _cli_end_step(args: Any) -> int:
     """sid+rid auto-detect → write_prose → prose-only (PROSE_LOGGED).
 
-    부수 출력: stderr 로 `[agent:mode = PROSE_LOGGED]` 헤더 + prose 요약 ~5줄. 모든
-    skill 자동 수혜 — skill prompt 안에 별도 요약 instruction 쓸 필요 0.
+    메인이 직접 받지 못한 headless 리뷰에 필수 수정이 있으면 원문을 전달한다.
     """
     from harness.signal_io import write_prose
-    from harness.report_conclusion import parse_report
+    from harness.report_conclusion import MUST_FIX_AGENTS, parse_report
 
     sid = auto_detect_session_id()
     rid = auto_detect_run_id()
@@ -161,13 +160,18 @@ def _cli_end_step(args: Any) -> int:
 
     print("PROSE_LOGGED")
     print(f"[{agent_label} = PROSE_LOGGED]", file=sys.stderr)
-    summary = _extract_prose_summary(prose)
-    if summary:
-        print(summary, file=sys.stderr)
-    # 요약은 잘릴 수 있으므로 진행 판정 줄과 원문 경로는 요약 길이와 무관하게 끝에 남긴다.
-    print(f"결론: {result.conclusion}", file=sys.stderr)
+    provider = getattr(args, "provider", None)
+    # headless 리뷰는 메인이 이 출력으로 처음 본다. 필수 수정이 있으면 본문을 자르지 않는다.
+    headless = provider in ("codex-headless", "claude-headless")
+    full_review = headless and agent in MUST_FIX_AGENTS and result.must_fix_count
+    body = prose.rstrip("\n") if full_review else _extract_prose_summary(prose)
+    if body:
+        print(body, file=sys.stderr)
+    footer = f"결론: {result.conclusion}"
     if result.must_fix_count is not None:
-        print(f"MUST FIX: {result.must_fix_count}", file=sys.stderr)
+        footer += f"\nMUST FIX: {result.must_fix_count}"
+    if not (body == footer or body.endswith("\n" + footer)):
+        print(footer, file=sys.stderr)
     print(f"prose: {prose_path}", file=sys.stderr)
     # step status append — finalize-run / 회고용
     _append_step_status(
@@ -178,7 +182,7 @@ def _cli_end_step(args: Any) -> int:
         "PROSE_LOGGED",
         prose,
         prose_path,
-        provider=getattr(args, "provider", None),
+        provider=provider,
     )
     return 0
 
