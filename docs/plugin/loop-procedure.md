@@ -280,7 +280,7 @@ worker가 `DCNESS_PROVIDER_FAILURE_FILE` 내부 JSON으로 전달하는 failure 
 
 **worktree 활성 시 worktree 절대 경로 전달 — MUST**: foreground Claude Agent는 SubagentStart hook, headless worker는 wrapper가 worktree 절대경로를 첫 prompt에 직접 넣는다. main repo abs path 사용 금지 — 머지 전 옛 코드 read 로 false positive가 난다. hook/wrapper가 동적 경로를 전달하므로 메인이 Bash stdout을 다시 prompt로 relay하지 않는다.
 
-**자유서술 방식** (이슈 #280/#284): end-step은 별도 줄 `결론: <ENUM>`과 검증 agent의 `MUST FIX: <정수>`를 검증하며 누락·형식 오류면 완료 기록을 거부한다. 나머지 본문 형식은 자유다. 성공 시 stdout = `PROSE_LOGGED`. 메인 Claude 가 prose 자체 (`<run_dir>/<agent>[-<mode>].md`) 를 직접 읽고 다음 호출을 판단한다 — 호출한 loop skill 의 `<skill>-routing.md` (분기 규칙 진본) 참조. 결정 못 하면 사용자에게 위임 (prose 본문에 "결정 불가" 명시 — issue #392: routing_telemetry cascade marker 폐기, 자연어 위임만).
+**자유서술 방식** (이슈 #280/#284): end-step은 별도 줄 `결론: <ENUM>`과 검증 agent의 `MUST FIX: <정수>`를 검증하며 누락·형식 오류면 완료 기록을 거부한다. 나머지 본문 형식은 자유다. 성공 시 stdout = `PROSE_LOGGED`, stderr 끝 = 본문 요약 길이와 무관하게 결론·MUST FIX 줄과 원문 경로(`prose: <path>`). 메인 Claude 가 prose 자체 (`<run_dir>/<agent>[-<mode>].md`) 를 직접 읽고 다음 호출을 판단한다 — 호출한 loop skill 의 `<skill>-routing.md` (분기 규칙 진본) 참조. 결정 못 하면 사용자에게 위임 (prose 본문에 "결정 불가" 명시 — issue #392: routing_telemetry cascade marker 폐기, 자연어 위임만).
 
 #### 결과 echo + 평가 — MUST (5~12줄)
 
