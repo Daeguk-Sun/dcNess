@@ -26,7 +26,9 @@ STATE = DEFAULT_PROJECTS_FILE.parent / "daily-review"
 NONE = "결론: 없음"
 RUN = re.compile(r"(?<![A-Za-z0-9_])run-[0-9a-f]{8}(?![A-Za-z0-9_])")
 PRIVATE = re.compile(
-    r"""(?:password|passphrase|passwd|secret|credential|token|api[_-]?key|비밀번호|비밀키)['"\s]*[:=]|"""
+    r"(?<![\w-])--[a-z0-9][\w-]*|"
+    r"(?:passw(?:or)?d|passphrase|secret|credential|api[_ -]?key|access[_ -]?key|authorization|비밀번호|비밀키)|"
+    r"""(?:token|auth|cookie)['"\s]*[:=]|"""
     r"@|://|/Users/|/home/|/private/|/tmp/|~/|\.\./|\\\\|<|>|"
     r"(?:gh[pousr]_|github_pat_|sk-|AKIA|Bearer\s)\S+|[a-zA-Z0-9_+/=-]{40,}|"
     r"\b(?:\d{1,3}\.){3}\d{1,3}\b|\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b",
@@ -119,6 +121,15 @@ def collect(projects, seen, folder):
                 inputs[key] = (run.name, evidence)
     if failed and not inputs:
         raise ValueError("확인에 실패한 실행 기록이 있습니다.")
+    if inputs:
+        # Unscoped hook events are project context, never evidence for a particular run.
+        for number, project in enumerate(projects):
+            source = project / ".claude/harness-state/guard-telemetry.jsonl"
+            if source.is_file() and source.resolve() == source:
+                try:
+                    copy_file(source, folder / f"project-{number}-guard-telemetry.jsonl")
+                except OSError:
+                    print("프로젝트 경고 기록을 읽지 못했습니다.", file=sys.stderr)
     return inputs
 
 

@@ -112,6 +112,9 @@ class DailyReviewTest(unittest.TestCase):
             "https://private.test",
             "@somebody",
             "password=short-secret",
+            "--password short-secret",
+            "--custom-flag private",
+            "비밀번호 값",
             '{"api_key":"small"}',
         ):
             self.model.return_value = self.draft + " " + tail
@@ -199,8 +202,14 @@ class DailyReviewTest(unittest.TestCase):
         self.save()
         telemetry = self.run / "guard-telemetry.jsonl"
         telemetry.write_text('{"kind":"blocked"}')
+        context = self.project / ".claude/harness-state/guard-telemetry.jsonl"
+        context.write_text('{"kind":"pre-commit"}')
 
         def check(folder, titles):
+            self.assertEqual(
+                next(folder.glob("project-*-guard-telemetry.jsonl")).read_bytes(),
+                context.read_bytes(),
+            )
             self.assertEqual(
                 next(folder.rglob(telemetry.name)).read_bytes(), telemetry.read_bytes()
             )
