@@ -7,6 +7,7 @@ set -euo pipefail
 LABEL="com.dcness.loop-sweep"
 INTERVAL="86400"   # default period: once per day (seconds). Override with --interval.
 UNINSTALL=0
+DAILY=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -14,12 +15,16 @@ while [ $# -gt 0 ]; do
       INTERVAL="${2:-}"
       shift 2
       ;;
+    --daily-review)
+      DAILY=1
+      shift
+      ;;
     --uninstall)
       UNINSTALL=1
       shift
       ;;
     -h|--help)
-      echo "usage: install-loop-sweep.sh [--interval SECONDS] [--uninstall]"
+      echo "usage: install-loop-sweep.sh [--daily-review | --interval SECONDS | --uninstall]"
       exit 0
       ;;
     *)
@@ -79,30 +84,41 @@ PYTHON_BIN="$(command -v python3.11 || true)"
 TEMPLATE="${SCRIPT_DIR}/${LABEL}.plist.template"
 [ -f "${TEMPLATE}" ] || { echo "template not found: ${TEMPLATE}" >&2; exit 1; }
 
-# The plist is rendered by textual substitution; a path with XML- or sed-hostile
-# characters (& < > " |) would corrupt it and make launchctl bootstrap fail. These never
-# occur in a normal checkout, so refuse clearly instead of emitting a broken plist.
-case "${REPO_ROOT}${PYTHON_BIN}" in
-  *[\&\<\>\"\|]*)
-    echo "refusing: repo root or python path contains an unsupported character (& < > \" |)" >&2
-    echo "  repo:   ${REPO_ROOT}" >&2
-    echo "  python: ${PYTHON_BIN}" >&2
-    exit 1
-    ;;
-esac
-
 mkdir -p "${AGENTS_DIR}" "${REPO_ROOT}/.metrics/loop-diagnose"
+if [ "$DAILY" -eq 1 ]; then
+  [ "$INTERVAL" = 86400 ] || { echo "--daily-review has a fixed daily schedule" >&2; exit 2; }
+  for tool in gh node claude; do
+    command -v "$tool" >/dev/null || { echo "$tool not found on PATH" >&2; exit 1; }
+  done
+fi
 
-sed -e "s|__PYTHON_BIN__|${PYTHON_BIN}|g" \
-    -e "s|__REPO_ROOT__|${REPO_ROOT}|g" \
-    -e "s|__INTERVAL_SECONDS__|${INTERVAL}|g" \
-    "${TEMPLATE}" > "${PLIST_DEST}"
+"$PYTHON_BIN" - "$TEMPLATE" "$PLIST_DEST" "$REPO_ROOT" "$INTERVAL" "$DAILY" <<'PYTHON'
+import os, plistlib, shutil, sys
+from pathlib import Path
+template, dest, root, interval, daily = sys.argv[1:]
+spec = plistlib.loads(Path(template).read_bytes())
+args = [shutil.which("python3.11"), root + "/scripts/loop_diagnose.py", "sweep", "--repo-root", root]
+if daily == "1":
+    args = [args[0], root + "/scripts/daily_review.py", "--publish"]
+    spec["StartCalendarInterval"] = {"Hour": 10, "Minute": 0}
+    folders = [str(Path(shutil.which(tool)).parent) for tool in ("claude", "gh", "node")]
+    spec["EnvironmentVariables"]["PATH"] = os.pathsep.join(dict.fromkeys(folders + ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"]))
+else:
+    spec["StartInterval"] = int(interval)
+spec["ProgramArguments"] = args
+spec["WorkingDirectory"] = root
+for key in ("StandardOutPath","StandardErrorPath"):
+    spec[key] = spec[key].replace("__REPO_ROOT__", root)
+Path(dest).write_bytes(plistlib.dumps(spec))
+PYTHON
 
 launchctl bootout "${DOMAIN}/${LABEL}" 2>/dev/null || true
 launchctl bootstrap "${DOMAIN}" "${PLIST_DEST}"
-
-echo "installed ${LABEL} (interval=${INTERVAL}s) -> ${PLIST_DEST}"
-echo "trigger a test run:  launchctl kickstart -k ${DOMAIN}/${LABEL}"
-echo "check status:        launchctl print ${DOMAIN}/${LABEL} | grep -i state"
-echo "digest:              ${REPO_ROOT}/.metrics/loop-diagnose/digest-latest.md"
-echo "failure trace:       ${REPO_ROOT}/.metrics/loop-diagnose/sweep-log.jsonl (+ launchd.err.log)"
+if [ "$DAILY" -eq 1 ]; then
+  echo "installed ${LABEL} (daily review at 10:00 local time, publishes GitHub issues)"
+else
+  echo "installed ${LABEL} (interval=${INTERVAL}s) -> ${PLIST_DEST}"
+  echo "digest: ${REPO_ROOT}/.metrics/loop-diagnose/digest-latest.md"
+fi
+echo "check status: launchctl print ${DOMAIN}/${LABEL}"
+echo "logs: ${REPO_ROOT}/.metrics/loop-diagnose/launchd.{out,err}.log"

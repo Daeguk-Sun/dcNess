@@ -87,7 +87,7 @@ SESSION_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,255}$")
 RUN_ID_RE = re.compile(r"^run-[a-z0-9]{8}$")
 
 DEFAULT_RUN_TTL_SEC = 24 * 60 * 60        # 24h — completed slot 보관 후 cleanup
-DEFAULT_RUN_DIR_TTL_SEC = 7 * 24 * 60 * 60  # 7d — run 디렉토리(prose/ledger) 보관. /run-review 원자료라 슬롯(24h)보다 길게
+DEFAULT_RUN_DIR_TTL_SEC = 14 * 24 * 60 * 60  # 일일 분석이 한 주 밀려도 이전 주의 원자료를 보존한다.
 # run 디렉토리가 삭제돼도 남는 프로젝트 단위 run 요약 누적 기록 (삭제 대상 아님).
 RUN_SUMMARIES_FILENAME = "run-summaries.jsonl"
 _SUMMARY_EVENTS = frozenset({"blocked", "pr_created", "pr_merged"})
@@ -1726,7 +1726,7 @@ def _summary_steps(
 ) -> list:
     """요약 기록용 step 목록.
 
-    결론은 step 이 끝날 때의 결론 줄 계약으로 읽혀야 한다. 7일 청소 직전 재기록이 지금의
+    결론은 step 이 끝날 때의 결론 줄 계약으로 읽혀야 한다. 청소 직전 재기록이 지금의
     계약으로 같은 보고를 다시 읽지 못하면, 같은 run 의 앞선 기록에 남은 결론을 그대로 쓴다.
     앞선 기록도 없으면 빈 결론과 함께 판정 불가 사유를 남긴다. 사유는 보고 본문이 요약에
     남지 않도록 공통 판정 오류 문구의 `:` 앞부분만 쓴다.
@@ -1759,7 +1759,7 @@ def record_run_summary(
 ) -> bool:
     """run 요약 1건을 프로젝트 단위 누적 기록(`run-summaries.jsonl`)에 덧붙인다.
 
-    run 디렉토리(prose/ledger)는 7일 뒤 삭제되지만 이 요약은 남아 장기 집계에 쓰인다.
+    run 디렉토리(prose/ledger)는 14일 뒤 삭제되지만 이 요약은 남아 장기 집계에 쓰인다.
     같은 run 은 여러 번 기록될 수 있고 마지막 기록이 최신이다. prose 본문·절대경로는
     넣지 않는다. best-effort — 실패해도 False 만 돌려주고 호출자를 막지 않는다.
     """
@@ -1813,12 +1813,10 @@ def cleanup_stale_run_dirs(
     """오래된 run 디렉토리(prose/ledger) 삭제 — 모든 세션 공통.
 
     `.sessions/*/runs/<rid>/` 중 디렉토리·직계 파일의 최신 mtime 이 ttl_sec
-    (기본 7일)을 초과한 run 디렉토리를 통째로 제거한다.
+    (기본 14일)을 초과한 run 디렉토리를 통째로 제거한다.
 
-    run 슬롯(24h)·by-pid(24h)와 달리 prose 는 `/run-review` 사후 분석의
-    원자료라 더 길게 보관한다. heartbeat TTL(24h)의 7배 여유 + 최신 mtime
-    기준이라 7일 안에 쓰기가 한 번이라도 있던 run 은 보존된다 — 살아있는
-    run 을 지울 일은 없다.
+    run 슬롯과 by-pid는 24시간만 보관한다. 실행 원문은 일일 분석과
+    사후 검토에 쓰므로 별도 기한을 적용한다.
 
     Returns: 삭제된 run 디렉토리 수. 개별 실패는 건너뛴다 (best-effort).
     """

@@ -1,0 +1,251 @@
+"""Daily review publishes a verified suggestion once, never a partial report."""
+
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from harness.session_state import DEFAULT_RUN_DIR_TTL_SEC
+from scripts import daily_review as daily
+
+
+class DailyReviewTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.project = self.root / "secretproject"
+        self.registry = self.root / "projects.json"
+        self.registry.write_text(json.dumps({"projects": [str(self.project)]}))
+        self.state = self.root / "state"
+        self.run = self.project / ".claude/harness-state/.sessions/abcd/runs/run-12345678"
+        self.run.mkdir(parents=True)
+        self.prose = self.run / "impl-validator.md"
+        self.prose.write_text("검증 실패\nMUST FIX: 2\n결론: FAIL\n")
+        self.log = self.run / "ledger.jsonl"
+        self.events = [
+            dict(event="run_started", ts="2026-12-11T11:01:40Z"),
+            dict(
+                event="step_completed",
+                ts="2026-12-11T11:01:59Z",
+                agent="impl-validator",
+                prose_file=str(self.prose),
+                sha256=hashlib.sha256(self.prose.read_bytes()).hexdigest(),
+            ),
+            dict(event="run_finished", ts="2026-12-11T11:02:00Z"),
+        ]
+        self.save()
+        self.draft = "[task] 반복 검증 개선\n\n## Issue Brief\n\nrun-12345678\n\n확인할 수치"
+        self.issues = self.enter("issues", return_value=[])
+        self.model = self.enter("analyze", return_value=self.draft)
+        self.publish = self.enter(
+            "publish", return_value="https://github.com/Daeguk-Sun/dcNess/issues/3"
+        )
+
+    def enter(self, name, **kwargs):
+        p = patch.object(daily, name, **kwargs)
+        self.addCleanup(p.stop)
+        return p.start()
+
+    def save(self):
+        self.log.write_text("".join(json.dumps(e) + "\n" for e in self.events))
+
+    def go(self):
+        return daily.run(self.registry, self.state)
+
+    def test_new_input_only_and_duplicate_across_days(self):
+        self.go()
+        self.go()
+        self.model.assert_called_once()
+        self.publish.assert_called_once()
+        self.events[-1]["ts"] = "2026-12-11T11:02:01Z"
+        self.save()
+        self.go()
+        self.assertEqual(self.model.call_count, 2)
+        self.publish.assert_called_once()
+
+    def test_source_reads_original_and_counts_all_token_results(self):
+        logs = self.run / "headless-logs"
+        logs.mkdir()
+        (logs / "codex-headless-impl-validator-1.log").write_text(
+            "tokens used\n560,000\n" + "x" * 100000 + "\ntokens used\n154,000\n"
+        )
+
+        def read(cwd, *args):
+            self.assertEqual(next(cwd.rglob(self.prose.name)).read_text(), self.prose.read_text())
+            self.assertIn("560,000", next(cwd.rglob("*.log")).read_text())
+            return daily.NONE
+
+        self.model.side_effect = read
+        self.go()
+        self.model.assert_called_once()
+        self.publish.assert_not_called()
+
+    def test_failed_publication_does_not_acknowledge_input(self):
+        self.publish.side_effect = [RuntimeError("unavailable"), "url"]
+        with self.assertRaises(RuntimeError):
+            self.go()
+        self.go()
+        self.assertEqual(self.publish.call_count, 2)
+
+    def test_closed_issue_recovered_after_crash(self):
+        self.issues.return_value = [{"title": "[task] 반복 검증 개선", "number": 33, "body": ""}]
+        self.go()
+        self.publish.assert_not_called()
+
+    def test_no_candidate_is_valid_but_invalid_output_retries(self):
+        self.model.side_effect = ["", daily.NONE]
+        with self.assertRaises(ValueError):
+            self.go()
+        self.go()
+        self.go()
+        self.assertEqual(self.model.call_count, 2)
+        self.publish.assert_not_called()
+
+    def test_no_publication_with_unverified_source_or_private_details(self):
+        for tail in (
+            "secretproject",
+            "/Users/dc/name",
+            "a@b.com",
+            "https://private.test",
+            "@somebody",
+            "password=short-secret",
+            "--password short-secret",
+            "--custom-flag private",
+            "비밀번호 값",
+            '{"api_key":"small"}',
+        ):
+            self.model.return_value = self.draft + " " + tail
+            with self.assertRaises(ValueError):
+                self.go()
+        self.model.return_value = self.draft.replace("12345678", "99999999")
+        with self.assertRaises(ValueError):
+            self.go()
+        self.publish.assert_not_called()
+
+    def test_unfinished_and_corrupt_are_not_consumed(self):
+        end = self.events.pop()
+        self.save()
+        self.go()
+        self.model.assert_not_called()
+        self.events.append(end)
+        self.save()
+        self.prose.write_text("different")
+        with self.assertRaises(ValueError):
+            self.go()
+        self.publish.assert_not_called()
+
+    def test_retention_covers_two_weeks(self):
+        self.assertGreaterEqual(DEFAULT_RUN_DIR_TTL_SEC, 14 * 86400)
+
+    def test_preview_keeps_input_and_crash_marker_prevents_second_charge(self):
+        daily.run(self.registry, self.state, preview=True)
+        self.assertFalse((self.state / "processed.json").exists())
+        _, body, preview = self.publish.call_args.args
+        self.assertTrue(preview)
+        self.assertIn("MUST FIX: 2", body)
+        self.issues.return_value = [{"title": "renamed", "body": body}]
+        self.go()
+        self.go()
+        self.model.assert_called_once()
+        self.publish.assert_called_once()
+
+    def test_corrupt_run_does_not_hide_other_runs(self):
+        broken = self.run.with_name("run-98765432")
+        broken.mkdir()
+        (broken / "ledger.jsonl").write_text(self.log.read_text())
+        self.go()
+        self.publish.assert_called_once()
+        self.assertEqual(len(json.loads((self.state / "processed.json").read_text())["seen"]), 1)
+
+    def test_non_review_filename_is_not_published(self):
+        self.prose.rename(self.run / "secret-name.md")
+        self.events[1]["prose_file"] = "secret-name.md"
+        self.save()
+        with self.assertRaises(ValueError):
+            self.go()
+        self.publish.assert_not_called()
+
+    def test_editor_explains_no_candidate(self):
+        self.model.return_value = "이미 등록된 문제입니다.\n결론: 없음"
+        self.go()
+        self.go()
+        self.model.assert_called_once()
+        self.publish.assert_not_called()
+
+    def test_resume_publication_even_if_another_run_finished(self):
+        import shutil
+
+        self.publish.side_effect = TimeoutError
+        with self.assertRaises(TimeoutError):
+            self.go()
+        _, body, _ = self.publish.call_args.args
+        self.issues.return_value = [{"title": "renamed", "body": body}]
+        shutil.copytree(self.run, self.run.with_name("run-98765432"))
+
+        def check(folder, titles):
+            self.assertEqual(
+                [item.name for item in folder.glob("project-*/run-*")], ["run-98765432"]
+            )
+            return daily.NONE
+
+        self.model.side_effect = check
+        self.go()
+        self.assertEqual(self.model.call_count, 2)
+        self.publish.assert_called_once()
+        self.assertFalse((self.state / "publishing.json").exists())
+
+    def test_mode_review_and_guard_telemetry(self):
+        name = "impl-validator-CODE_VALIDATION-1.md"
+        self.prose.rename(self.run / name)
+        self.events[1]["prose_file"] = name
+        self.save()
+        telemetry = self.run / "guard-telemetry.jsonl"
+        telemetry.write_text('{"kind":"blocked"}')
+        context = self.project / ".claude/harness-state/guard-telemetry.jsonl"
+        context.write_text('{"kind":"pre-commit"}')
+
+        def check(folder, titles):
+            self.assertEqual(
+                next(folder.glob("project-*/project-guard-telemetry.jsonl")).read_bytes(),
+                context.read_bytes(),
+            )
+            self.assertEqual(
+                next(folder.rglob(telemetry.name)).read_bytes(), telemetry.read_bytes()
+            )
+            return self.draft
+
+        self.model.side_effect = check
+        self.go()
+        self.assertIn(name, self.publish.call_args.args[1])
+
+    def test_public_option_name_and_isolated_guard_context(self):
+        import shutil
+
+        second = self.root / "another"
+        idle = self.root / "idle"
+        self.registry.write_text(
+            json.dumps({"projects": list(map(str, [self.project, second, idle]))})
+        )
+        shutil.copytree(
+            self.run, second / self.run.relative_to(self.project).with_name("run-1234abcd")
+        )
+        for project, kind in [(self.project, "a"), (second, "b"), (idle, "unused")]:
+            path = project / ".claude/harness-state/guard-telemetry.jsonl"
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_text(kind)
+
+        def check(folder, titles):
+            group = {
+                run.name: (run.parent / "project-guard-telemetry.jsonl").read_text()
+                for run in folder.glob("project-*/run-*")
+            }
+            self.assertEqual(group, {"run-12345678": "a", "run-1234abcd": "b"})
+            self.assertEqual(len(list(folder.rglob("project-guard-telemetry.jsonl"))), 2)
+            return self.draft + " 공개 옵션 `--preview`"
+
+        self.model.side_effect = check
+        self.go()
+        self.publish.assert_called_once()

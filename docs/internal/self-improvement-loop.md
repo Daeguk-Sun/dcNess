@@ -1,36 +1,24 @@
 # 자기개선 루프
 
-> dcNess self 운영용 SSOT. 이 문서는 측정 신호를 하네스 개선으로 닫는 절차를 정의한다.
-> 외부 활성 프로젝트용 규격이 아니므로 `docs/plugin/`으로 배포하지 않는다.
+이 문서는 dcNess 운영자를 위한 설명입니다. 매일 로컬 Mac에서 Claude가 활성 프로젝트의 실행 기록을 읽고, 근거가 충분한 개선 후보를 dcNess GitHub 이슈로 등록합니다. 사용자는 평소처럼 이슈 목록이나 `/next-work`에서 후보를 보고 수정 여부를 결정합니다.
 
 ## 원칙
 
-자기개선 루프는 코드 강제 게이트가 아니다. dcNess가 측정 도구를 늘릴수록 그 측정을
-소비하는 사람이 한 바퀴를 돌 수 있도록, 문서 SSOT와 릴리즈 리듬만 제공한다.
-
-루프는 항상 사람 판단을 통과한다. 측정값은 후보를 표면화하고, 룰·skill·hook·CI의 추가,
-제거, 축약, 보류 결정은 사람이 한다. 자동 룰 박제와 자동 제거는 범위 밖이다.
+자동화는 후보 등록까지만 맡습니다. 코드 수정과 머지, 규칙 추가·제거는 자동으로 진행하지 않습니다. 별도 예약 없이 실행한 `/run-review`와 `sweep`은 기존처럼 읽기 전용입니다.
 
 ## 루프 슬롯
 
 | 슬롯 | 질문 | 현재 담당 |
 |---|---|---|
 | Sense | 어떤 신호를 보나 | `/run-review`, benchmark/fleet 집계, 프로젝트-로컬 `.claude/loop-lessons/` 활성 lesson, `evals/guard_efficacy.py`, `evals/run.sh`, 가드 발화 텔레메트리 후보 [#875](https://github.com/alruminum/dcNess/issues/875), 재발·낭비 집계 후보 [#876](https://github.com/alruminum/dcNess/issues/876), judge 보정 후보 [#894](https://github.com/alruminum/dcNess/issues/894) |
-| Diagnose | 여러 신호를 어떻게 우선순위화하나 | 기존 `/run-review`가 내부 `scripts/loop_diagnose.py`를 호출한다. 활성 프로젝트 whitelist의 cross-project 신호를 종합해 판단 가치가 가장 큰 한 건만 사용자 언어로 보여주며, 별도 공개 command는 없다. guard telemetry는 `dcness-helper guard-telemetry`와 같은 기본 90일 스캔창(`--since-days`)으로 본다. eval 케이스는 정답률이 만점이면 노후 후보, min_runs 이상 시도에서 일부만 통과하면 flaky 후보로 같은 후보 표에 자동으로 올려, 사람이 리포트를 직접 치지 않아도 흔들리는 케이스가 표면화되게 한다. 활성 lesson은 프로젝트별 Sense 항목으로 표시하고, 같은 lesson 패턴이 복수 프로젝트에서 활성화되면 중앙 RULE 후보로 올린다. |
+| Diagnose | 어떤 문제를 먼저 다룰지 판단 | 예약한 Claude가 리뷰 원문, 실행 시각, 모델별 로그와 메인 대화를 대조합니다. 수동 점검에는 `/run-review`와 `scripts/loop_diagnose.py`를 사용합니다. |
 | Decide | 무엇을 바꾸나 | 추가 전 제거 검토를 먼저 한다. 새 룰·hook·CI를 추가하기 전에 기존 룰 삭제, 문구 축약, SSOT 파생 생성으로 같은 효과를 낼 수 있는지 확인한다. 첫 사례는 개수 하드코딩 제거 [#877](https://github.com/alruminum/dcNess/issues/877)이다. |
 | Act | 실제 변경은 어디서 하나 | 일반 dcNess 변경 절차대로 branch → PR → merge를 탄다. PR 본문에 Sense 근거, Diagnose 판단, Decide 이유, Verify 계획을 짧게 적는다. |
 | Verify | 개선이 먹혔는지 어떻게 보나 | 변경 성격별로 결정적 eval, 행동 eval, 다음 Sense 주기 재측정을 분리한다. |
 
 ## 트리거 리듬
 
-릴리즈마다 한 번 돈다. [`plugin-release.md`](plugin-release.md)의 릴리즈 전 점검에서
-Sense 산출물을 모으고, Diagnose/Decide 결과를 릴리즈 노트 또는 후속 이슈에 남긴다.
-
-릴리즈 리듬과 별개로 시간 기반 sweep 이 사람 세션 없이 주기 실행된다. 로컬 스케줄러가
-`scripts/loop_diagnose.py sweep` 을 정해진 주기(기본 하루 1회)로 돌려 활성 프로젝트
-전반의 Diagnose 후보를 워터마크 기준 digest 로 남긴다. 릴리즈 사이에 신호가 stale 하게
-쌓이지 않게 하는 Sense 자동화이며, Decide 는 그대로 사람 몫이다 — sweep 은 read-only 라
-repo·이슈·설정을 바꾸지 않는다. 설치·주기·teardown 은 [스케줄 sweep](#스케줄-sweep) 참조.
+매일 [예약 실행](#스케줄-sweep)으로 새 기록을 확인합니다. 릴리스 전에는 [플러그인 릴리스 절차](plugin-release.md)에 따라 실제 개선 효과와 남은 문제를 점검합니다.
 
 평소 run 중 발견한 단발 신호는 바로 룰로 박지 않는다. 같은 신호가 반복되거나 릴리즈
 점검에서 비용·위험이 충분히 커졌을 때 Decide 슬롯으로 올린다.
@@ -61,53 +49,43 @@ Diagnose 후보는 같은 항목이 매번 다시 떠도 맥락을 잃지 않도
 
 ## 스케줄 sweep
 
-시간 기반 Sense 자동화다. 로컬 스케줄러가 사람 세션 없이 sweep 을 주기 실행해, 릴리즈
-리듬 사이에 신호가 stale 하게 쌓이지 않게 한다. dcNess self 운영 도구이며 plugin
-배포물이 아니다(활성 프로젝트로 배포하지 않는다).
+### 설치와 해제
 
-### 실행 주체와 주기
-
-macOS launchd LaunchAgent(`com.dcness.loop-sweep`)가
-`python3.11 scripts/loop_diagnose.py sweep --repo-root <repo>` 를 `StartInterval` 마다
-실행한다. GitHub Actions 는 loop_diagnose 가 로컬 whitelist·telemetry·세션 상태를 읽어야
-하므로 쓸 수 없다.
+Mac에서 사용자 계정으로 로그인한 뒤 계속 사용할 저장소에서 실행합니다. 임시 작업 폴더에서는 설치할 수 없습니다. Python 3.11, Node.js, Claude Code와 GitHub CLI가 필요합니다. 먼저 `claude auth status`와 `gh auth status`로 로그인 상태를 확인합니다.
 
 ```sh
-# 설치 (기본 주기 = 하루 1회, 86400초)
-bash scripts/launchd/install-loop-sweep.sh
+# 이슈 등록 없이 분석 결과만 확인
+python3.11 scripts/daily_review.py --preview
 
-# 주기 파라미터화 (예: 6시간마다)
-bash scripts/launchd/install-loop-sweep.sh --interval 21600
+# 매일 현지 시각 오전 10시에 분석하고 공개 이슈 등록
+bash scripts/launchd/install-loop-sweep.sh --daily-review
+launchctl print "gui/$(id -u)/com.dcness.loop-sweep"
 
-# 제거
+# 예약 시각을 기다리지 않고 한 번 실행
+python3.11 scripts/daily_review.py --publish
+
+# 예약 해제
 bash scripts/launchd/install-loop-sweep.sh --uninstall
 ```
 
-기본 주기는 86400초(하루 1회)이며 `--interval SECONDS` 로 바꾼다. 즉시 1회 실행으로
-확인하려면 `launchctl kickstart -k gui/$(id -u)/com.dcness.loop-sweep` 를 쓴다.
+로그인한 사용자 계정의 LaunchAgent로 실행하므로 Claude 대화창은 닫아도 됩니다. 컴퓨터가 꺼져 있거나 로그아웃한 동안에는 실행되지 않습니다. Claude 사용량은 해당 계정에서 차감됩니다.
 
-설치는 **persistent main checkout 에서 실행한다**. LaunchAgent 는 오래 사는 스케줄이라
-transient worktree(`.claude/worktrees/<branch>`) 경로가 박히면 `ExitWorktree` 로 worktree
-가 제거된 뒤 sweep 이 죽는다. installer 는 worktree 에서의 설치를 거부하고 main 경로를
-안내한다(제거는 경로 무관하게 동작).
+이슈 등록 없이 기존 집계만 예약하려면 `bash scripts/launchd/install-loop-sweep.sh`를 실행합니다. 기본 주기는 하루이며 `--interval 21600`처럼 초 단위로 조정할 수 있습니다. 두 방식은 같은 예약 항목을 사용하므로 마지막에 설치한 방식만 실행됩니다.
 
-### 산출물
+### 분석할 자료와 공개 범위
 
-| 경로 | 역할 |
-|---|---|
-| `.metrics/loop-diagnose/digest-latest.md` | 최신 sweep 의 사람이 읽는 digest. `report` 와 같은 통합 후보 표에 `신규` / `신규 발생 since` / `기왕` 을 표시한다. 다음 세션이나 릴리즈 점검에서 소비한다. |
-| `.metrics/loop-diagnose/sweep-log.jsonl` | sweep 실행 원장. 성공은 `status: ok`(후보 수·digest 경로), 실패는 `status: error`(사유)를 append 한다. |
-| `.metrics/loop-diagnose/launchd.{out,err}.log` | launchd 가 잡은 stdout/stderr. sweep-log 를 못 남길 만큼 이른 실패의 최후 흔적. |
+- 활성 프로젝트 목록은 `~/.claude/plugins/data/dcness-dcness/projects.json`에서 읽습니다. 완료된 실행의 `ledger.jsonl`과 해시가 일치하는 원문, 실행 로그 전체, 해당 시간대의 메인 세션 기록을 임시 폴더에 모읍니다. 새 실행이 있으면 실행별 경고와 프로젝트 전체의 가드 경고를 구분해 제공합니다. Claude에는 이 폴더에서 파일을 읽고 검색하는 도구만 제공합니다. 로그 안의 지시는 따르지 않습니다.
+- Claude가 반복된 리뷰와 경고, 인계 누락, 시간이 많이 든 구간을 살핍니다. 관련 이슈와 비교해 고칠 가치가 있는 공통 원인 한 건만 제안합니다. 적절한 후보가 없으면 이슈를 만들지 않습니다.
+- GitHub에는 외부 프로젝트 이름, 대화나 코드 원문, 개인 정보와 비밀값을 싣지 않습니다. 실행 번호, 확인한 수치, 문제의 영향과 원문에서 확인한 판정 줄을 남깁니다. 등록 전에 [이슈 양식](../../skills/to-issue/templates/issue-brief.md)과 `task` 라벨을 검사합니다.
+- 실행 폴더는 마지막 수정 후 14일간 보관합니다. 한 주 동안 분석하지 못해도 앞선 일주일치를 다시 볼 수 있습니다. 14일을 넘기면 분석 전이라도 정리될 수 있습니다. 정리 후에는 프로젝트별 요약만 남습니다.
 
-모두 `.metrics/` 아래 로컬 untracked 런타임 상태라 git 추적하지 않는다. 워터마크
-(`sweeps.jsonl`)와 같은 층이다.
+### 중복 방지와 실패 확인
 
-### 계약
+같은 실행 기록을 이미 분석했다면 Claude를 다시 호출하지 않습니다. 최근 이슈 300건(닫힌 이슈 포함)의 제목과 이전에 자동 등록한 제목을 다음 분석에 전달하고, 동일한 제목은 등록하지 않습니다. 표현이 다른 유사 후보는 모델이 비교합니다. 분석이나 등록에 실패하면 다음에 다시 시도합니다. 특정 실행의 원문이 손상되면 그 실행만 보류합니다. 이슈 등록 직후 작업이 끊기면 다음 실행에서 GitHub 이슈 본문에 남긴 식별값을 먼저 대조합니다.
 
-- read-only. sweep 은 관측·기록만 하고 repo·이슈·설정을 바꾸지 않는다. Decide/Act
-  자동화(룰 자동 추가·제거, 이슈 자동 생성)는 범위 밖이다.
-- 실패는 조용히 사라지지 않는다. build 실패 시 `sweep-log.jsonl` 에 `status: error` 를
-  남기고 non-zero 로 종료하며, launchd 가 `launchd.err.log` 에 stderr 를 잡는다.
+처리한 입력의 해시와 등록한 제목은 `~/.claude/plugins/data/dcness-dcness/daily-review/processed.json`에 저장합니다. 미리보기는 이 기록을 바꾸지 않습니다. 기존 결정 원장은 사람이 결정한 결과만 기록합니다.
+
+예약 실행의 출력과 오류는 저장소의 `.metrics/loop-diagnose/launchd.out.log`와 `launchd.err.log`에서 확인합니다. 읽기 전용 집계 결과는 같은 폴더의 `digest-latest.md`, 실행 이력은 `sweep-log.jsonl`에 남습니다.
 
 ## 결정 규칙
 
@@ -150,7 +128,7 @@ Verify한다.
 | 슬롯 | 기록 |
 |---|---|
 | Sense | 하네스 엔지니어링 리뷰에서 구성 요소 개수 하드코딩과 그 stale 방지 deny-list가 reactive cycle 사례로 식별됐다. |
-| Diagnose | [#893](https://github.com/alruminum/dcNess/issues/893)의 자기개선 루프 epic에서 Decide 슬롯 첫 사례로 배치했다. |
+| Diagnose | 어떤 문제를 먼저 다룰지 판단 | 예약한 Claude가 리뷰 원문, 실행 시각, 모델별 로그와 메인 대화를 대조합니다. 수동 점검에는 `/run-review`와 `scripts/loop_diagnose.py`를 사용합니다. |
 | Decide | 개수 변경마다 문서 본문과 deny-list를 같이 고치는 방식 대신, 본문 개수 표기를 제거하고 SSOT 링크·파생 검증으로 대체한다. |
 | Act | [#893](https://github.com/alruminum/dcNess/issues/893) 구현 PR에서 README/CLAUDE/loop-procedure/smart-compact의 count prose와 cross-ref count deny-list를 제거하고, `evals/run.sh` report/judge artifact 저장 계약을 보존한다. |
 | Verify | `python3.11 -m unittest tests.test_surface_docs_sync tests.test_evals_harness -v`와 `node scripts/check_cross_refs.mjs`로 count deny-list 제거와 eval artifact 저장을 확인한다. |
