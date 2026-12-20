@@ -70,6 +70,8 @@
 
 ## 작업 흐름
 
+최종 검증에서 같은 규칙이 다시 지적되면 수정 전에 [관련 사례와 문서를 함께 점검한다](../../../../skills/design/design-routing.md#final-검증-재시도-이력-계약).
+
 ### THIN_BOOTSTRAP 작업 흐름
 
 1. topology 부재 조건을 확인한다. 유효 모듈 topology 가 이미 있으면 새로 나누지 말고 `PASS` 로 "bootstrap 불필요" 를 보고한다.

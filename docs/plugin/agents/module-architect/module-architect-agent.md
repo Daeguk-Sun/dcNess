@@ -66,6 +66,8 @@ module-architect가 기존 표면을 새 표면으로 대체하거나 refactor/m
 
 ## 작업 흐름
 
+최종 검증에서 같은 규칙이 다시 지적되면 수정 전에 [관련 사례와 문서를 함께 점검한다](../../../../skills/design/design-routing.md#final-검증-재시도-이력-계약).
+
 1. 호출 단위를 epic-batch, revision mode, 보강, 문서 동기화 중 하나로 분류한다.
 2. epic-batch 요청이면 먼저 `stories.md`, 기존 epic `architecture.md`, `docs/decisions/`, affected module docs 를 읽고 최소형 architecture 를 갱신한다. durable 섹션은 `## 모듈 목록`, `## 의존 그래프`, `## Story -> 모듈 매핑` 이다. `domain-model.md` 가 있으면 함께 읽고, 없으면 낮은 도메인 복잡도 등 생략 판단 근거를 epic `architecture.md` 의 `## Domain Model` 에 남긴다. 파일 부재만으로 도메인 모델을 새로 만들거나 ESCALATE 하지 않는다. 실행 단위·잠금 지도도 같은 때 채운다. 기존 문서에 같은 내용의 서술이 있으면 사본을 만들지 않고 그 서술을 보강한다. revision mode 에서는 개정이 실행 단위나 사용자 체감 경로에 닿을 때만 지도를 추가·보강한다. 기존 경로를 재사용하는 동작은 그 경로가 무엇과 잠금·실행 단위를 공유하는지 코드에서 확인해 적는다.
 3. revision mode 요청이면 먼저 사용자 개정 의도와 영향 그래프를 요약한다. UX revision 전파라면 변경된 `ux-flow.md`, 확정 목업 경로, node-id 보존/폐기 결정을 읽고 architecture/impl/decision 에 미치는 영향만 반영한다. 구조·모듈·ADR·impl task 개정이라면 관련 module/decision/impl task 를 추적한다. shared state 계약이 바뀌면 보존 예정 task 도 producer/consumer 영향 감사에 포함한다. 영향이 없으면 원문을 보존하고, 영향이 있으면 관련 architecture/decision/domain-model/impl 만 개정하며 변경된 transition 을 소비하는 뒤 Story를 누락하지 않는다. 그 밖의 변경과 무관한 impl task 는 rewrite 하지 않고, 순서나 task 수를 바꾸면 affected task 와 이유를 보고한다.
