@@ -186,7 +186,9 @@ class DailyReviewTest(unittest.TestCase):
         shutil.copytree(self.run, self.run.with_name("run-98765432"))
 
         def check(folder, titles):
-            self.assertEqual([item.name for item in folder.iterdir()], ["run-98765432"])
+            self.assertEqual(
+                [item.name for item in folder.glob("project-*/run-*")], ["run-98765432"]
+            )
             return daily.NONE
 
         self.model.side_effect = check
@@ -207,7 +209,7 @@ class DailyReviewTest(unittest.TestCase):
 
         def check(folder, titles):
             self.assertEqual(
-                next(folder.glob("project-*-guard-telemetry.jsonl")).read_bytes(),
+                next(folder.glob("project-*/project-guard-telemetry.jsonl")).read_bytes(),
                 context.read_bytes(),
             )
             self.assertEqual(
@@ -218,3 +220,32 @@ class DailyReviewTest(unittest.TestCase):
         self.model.side_effect = check
         self.go()
         self.assertIn(name, self.publish.call_args.args[1])
+
+    def test_public_option_name_and_isolated_guard_context(self):
+        import shutil
+
+        second = self.root / "another"
+        idle = self.root / "idle"
+        self.registry.write_text(
+            json.dumps({"projects": list(map(str, [self.project, second, idle]))})
+        )
+        shutil.copytree(
+            self.run, second / self.run.relative_to(self.project).with_name("run-1234abcd")
+        )
+        for project, kind in [(self.project, "a"), (second, "b"), (idle, "unused")]:
+            path = project / ".claude/harness-state/guard-telemetry.jsonl"
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_text(kind)
+
+        def check(folder, titles):
+            group = {
+                run.name: (run.parent / "project-guard-telemetry.jsonl").read_text()
+                for run in folder.glob("project-*/run-*")
+            }
+            self.assertEqual(group, {"run-12345678": "a", "run-1234abcd": "b"})
+            self.assertEqual(len(list(folder.rglob("project-guard-telemetry.jsonl"))), 2)
+            return self.draft + " 공개 옵션 `--preview`"
+
+        self.model.side_effect = check
+        self.go()
+        self.publish.assert_called_once()

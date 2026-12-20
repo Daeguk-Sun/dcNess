@@ -26,7 +26,7 @@ STATE = DEFAULT_PROJECTS_FILE.parent / "daily-review"
 NONE = "결론: 없음"
 RUN = re.compile(r"(?<![A-Za-z0-9_])run-[0-9a-f]{8}(?![A-Za-z0-9_])")
 PRIVATE = re.compile(
-    r"(?<![\w-])--[a-z0-9][\w-]*|"
+    r"(?<![\w-])--[a-z0-9][\w-]*(?:=|[ \t]+(?=[a-z0-9_./'\"]+))|"
     r"(?:passw(?:or)?d|passphrase|secret|credential|api[_ -]?key|access[_ -]?key|authorization|비밀번호|비밀키)|"
     r"""(?:token|auth|cookie)['"\s]*[:=]|"""
     r"@|://|/Users/|/home/|/private/|/tmp/|~/|\.\./|\\\\|<|>|"
@@ -94,15 +94,17 @@ def conversation(session, events, out):
 def collect(projects, seen, folder):
     inputs = {}
     failed = False
-    for project in projects:
+    run_ids = set()
+    for number, project in enumerate(projects):
+        context = folder / f"project-{number}"
         base = project / ".claude/harness-state/.sessions"
         for log in sorted(base.glob("*/runs/*/ledger.jsonl")):
             run = log.parent
             session = run.parent.parent.name
             if not RUN.fullmatch(run.name) or not re.fullmatch("[a-zA-Z0-9_-]+", session):
                 continue
-            out = folder / run.name
-            if out.exists():
+            out = context / run.name
+            if run.name in run_ids:
                 raise ValueError("실행 번호가 겹쳐 원문을 구분할 수 없습니다.")
             try:
                 item = collect_run(log, session, seen, out)
@@ -119,17 +121,16 @@ def collect(projects, seen, folder):
             if item:
                 key, evidence = item
                 inputs[key] = (run.name, evidence)
-    if failed and not inputs:
-        raise ValueError("확인에 실패한 실행 기록이 있습니다.")
-    if inputs:
-        # Unscoped hook events are project context, never evidence for a particular run.
-        for number, project in enumerate(projects):
+                run_ids.add(run.name)
+        if context.exists() and any(context.iterdir()):
             source = project / ".claude/harness-state/guard-telemetry.jsonl"
             if source.is_file() and source.resolve() == source:
                 try:
-                    copy_file(source, folder / f"project-{number}-guard-telemetry.jsonl")
+                    copy_file(source, context / "project-guard-telemetry.jsonl")
                 except OSError:
                     print("프로젝트 경고 기록을 읽지 못했습니다.", file=sys.stderr)
+    if failed and not inputs:
+        raise ValueError("확인에 실패한 실행 기록이 있습니다.")
     return inputs
 
 
@@ -146,7 +147,7 @@ def collect_run(log, session, seen, out):
     events = [json.loads(line) for line in blob.splitlines() if line.strip()]
     if not any(e.get("event") == "run_finished" for e in events):
         return None
-    out.mkdir()
+    out.mkdir(parents=True)
     (out / log.name).write_bytes(blob)
     evidence = []
     for row in events:
