@@ -116,7 +116,7 @@ module-architect epic-batch 또는 revision mode 산출물을 읽기 전용으�
 
 FAIL / ESCALATE 판단 노트와 재검증 delta-first 보고는 [`../_shared/validation-reporting-guidance.md`](../_shared/validation-reporting-guidance.md)를 따른다. 이 가이드는 출력 schema 가 아니라 메인이 다음 행동을 판단할 수 있게 실패 사실, 판단 근거, 재검증 변화량을 드러내는 의미 요구다.
 
-retry 또는 재검증 호출이어도 validator 는 재시도를 계속할지 정하지 않는다. 메인이 design-routing.md 의 재시도 이력 계약으로 수렴 여부를 읽는다. validator 는 그 판단의 재료로 직전 finding 대비 resolved / still failing / new 를 판정 가능하게 쓰고, 같은 영역 finding 이 반복되는지를 드러낸다. 새 finding 등장이나 분류 변경을 새 시도의 근거처럼 표현하지 않는다.
+retry 또는 재검증 호출이어도 validator 는 재시도를 계속할지 정하지 않는다. 메인이 design-routing.md 의 재시도 이력 계약으로 수렴 여부를 읽는다. validator 는 그 판단의 재료로 직전 finding 대비 resolved / still failing / new 를 판정 가능하게 쓰고, 새로 발견한 사례도 직전과 같은 규칙이 깨진 경우라면 어떤 조건이 달라졌는지 밝힌다. 규칙이 바뀌면 이를 참조하는 구현 계획에 이전 지시가 남았는지도 확인한다. 새 finding 등장이나 분류 변경을 새 시도의 근거처럼 표현하지 않는다.
 
 ## 템플릿과 참고 문서
 

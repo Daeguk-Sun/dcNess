@@ -146,9 +146,11 @@ flowchart TB
 
 - **final epic 검증 FAIL → 산출 주체 재진입의 재시도 이력은 하나**다. `SYSTEM_BOUNDARY` 는 system-architect opt-in checkpoint, `TASK_LOCAL` 은 module-architect(epic-batch) 보강으로 가지만 둘은 같은 이력에 쌓인다.
 - **분류만 바꿔 계속 재시도하지 않는다.** `SYSTEM_BOUNDARY` / `TASK_LOCAL` 분류 전환, finding 영역 변경, 파일 변경, finding 수 변화, 새 finding 등장, provider 변경은 이력을 새로 시작하는 근거가 아니다.
-- **수렴을 읽는다.** 직전 검증 대비 Must finding 이 줄거나 한 영역으로 좁아지면 진전이므로 재진입한다. 같은 영역 finding 이 다시 나오거나, 고친 만큼 새 finding 이 다른 사본에서 계속 나오면 수렴하지 않는 것이다. 이때는 점 수정으로 다시 돌지 않고 그 영역의 근본 원인을 재검토하거나, 진행을 멈추고 남은 finding·영향·선택지(단순화 / 범위 축소 / 구현자 위임 / 결과 수용 / system checkpoint 계속 / module 보강 계속 / `/spec` 재진입 / hold)와 누적 재진입 횟수를 사용자에게 위임한다.
+- **같은 규칙에서 다시 문제가 생겼는지 확인한다.** 재검증도 FAIL이면 메인은 직전과 이번 검증 원문에서 어떤 조건에서 어떤 약속이 깨졌는지 대조한다. 지적 수가 줄어도 같은 규칙의 다른 조건에서 결함이 이어지면 수렴하지 않는 것이다. 같은 파일에서 발견한 독립적인 결함은 별도로 다룬다.
+- **반복된 결함은 다음 수정을 맡기기 전에 원인을 좁힌다.** 메인은 두 검증에서 확인한 사례와 근거를 담당 설계자에게 함께 전달한다. 설계자는 공통 원인이 확인되면 해당 규칙이 적용되는 조건을 함께 검토한다. 예를 들어 서로 다른 항목의 체크 상태가 섞이면 저장할 때와 합쳐서 표시할 때 각각 어떤 항목을 같다고 보는지 대조한다. 규칙을 바꿀 때는 그 규칙을 쓰는 설계 문서와 구현 계획에서 이전 지시가 남은 곳까지 찾아 담당 범위 안에서 함께 고친다. 범위 밖의 모순은 메인이 해당 작성자에게 넘긴다.
+- 같은 방식으로 다시 고쳐도 해결될 근거가 없고 다른 접근도 정하지 못하면 멈춘다. 남은 지적과 영향, 선택지, 누적 재진입 횟수를 사용자에게 알리고 판단을 요청한다.
 - **재검증 범위는 validator 가 고른다.** 한 task 문서만 보강했으면 validator 는 그 보강과 그것이 닿는 산출물·판단 축을 다시 보고, 닿지 않는 산출물은 이유를 적고 다시 보지 않는다. 영향이 넓거나 직전 결과와의 연결을 믿을 수 없으면 validator 가 스스로 전체 재검증으로 올린다. 메인은 직전 finding, 직전 검증 결과, 보강된 파일 목록을 입력으로 주고 다시 검토할 범위를 지정할 수 있으며, validator 가 범위를 넓히는 것은 막지 않는다.
-- Claude Agent 와 Codex wrapper 모두 메인이 이력을 읽는다. Codex wrapper 는 end-step 까지 수행하지만 재시도 판단의 소유자가 아니다. 이력의 근거는 `architecture-validator`, `architecture-validator-1` 같은 같은 agent occurrence 와 ledger receipt 이며, provider field 는 이력을 나누는 기준이 아니다.
+- Claude Agent 와 Codex wrapper 모두 메인이 이력을 읽는다. Codex wrapper 는 end-step 까지 수행하지만 재시도 판단의 소유자가 아니다. 이력의 근거는 `architecture-validator`, `architecture-validator-1` 같은 agent occurrence 와 ledger receipt 이며, provider field 는 이력을 나누는 기준이 아니다.
 - 루프 재구성 이후 상설 초기 검증 stage 가 없어져도 이 계약은 남는다. 적용 대상은 design-system stage 의 final epic 검증과 그 FAIL 이 유발하는 system checkpoint 또는 epic-batch 재진입이다.
 
 > **finding 수용 자세** — 반복 finding은 근본 원인을 재검토하되, 구조적 누수 증거가 없으면 범위를 넓히지 않는다. 보강 전에 단순화·범위 축소·구현자 위임·결과 수용도 검토한다. 결과 수용으로 사용자 약속이나 데이터·보안 위험을 바꾸면 사용자 결정이 필요하다. 요청하지 않은 제품 실행 동작은 설계 agent가 쓰기 전에 메인이 사용자에게 확인한다. 진본 = [`loop-procedure.md` finding 수용 원칙](../../docs/plugin/loop-procedure.md#finding-수용-원칙-점-패치-금지-근본-수정).
