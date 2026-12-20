@@ -365,7 +365,27 @@ class TaskPassAndCloseCheckTests(unittest.TestCase):
                 self.assertIn("이전 candidate의 성공 기록은", text)
                 close = text.split("## 마감 검사와 push", 1)[1].split("\n## ", 1)[0]
                 self.assertIn("마감 검사에는 프로젝트 전체 test·lint·build 가 포함됩니다", close)
-                self.assertIn("첫 리뷰 전이든 리뷰 수정 뒤든", close)
+                self.assertNotIn("첫 리뷰 전이든 리뷰 수정 뒤든", close)
+                self.assertIn("impl-validator가 PASS한 뒤", close)
+                self.assertIn("전체 검사 결과가 필요하면 리뷰 전에", close)
+        self.assertIn("해당 범위의 검사 결과를 리뷰 전에", read(FINISH))
+
+    def test_review_and_closing_evidence_are_distinct_for_both_providers(self) -> None:
+        for path in (FINISH, "skills/impl/impl-finish.md"):
+            with self.subTest(path=path):
+                header = "### 격리 review" if path == FINISH else "## 격리 holistic `impl-validator`"
+                review = read(path).split(header, 1)[1].split("\n## ", 1)[0]
+                self.assertIn("rerun-judgment.md#수정-중간-단계의-테스트-범위", review)
+                self.assertIn("검사 범위와 근거", review)
+        for path in (
+            "docs/plugin/agents/impl-validator/impl-validator-agent.md",
+            "codex/skills/dcness-impl-validator/SKILL.md",
+        ):
+            with self.subTest(path=path):
+                guide = read(path)
+                self.assertIn("전체 재독과 전체 검사 실행은 별개", guide)
+                self.assertIn("필수 검사", guide)
+                self.assertIn("마감 검사", guide)
 
     def test_main_direct_impl_reads_the_rerun_scope_when_a_check_fails(self) -> None:
         text = read("skills/impl/SKILL.md")
