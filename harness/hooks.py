@@ -43,7 +43,12 @@ from harness.session_state import (
     valid_session_id,
     write_pid_session,
 )
-from harness.ledger import read_events, read_step_completed
+from harness.ledger import (
+    candidate_identity,
+    previous_receipt_note,
+    read_events,
+    read_step_completed,
+)
 from harness.session_state_activation import is_project_active
 from harness.session_state_fail_open import record_fail_open_event
 
@@ -992,6 +997,21 @@ def _abort_agent_step(
         return False
 
 
+def _run_with_begun_step(sid: str, agent: str, base_dir: Optional[Path]) -> str:
+    """메인 매핑이 없는 run(chain 이 연 run)에서 메인이 begin-step 으로 이 agent 를 연 run 이 하나면 그 run."""
+    try:
+        runs = (read_live(sid, base_dir=base_dir) or {}).get("active_runs", {})
+        found = [
+            rid for rid, slot in runs.items()
+            if isinstance(slot, dict) and isinstance(slot.get("current_step"), dict)
+            and slot["current_step"].get("agent") == agent
+            and not slot["current_step"].get("agent_id")
+        ]
+    except Exception:  # noqa: BLE001
+        return ""
+    return found[0] if len(found) == 1 else ""
+
+
 def _subagent_start_context(
     agent: str,
     payload: Dict[str, Any],
@@ -1009,6 +1029,14 @@ def _subagent_start_context(
             "[WORKTREE] 이 호출의 작업 루트는 "
             f"`{worktree_root}`입니다. main repo 경로 대신 이 절대경로를 사용하세요."
         )
+    run = (rid or _run_with_begun_step(sid, agent, base_dir)) if sid else ""
+    if run:
+        try:
+            note = previous_receipt_note(sid, run, agent, cwd, base_dir=base_dir)
+            if note:
+                lines.append(note)
+        except Exception:  # noqa: BLE001 # nosec B110
+            pass
     if agent == "build-worker":
         try:
             from harness.prev_tasks import chain_id_from_state
@@ -1105,6 +1133,7 @@ def handle_subagent_start(
                 base_dir=base_dir,
             )
         elif pending.get("auto_start") and mode is None:
+            cwd_raw = stdin_data.get("cwd")
             transition(
                 sid,
                 "step_started",
@@ -1116,6 +1145,8 @@ def handle_subagent_start(
                 lifecycle_owner="hook",
                 strict_identity=True,
                 base_dir=base_dir,
+                **(candidate_identity(cwd_raw if isinstance(cwd_raw, str) and cwd_raw else Path.cwd())
+                   if agent == "impl-validator" else {}),
             )
         else:
             raise ValueError("modeful Agent requires explicit begin-step")
@@ -1789,12 +1820,12 @@ def _close_validation_sequence_status(
     *,
     base_dir: Optional[Path],
 ) -> Optional[tuple[str, str]]:
-    """Return the frozen close-sequence status when candidate receipts exist.
+    """Return the frozen close-sequence status of a run marked ``acceptance_required``.
 
-    ``None`` preserves compatibility with runs created before candidate identity
-    was recorded. New close sequences are terminal only when the latest validator
-    and acceptance receipts refer to the same non-empty HEAD/tree/workspace
-    root and both prose conclusions are PASS.
+    ``None`` for other runs: impl-validator receipts carry candidate identity in
+    every run, so identity alone does not make a close run. Close sequences are
+    terminal only when the latest validator and acceptance receipts refer to the
+    same non-empty HEAD/tree/workspace root and both prose conclusions are PASS.
 
     A run marked ``acceptance_required`` is a close run, so missing identity is
     reported instead of silently passing — and it is reported distinctly from an
@@ -1834,13 +1865,7 @@ def _close_validation_sequence_status(
     receipts = tuple(
         step for step in (validator, acceptance) if isinstance(step, dict)
     )
-    has_identity = any(
-        step.get("candidate_head")
-        or step.get("candidate_tree")
-        or step.get("candidate_root")
-        for step in receipts
-    )
-    if not has_identity and not closing_run:
+    if not closing_run:
         return None
     if not isinstance(validator, dict):
         return (

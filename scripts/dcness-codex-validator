@@ -260,6 +260,7 @@ fi
   echo "Do not edit files, create files inside the repo, commit, push, or open PRs."
   echo "Return prose with a separate final line 결론: <ENUM> (PASS, FAIL, or ESCALATE) and a separate MUST FIX: <integer> line. Keep the rest of the report free prose."
   echo
+  dcness_previous_receipt_note
   cat "$PROMPT_FILE"
 } > "$TMP_PROMPT"
 
