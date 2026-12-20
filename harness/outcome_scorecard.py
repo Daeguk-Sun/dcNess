@@ -24,7 +24,8 @@ if str(_REPO_ROOT) not in sys.path:
 
 from harness import agent_effectiveness, ledger, product_journey, run_review  # noqa: E402
 from harness.benchmark_aggregate import FleetReport, aggregate_runs  # noqa: E402
-from harness.session_state import RUN_SUMMARIES_FILENAME  # noqa: E402
+from harness.report_conclusion import AGENT_CONCLUSIONS, CONCLUSIONS  # noqa: E402
+from harness.session_state import RUN_SUMMARIES_FILENAME, _step_keys  # noqa: E402
 
 
 DEFAULT_PROJECTS_FILE = (
@@ -106,10 +107,32 @@ def _candidate_run_dirs(sessions_root: Path) -> list[Path]:
     return sorted(candidates)
 
 
+def _restore_conclusions(record: dict[str, Any], history: dict[tuple, str]) -> None:
+    """구버전이 청소 전 재기록에서 비운 결론만 같은 실행의 이전 요약에서 복원한다."""
+    steps = record.get("steps")
+    if not isinstance(steps, list):
+        return
+    entries = [
+        step for step in steps
+        if isinstance(step, dict)
+        and isinstance(step.get("agent"), str) and step["agent"]
+        and all(step.get(k) is None or isinstance(step[k], str) for k in ("mode", "ts"))
+    ]
+    keys = _step_keys([(s["agent"], s.get("mode"), s.get("ts")) for s in entries])
+    for key, step in zip(keys, entries):
+        value = step.get("conclusion")
+        if value == "" and key in history:
+            step["conclusion"] = history[key]
+            step.pop("conclusion_error", None)
+        elif isinstance(value, str) and value in AGENT_CONCLUSIONS.get(step["agent"], CONCLUSIONS):
+            history[key] = value
+
+
 def _read_run_summaries(project: Path) -> dict[tuple[str, str], dict[str, Any]]:
-    """프로젝트 run 요약 기록. 같은 run 은 마지막(가장 최근) 기록만 남긴다."""
+    """프로젝트 run 요약 기록. 실행별 최신 기록에 누락된 단계 결론만 보충한다."""
     path = project / ".claude" / "harness-state" / RUN_SUMMARIES_FILENAME
     summaries: dict[tuple[str, str], dict[str, Any]] = {}
+    history: dict[tuple[str, str], dict[tuple, str]] = defaultdict(dict)
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -123,7 +146,9 @@ def _read_run_summaries(project: Path) -> dict[tuple[str, str], dict[str, Any]]:
             continue
         session_id, run_id = record.get("session_id"), record.get("run_id")
         if isinstance(session_id, str) and isinstance(run_id, str):
-            summaries[(session_id, run_id)] = record
+            key = (session_id, run_id)
+            _restore_conclusions(record, history[key])
+            summaries[key] = record
     return summaries
 
 

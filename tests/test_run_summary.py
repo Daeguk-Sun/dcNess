@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from harness import session_state as state
-from harness.outcome_scorecard import build_scorecard
+from harness.outcome_scorecard import _read_run_summaries, build_scorecard
 from harness.report_conclusion import ReportConclusion
 
 SID = "11111111-2222-4333-8444-555555555555"
@@ -81,6 +81,59 @@ class RunSummaryRetentionTests(unittest.TestCase):
     def _summaries(self) -> list[dict]:
         path = self.base / "run-summaries.jsonl"
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+    def test_scorecard_recovers_only_matching_empty_conclusions_from_old_summaries(self) -> None:
+        self.base.mkdir(parents=True)
+        path = self.base / "run-summaries.jsonl"
+
+        def summary(*values, sid=SID, rid=RID, mode=None, ts="2026-06-01T00:00:01Z"):
+            return {
+                "kind": "run_summary", "session_id": sid, "run_id": rid,
+                "started_at": "2026-06-01T00:00:00Z", "finished_at": "2026-06-01T00:00:02Z",
+                "steps": [
+                    {"agent": "impl-validator", "mode": mode, "ts": ts, "conclusion": value}
+                    for value in values
+                ],
+                "events": [],
+            }
+
+        first = summary("PASS", "PASS", "FAIL", "FAIL")
+        first["events"] = [{"event": "blocked"}]
+        latest = summary("", "", "PASS", "")
+        latest["steps"][3]["agent"] = "build-worker"
+        latest["steps"][0]["conclusion_error"] = "결론 줄 없음"
+        records = [
+            first, summary("FAIL", ""), summary("PASS", sid="another"),
+            summary("PASS", rid="another"), summary("PASS", mode="CODEBASE_SANITY"),
+            summary("PASS", ts="2026-06-01T00:00:02Z"), latest,
+        ]
+        original = "\n".join(json.dumps(r) for r in records)
+        path.write_text(original, encoding="utf-8")
+        result = _read_run_summaries(self.project)[SID, RID]
+        self.assertEqual(result["steps"], summary("FAIL", "PASS", "PASS")["steps"] + [latest["steps"][3]])
+        self.assertEqual(result["events"], [])
+        self.assertEqual(path.read_text(encoding="utf-8"), original)
+        self.assertEqual(self._process()["impl_validator_rework"]["numerator"], 1)
+
+    def test_summary_matches_repeated_steps_without_a_timestamp_and_ignores_invalid_values(self) -> None:
+        self.base.mkdir(parents=True)
+        path = self.base / "run-summaries.jsonl"
+
+        def snapshot(ts, *values):
+            return json.dumps({
+                "kind": "run_summary", "session_id": SID, "run_id": RID,
+                "steps": [
+                    {"agent": "impl-validator", "mode": None, "ts": ts, "conclusion": value}
+                    for value in values
+                ],
+            })
+
+        for ts in ("", None):
+            with self.subTest(ts=ts):
+                rows = [snapshot(ts, "FAIL", "PASS"), snapshot(ts, "BAD", "TESTS_FAIL"), snapshot(ts, "", "")]
+                path.write_text("\n".join(rows), encoding="utf-8")
+                steps = _read_run_summaries(self.project)[SID, RID]["steps"]
+                self.assertEqual([s["conclusion"] for s in steps], ["FAIL", "PASS"])
 
     def test_deleted_run_dir_stays_in_scorecard_through_summary(self) -> None:
         run_dir = self._run()
