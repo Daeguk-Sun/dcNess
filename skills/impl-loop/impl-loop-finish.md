@@ -64,7 +64,7 @@ step 3의 consolidate 여부는 [`git-spec.md#분할-판정`](../../docs/plugin/
 ### journey
 
 - 수렴 대상 journey 중 build-worker의 `JOURNEY_ENV_PREFLIGHT`가 확실한 환경 미충족을 보고한 것이 있는지 task loop가 진행 뷰에 남긴 판정에서 확인한다. 진행 뷰에 없으면 해당 task의 worker 보고에서 다시 읽고, 그것도 없으면 미충족 보고가 없었던 것으로 본다.
-- 확실한 미충족이 있으면 수렴을 시작하기 전에 `환경 먼저 준비 / 해당 journey 검수 분리` 중 하나를 사용자에게 1회 확인한다. 구현은 이미 착지해 있으므로 이 확인은 구현을 되돌리지 않는다. 분리를 택하면 그 `journey_id`를 `"$PLUGIN_ROOT/scripts/dcness-helper" journey-deferred record --journey-id <id>`로 현재 run 상태에 기록한다. 대화 맥락에만 두면 세션이 바뀔 때 유실되고, 실행된 적 없는 journey가 덮는 수용 기준이 통과한 것으로 집계된다. 같은 run에서 같은 journey의 환경 처분을 다시 묻지 않는다.
+- 미충족 보고가 있으면 작업자의 최신 실행 기록과 현재 허용된 준비 방법을 확인한다. 준비됐거나 자동 준비가 가능하면 수렴을 진행한다. 메인 환경에서 보인다는 이유로 작업자도 접근할 수 있다고 판단하지 않는다. 여전히 준비할 수 없을 때만 수렴을 시작하기 전에 `환경 먼저 준비 / 해당 journey 검수 분리` 중 하나를 사용자에게 1회 확인한다. 구현은 이미 착지해 있으므로 이 확인은 구현을 되돌리지 않는다. 분리를 택하면 그 `journey_id`를 `"$PLUGIN_ROOT/scripts/dcness-helper" journey-deferred record --journey-id <id>`로 현재 run 상태에 기록한다. 대화 맥락에만 두면 세션이 바뀔 때 유실되고, 실행된 적 없는 journey가 덮는 수용 기준이 통과한 것으로 집계된다. 같은 run에서 같은 journey의 환경 처분을 다시 묻지 않는다.
 - 이후 판정 입력은 `journey-deferred list`가 돌려주는 저장된 목록이다. 진행 뷰와 worker 프롬프트에 목록을 계속 노출하되, 그 값의 출처는 대화 맥락이 아니라 run 상태다. 조회가 실패하면 빈 목록으로 간주하지 않고 그 자리에서 멈춘다 — 기록 없음과 읽지 못함은 다른 상태다.
 - `journey_deferred`가 아닌 자동 journey만 `JOURNEY_CONVERGENCE`를 실행한다. 실행은 `dcness-product-journey run --config <매니페스트>` 러너로 하며, 대본을 직접 실행한 PASS 는 수렴 PASS 로 인정하지 않는다.
 - 수렴 build-worker는 task loop와 같은 state로 시작한다. 모든 task가 completed(`action=done`)일 때만 chain이 마지막 task run에 `build-worker JOURNEY_CONVERGENCE` step을 연다. `begin-step`을 먼저 부르거나 `--chain-state`를 빼지 않는다.
@@ -227,7 +227,7 @@ node "$PLUGIN_ROOT/scripts/check_issue_body.mjs" \
   --require-complete
 ```
 
-미충족·미체크 typed AC, 다시 본 확인의 실패, acceptance FAIL, Cartography freshness 미해소가 있으면 최초 PR이나 merge를 금지한다. 다시 본 뒤에도 사용자가 결정할 항목은 체크하지 않고 `human verification 대기`로 보고한다. 실행하지 못한 확인은 시도한 방법과 필요한 권한·환경을 함께 보고하고, 같은 대기처럼 merge 전에 멈춘다.
+미충족·미체크 typed AC, 다시 본 확인의 실패, acceptance FAIL, Cartography freshness 미해소가 있으면 최초 PR이나 merge를 금지한다. 다시 본 뒤에도 사용자가 결정할 항목은 체크하지 않고 `human verification 대기`로 보고한다. 검증이 실패하거나 실행되지 않으면 [메인이 원인을 판단해 복구하고 다시 확인한다](impl-loop-routing.md#메인의-판단). 그래도 실행할 수 없으면 시도한 방법과 필요한 권한·환경을 보고하고 merge 전에 멈춘다.
 
 ## PR stack과 merge
 

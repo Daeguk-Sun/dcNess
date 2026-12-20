@@ -193,8 +193,8 @@ mark에 쓸 commit sha를 읽을 때 worker 보고의 `JOURNEY_ENV_PREFLIGHT` �
   worker context에서 source read/edit보다 먼저 `JOURNEY_ENV_PREFLIGHT`를 내부
   phase로 한 번 수행한다. journey 미선언은 no-op이며 별도 main/provider launch를
   만들지 않는다. 검수 환경과 구현은 독립이므로 환경이 확실히 미충족이어도 probe
-  근거만 보고하고 같은 호출에서 구현을 계속한다. 환경 처분은 마감의 수렴 직전에
-  메인이 사용자에게 1회 확인한다.
+  근거만 보고하고 같은 호출에서 구현을 계속한다. 마감 직전에도 환경을 준비할 수 없으면
+  [마감 절차](impl-loop-finish.md#journey)에 따른다.
 
 성공 뒤 task commit mark, `next-action`, 진행 뷰 갱신을 같은 Bash 호출로 묶는다.
 진행 뷰 실패가 mark·next-action 종료 코드를 바꾸지 않도록 chain-view 실패는 흡수한다.
