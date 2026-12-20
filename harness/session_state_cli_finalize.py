@@ -158,19 +158,7 @@ def _cli_end_step(args: Any) -> int:
     # 결론 줄 검증 뒤 본문은 메인이 읽고 분기한다. stdout 기록 sentinel은 유지한다.
     agent_label = agent if not mode else f"{agent}:{mode}"
 
-    print("PROSE_LOGGED")
-    print(f"[{agent_label} = PROSE_LOGGED]", file=sys.stderr)
     provider = getattr(args, "provider", None)
-    # headless 리뷰는 메인이 이 출력으로 처음 본다. 필수 수정이 있으면 본문을 자르지 않는다.
-    body = prose.rstrip("\n") if result.needs_full_review(agent, provider) else _extract_prose_summary(prose)
-    if body:
-        print(body, file=sys.stderr)
-    footer = f"결론: {result.conclusion}"
-    if result.must_fix_count is not None:
-        footer += f"\nMUST FIX: {result.must_fix_count}"
-    if not (body == footer or body.endswith("\n" + footer)):
-        print(footer, file=sys.stderr)
-    print(f"prose: {prose_path}", file=sys.stderr)
     # step status append — finalize-run / 회고용
     _append_step_status(
         sid,
@@ -182,6 +170,18 @@ def _cli_end_step(args: Any) -> int:
         prose_path,
         provider=provider,
     )
+    print("PROSE_LOGGED")
+    print(f"[{agent_label} = PROSE_LOGGED]", file=sys.stderr)
+    # headless 리뷰는 메인이 이 출력으로 처음 본다. 필수 수정이 있으면 본문을 자르지 않는다.
+    body = prose.rstrip("\n") if result.needs_full_review(agent, provider) else _extract_prose_summary(prose)
+    if body:
+        print(body, file=sys.stderr)
+    footer = f"결론: {result.conclusion}"
+    if result.must_fix_count is not None:
+        footer += f"\nMUST FIX: {result.must_fix_count}"
+    if not (body == footer or body.endswith("\n" + footer)):
+        print(footer, file=sys.stderr)
+    print(f"prose: {prose_path}", file=sys.stderr)
     return 0
 
 

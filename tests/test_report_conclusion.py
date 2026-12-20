@@ -153,3 +153,22 @@ class HeadlessReportContractTests(unittest.TestCase):
                         self.assertEqual(result.returncode, 76, result.stderr)
                         self.assertIn(diagnostic, result.stderr)
                         self.assertNotIn('nonexistent-helper', result.stderr)
+
+    def test_record_failure_preserves_findings_and_error_status(self):
+        scripts = Path(__file__).resolve().parents[1] / "scripts"
+        with tempfile.TemporaryDirectory() as directory:
+            prose = Path(directory) / "report.md"
+            report = "검증 근거\n결론: FAIL\nMUST FIX: 1\n"
+            prose.write_text(report, encoding="utf-8")
+            result = subprocess.run(
+                ["bash", "-c",
+                 'source "$1/lib/headless_context.sh"; SCRIPT_DIR="$1"; '
+                 'failed_save() { return 42; }; '
+                 'dcness_record_end_step test codex-headless failed_save impl-validator "" "$2" "$3"',
+                 "bash", scripts, prose, Path(directory) / "raw.log"],
+                env={**os.environ, "DCNESS_HEADLESS_CONTEXT_DEGRADED": "0"},
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 42, result.stderr)
+            self.assertIn(report, result.stderr)
+            self.assertNotIn("PROSE_LOGGED", result.stdout)
