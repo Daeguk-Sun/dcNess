@@ -360,7 +360,7 @@ headless wrapper의 동일-provider bounded recovery는 같은 active outer step
 
 build-worker 는 한 sub-agent 호출(= 메인 outer step) 안에서 3 phase (test → impl → validate) 를 직렬 진행하며 phase prose (`build-test.md` / `build-impl.md` / `build-validate.md`) 를 *자체 Write* 한다. phase prose는 inner 작업 증거이지 outer Agent lifecycle receipt가 아니다. worker가 phase마다 outer `begin-step`/`end-step`을 다시 호출하거나 phase prose를 outer completion으로 append하면 중복 기록이다. outer Claude Agent는 SubagentStart/PostToolUse가 1쌍으로 기록하고, headless worker는 chain `step_started` + wrapper `step_completed` 한 쌍으로 기록한다. phase 분할·각 phase 책임·검증 항목 풀스펙은 [`build-worker-agent.md`](agents/build-worker/build-worker-agent.md)가 소유한다.
 
-phase prose 실제 기록 디렉토리 = wrapper가 prompt에 주입하는 canonical absolute run directory (`.claude/harness-state/.sessions/<sid>/runs/<run-id>`). linked worktree 안에서 같은 상대경로를 다시 계산하거나 `phases/<RUN_ID>/`를 만들지 않는다.
+phase prose 실제 기록 디렉토리 = wrapper가 prompt에 주입하는 canonical absolute run directory (`.claude/harness-state/.sessions/<sid>/runs/<run-id>`). linked worktree 안에서 같은 상대경로를 다시 계산하거나 `phases/<RUN_ID>/`를 만들지 않는다. build-worker 는 PASS 전에 phase prose 3개를 쓴 뒤 실존을 확인하고, chain-owned wrapper도 PASS terminal receipt 전에 다시 검사한다.
 
 선택적 polish/retry 기록이 필요하면 `build-polish.md` 도 같은 run_dir 에만 둔다. clean 게이트가 요구하는 필수 phase prose 는 `build-test.md` / `build-impl.md` / `build-validate.md` 3개다.
 

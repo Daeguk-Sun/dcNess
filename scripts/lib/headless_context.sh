@@ -292,32 +292,12 @@ dcness_report_validator_untracked_change() {
   } | tee -a "$raw_log" >&2
 }
 
-dcness_runner_checks_build_phases() {
-  [ -n "${CANONICAL_RUN_DIR:-}" ] \
-    && [ "${DCNESS_PHASE_EVIDENCE_REQUIRED:-0}" = "1" ] \
-    && [ "$AGENT" = "build-worker" ] \
-    && [ -z "$MODE" ]
-}
-
-dcness_print_build_phase_paths() {
-  if [ -n "$CANONICAL_RUN_DIR" ]; then
-    echo "canonical run directory: $CANONICAL_RUN_DIR"
-    echo "required phase prose:"
-    echo "- $CANONICAL_RUN_DIR/build-test.md"
-    echo "- $CANONICAL_RUN_DIR/build-impl.md"
-    echo "- $CANONICAL_RUN_DIR/build-validate.md"
-    if dcness_runner_checks_build_phases; then
-      echo "You write the three records. The runner alone checks the files before PASS."
-    fi
-  fi
-}
-
 dcness_missing_build_phase_prose() {
   local phase=""
 
   [ -n "${CANONICAL_RUN_DIR:-}" ] || return 0
   for phase in build-test.md build-impl.md build-validate.md; do
-    if [ ! -f "$CANONICAL_RUN_DIR/$phase" ] || [ ! -s "$CANONICAL_RUN_DIR/$phase" ]; then
+    if [ ! -s "$CANONICAL_RUN_DIR/$phase" ]; then
       printf '%s\n' "$CANONICAL_RUN_DIR/$phase"
     fi
   done

@@ -80,9 +80,9 @@
 - headless wrapper가 prompt에 넣은 `canonical run directory` 절대경로가 phase prose의 유일한 기록 위치다. linked worktree 안의 상대 `.claude/harness-state`를 다시 계산하지 않는다.
 - phase prose는 worker 내부 test/impl/validate 증거다. outer Agent 호출의 `step_started`/`step_completed` receipt가 아니며, phase마다 outer `begin-step`/`end-step`을 호출하거나 phase 파일을 outer completion으로 append하지 않는다. foreground Claude outer lifecycle은 hook이 소유한다. `/impl-loop`와 복잡 `/impl`의 headless outer lifecycle은 implementation chain이 provider fork 전 `step_started`, worker wrapper가 최종 prose의 `step_completed`를 각각 정확히 한 번 소유한다.
 - `phases/<RUN_ID>/` 같은 별도 worktree 경로를 만들거나 보고하지 않는다.
-- `build-test.md`, `build-impl.md`, `build-validate.md`에 각각 테스트, 구현, 검증 근거를 남긴다.
+- `build-test.md`, `build-impl.md`, `build-validate.md`를 쓴 뒤 `ls <run_dir>/build-test.md <run_dir>/build-impl.md <run_dir>/build-validate.md`로 3개 실존을 확인한다.
 - impl-validator finding 대응 등 별도 polish 기록이 필요하면 `build-polish.md`도 같은 `<run_dir>`에만 쓴다. 이 파일은 선택 기록이며 clean 게이트의 필수 3개에는 포함하지 않는다.
-- 실행 도구가 파일 검사를 맡지 않은 경우에만 작업자가 `PASS` 전에 세 파일이 모두 있고 비어 있지 않은지 확인한다. 기록이 빠졌으면 보완하고, 검증 실패나 실행 차단 등 기존 판정은 그대로 보고한다.
+- 하나라도 없으면 PASS를 내지 말고 즉시 재기록하거나 `TESTS_FAIL`/`IMPLEMENTATION_ESCALATE`로 보고한다. chain-owned 실행은 wrapper도 PASS terminal receipt 전에 같은 세 파일을 검사하고 `phase_evidence`로 차단한다. 결론이 `PASS`가 아닌 terminal receipt에는 이 clean 게이트를 적용하지 않고 원래 결론을 그대로 보존한다.
 
 ## 로컬 커밋 소유
 
@@ -116,14 +116,17 @@
 - 검증이 실행됐는데 실패한 것은 `VALIDATION_BLOCKED` 가 아니라 `TESTS_FAIL` 이다. 실행 불가와 실행 실패를 섞지 않는다.
 - sandbox 가 도구 캐시·홈 디렉터리(`~/.gradle` 등) 쓰기를 거부해도 `GRADLE_USER_HOME` 같은 설정으로 그 위치를 작업 디렉터리, journey 실행 폴더, 프로젝트 안 경로로 옮겨 피하지 않는다. 이렇게 옮긴 캐시는 실행마다 새로 받아 쌓이고, 우회한 설정이 하네스 코드에 남으면 사용자가 모르는 사이에 디스크를 채운다. 거부 메시지를 `build-validate.md` 에 그대로 남기고 `VALIDATION_BLOCKED` 로 보고한다. wrapper 가 인식하는 sandbox 거부면 사용자 권한 승인 경로가 열리고, 아니면 위와 같이 메인이 검증 명령을 대신 실행해 판정한다.
 
-## 편집과 검증 범위
+## 도구 사용 가드
 
-- 함께 고칠 부분은 묶어서 편집한다. 코드나 검증 조건이 그대로라면 같은 검사를 반복하지 않는다.
+- 같은 파일은 처음 읽은 내용을 기준으로 계획을 세우고, 의미 있는 외부 변경 가능성이 생긴 경우에만 다시 읽는다.
+- 한 파일의 여러 변경은 가능한 한 한 번의 편집 계획으로 묶는다. 같은 파일에 대한 4회 이상 Read/Edit 반복은 실패 신호로 보고, 잠시 멈춰 편집 계획을 재정리한다.
+- 같은 테스트/검증 명령을 반복할 때는 매회 다른 가설이나 변경점을 보고한다. 같은 input 반복은 하지 않는다.
 - 수정 → 확인을 반복하는 동안에는 이번 변경이 닿는 테스트를 먼저 골라 실행한다. 공유 모듈·빌드 설정·의존성·공통 테스트 배관이 바뀌었거나 닿는 범위를 판단할 수 없으면 전체로 올린다. 실패한 뒤에는 실패한 검사부터 다시 실행한다. PASS 직전에는 task 수용 기준의 검증 명령과 해당 커밋의 변경이 닿는 검사를 실행하고 종료 코드를 남긴다. 개별 task PASS 를 위해 프로젝트 전체 검사를 실행하지 않는다. 프로젝트 전체 test·lint·build 를 1회 실행하는 시점은 PR 마감이고, 실행 주체는 메인이다. task 수용 기준이나 프로젝트 정책이 전체 검사를 요구하거나, 변경이 공유 모듈·빌드 설정·의존성에 닿으면 넓혀 실행하고 이유를 남긴다. 기준은 [`rerun-judgment.md`의 테스트 범위](../_shared/rerun-judgment.md#수정-중간-단계의-테스트-범위)다.
 
 ## 완료 기준
 
-- 테스트·구현·검증 결과를 지정된 경로에 기록했다.
+- `build-test.md`, `build-impl.md`, `build-validate.md`가 존재한다.
+- phase prose 3개 실존을 `ls`로 확인했다.
 - RED와 GREEN 결과가 보고된다.
 - 변경 파일이 impl Scope와 권한 경계 안에 있다.
 - 자체 검증 결과가 실제 실행 증거(명령 + 종료코드)와 함께 `PASS` 또는 finding으로 남는다. 실행 불가였다면 `VALIDATION_BLOCKED` 로 보고했다.

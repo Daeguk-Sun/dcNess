@@ -102,9 +102,9 @@ class SkillScenarioRegressionTests(unittest.TestCase):
         """
         for name in ("build-test.md", "build-impl.md", "build-validate.md"):
             self.assertIn(name, self.build_worker)
-        # 기록을 확인할 책임은 실행 경로에 따라 한 곳에서 맡는다.
+        # phase prose 작성 + 3개 실존 확인 의무.
         self.assertIn("phase prose", self.build_worker)
-        self.assertIn("비어 있지 않은지", self.build_worker)
+        self.assertIn("3개 실존", self.build_worker)
         # impl-loop 안티패턴 — phase prose 부재 시 blocked 강등.
         self.assertIn("phase prose 3개", self.impl_loop_contract)
 

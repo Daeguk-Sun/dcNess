@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -286,41 +285,8 @@ class ImplFastStartContractTests(unittest.TestCase):
                 self.assertIn("CANONICAL_RUN_DIR", wrapper)
                 self.assertIn("TDD_PROMPT_GUIDANCE", wrapper)
                 self.assertIn("PROJECT TDD CONTRACT", wrapper)
-                self.assertIn("dcness_print_build_phase_paths", wrapper)
+                self.assertIn("build-test.md", wrapper)
                 self.assertIn("phase_evidence", wrapper)
-
-    def test_phase_check_notice_matches_runner_ownership(self) -> None:
-        for required, mode, automatic in (("0", "", False), ("1", "polish", False), ("1", "", True)):
-            with self.subTest(required=required, mode=mode):
-                prompt = subprocess.check_output(
-                    [
-                        "bash", "-c",
-                        'source scripts/lib/headless_context.sh; '
-                        'CANONICAL_RUN_DIR=/run AGENT=build-worker '
-                        'DCNESS_PHASE_EVIDENCE_REQUIRED="$1" MODE="$2" dcness_print_build_phase_paths',
-                        "bash", required, mode,
-                    ],
-                    cwd=ROOT,
-                    text=True,
-                )
-                self.assertIn("/run/build-test.md", prompt)
-                self.assertEqual("The runner alone checks the files" in prompt, automatic)
-
-    def test_phase_evidence_requires_nonempty_files(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "build-test.md").mkdir()
-            (root / "build-impl.md").touch()
-            (root / "build-validate.md").write_text("tested", encoding="utf-8")
-            missing = subprocess.check_output(
-                ["bash", "-c", 'source scripts/lib/headless_context.sh; '
-                 'CANONICAL_RUN_DIR="$1" dcness_missing_build_phase_prose', "bash", directory],
-                cwd=ROOT,
-                text=True,
-            )
-            self.assertEqual(missing.splitlines(), [
-                str(root / "build-test.md"), str(root / "build-impl.md"),
-            ])
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@
 - build-test:
 - build-impl:
 - build-validate:
+- phase prose ls:
 - commit:
 
 ## 핵심 finding
@@ -62,7 +63,7 @@
 - `<run_dir>/build-impl.md`
 - `<run_dir>/build-validate.md`
 
-`<run_dir>`는 harness-state run_dir이며 `phases/<RUN_ID>/`를 쓰지 않는다.
+위 3개는 실제 `ls`로 확인한 경로만 쓴다. `<run_dir>`는 harness-state run_dir이며 `phases/<RUN_ID>/`를 쓰지 않는다.
 
 결론 줄에는 결론 값만 쓰고, 사유는 본문에 쓴다.
 
