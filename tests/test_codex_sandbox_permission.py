@@ -867,6 +867,13 @@ class CodexSandboxPermissionRetryTests(unittest.TestCase):
             ]:
                 (unregistered / ".git").write_text(gitfile)
                 self.assertEqual(permission.project_permissions(unregistered), {})
+            registered_cr = tmp / "registered\rname"
+            git("worktree", "add", "-q", "--detach", str(registered_cr))
+            alias_lf = tmp / "registered\nname"
+            alias_lf.mkdir()
+            (alias_lf / ".git").write_bytes((registered_cr / ".git").read_bytes())
+            self.assertEqual(permission.project_permissions(alias_lf), {})
+            self.assertEqual(permission.project_permissions(registered_cr), expected)
             self.assertIn("OTHER", local.read_text())
             self.assertFalse((other / ".claude/settings.local.json").exists())
             self.assertNotIn("OTHER", runner.call_args.kwargs["env"])

@@ -460,17 +460,19 @@ def _approved_env(receipt: Mapping[str, Any], project_root: Path) -> dict[str, s
 
 
 def _permission_paths(project: Path) -> tuple[Path, Path]:
-    from harness.worktree_files import _git
-
     main = project.resolve()
     if (main / ".git").exists():
-        listing = _git(main, "worktree", "list", "--porcelain", "-z")
+        listing = subprocess.run(  # nosec B603 B607
+            ["git", "-C", str(main), "worktree", "list", "--porcelain", "-z"],
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=False,
+        )
         if listing.returncode:
             raise ValueError("Git 작업 폴더를 확인할 수 없습니다")
         # A .git pointer alone does not prove this checkout belongs to the repository.
         registered = [
-            Path(field[len("worktree "):])
-            for field in listing.stdout.split("\0") if field.startswith("worktree ")
+            Path(os.fsdecode(field[len(b"worktree "):]))
+            for field in listing.stdout.split(b"\0")
+            if field.startswith(b"worktree ")
         ]
         if main in registered:
             main = registered[0].resolve()
