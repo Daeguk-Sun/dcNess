@@ -2,15 +2,11 @@
 
 This file is the single source of truth for `/to-issue` issue classification fields. `SKILL.md` must reference this file instead of duplicating these option lists. The broader Project lifecycle SSOT is [`../../docs/plugin/github-project.md`].
 
-When repo labels diverge from this file, stop before creating the issue and report the setup gap. Do not guess option ids or create labels implicitly. IssueType repo label 6종은 IssueType 축과 같은 의미로 쓰며, `in-progress` 는 작업 시작/종료 전이용 lifecycle label 이다.
+When repo labels diverge from this file, stop before creating the issue and report the setup gap. Do not guess option ids or create labels implicitly. IssueType repo label 6종은 IssueType 축과 같은 의미로 쓰며, `in-progress` 는 issue 상태 기능이 없는 repo 에서만 쓰는 lifecycle label 이다.
 
 ## Status
 
-| Value | Meaning |
-| --- | --- |
-| `Todo` | Issue is open and does not have the `in-progress` label. |
-| `In progress` | Issue is open and has the `in-progress` label. |
-| `Done` | Issue is closed by a merged PR that actually closes/fixes/resolves it. |
+Status 값과 전이 규칙은 [`github-project.md` Status](../../docs/plugin/github-project.md#status) 가 진본이다.
 
 ## IssueType
 
@@ -44,8 +40,5 @@ When repo labels diverge from this file, stop before creating the issue and repo
 
 - Use the selected `IssueType` value as the repo label.
 - Store Priority in the Issue Brief body. Do not create priority labels.
-- A newly registered issue is `Todo` by open state + no `in-progress` label.
-- Add `in-progress` when a target workflow starts.
-- Remove `in-progress` after `Closes`, `Fixes`, `Resolves`, or GitHub closing references close the issue on default-branch merge. `Part of #N` is not a Done signal.
 - If a Project board is configured, mirror `IssueType`, `Priority`, and `Status` as an optional best-effort view only.
 - If a parent issue exists, reference it only. `/to-issue` does not close or rewrite the parent.

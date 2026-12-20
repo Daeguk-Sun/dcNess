@@ -48,7 +48,7 @@ story를 세션마다 하나씩 마감해도 마지막 story에서 Epic 마감�
 6. acceptance terminal `PASS`와 같은 candidate identity 확인
 7. 완료 기준 실행 기록 게시
 8. target GitHub issue AC close audit
-9. 최초 PR 생성
+9. 최초 PR 생성 후 각 PR 이 close 할 issue 를 [`In review`](../../docs/plugin/github-project.md#status) 로 변경
 10. 별도 merge gate
 
 `JOURNEY_CONVERGENCE → final mutation owner Cartography sync/no-op → candidate freeze → holistic validator PASS → sealed product acceptance PASS → 실행 기록 게시 → target GitHub issue AC close audit → PR 생성` 순서를 바꾸지 않는다. 최초 PR은 이 순서가 끝난 뒤에만 만든다.

@@ -76,7 +76,7 @@ def build_cold_start_anchor() -> str:
         COLD_START_SECTION_TITLE,
         "- 다음 작업 후보 확인: `/next-work`",
         "- 진행 상태 문서: docs/index.md 의 진행 상태 섹션을 사용합니다.",
-        "- live 상태 진본: GitHub issue open/closed 상태 + `in-progress` label",
+        "- live 상태 진본: GitHub issue 상태 (상태 기능이 없는 repo 는 `in-progress` label)",
         "- 보드는 선택적 파생 뷰입니다. 필요할 때만 `/init-dcness` custom Project bootstrap 을 실행합니다.",
     ])
 

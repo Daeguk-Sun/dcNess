@@ -352,6 +352,110 @@ class GithubProjectLifecycleScriptTests(unittest.TestCase):
         self.assertEqual([210], [item["number"] for item in result["excluded"]["epic"]])
         self.assertEqual([222], [item["number"] for item in result["excluded"]["subTask"]])
 
+    def test_select_next_candidates_reads_issue_status_over_label_when_status_feature_exists(self) -> None:
+        issues = [
+            {"number": 1, "title": "label only", "body": "", "labels": [{"name": "feature"}, {"name": "in-progress"}]},
+            {"number": 2, "title": "in review", "body": "", "labels": [{"name": "feature"}]},
+            {"number": 3, "title": "in progress", "body": "", "labels": [{"name": "task"}]},
+            {"number": 4, "title": "todo", "body": "", "labels": [{"name": "task"}]},
+        ]
+        statuses = {"1": "backlog", "2": "started", "3": "started", "4": "planned"}
+
+        result = run_node(f"lifecycle.selectNextCandidates({json.dumps(issues)}, {json.dumps(statuses)})")
+
+        self.assertEqual([2, 3], [item["number"] for item in result["l1"]])
+        self.assertEqual([1], [item["number"] for item in result["l3"]["feature"]])
+
+    STATUS_REPO_GH = """
+            args = sys.argv[1:]
+            query = next((a for a in args if a.startswith('query=')), '')
+            if args[:2] == ['api', 'graphql'] and 'setIssueStatus' in query:
+                print(json.dumps({'data': {'setIssueStatus': {'issue': {'status': {'name': 'In progress'}}}}}))
+                sys.exit(0)
+            if args[:2] == ['api', 'graphql'] and 'issues(' in query:
+                print(json.dumps([{'data': {'repository': {'planningStatuses': {'nodes': STATUSES}, 'issues': {'nodes': [
+                    {'number': 11, 'status': {'category': {'key': 'started'}}},
+                    {'number': 12, 'status': {'category': {'key': 'backlog'}}},
+                ]}}}}]))
+                sys.exit(0)
+            if args[:2] == ['api', 'graphql']:
+                print(json.dumps({'data': {'repository': {
+                    'planningStatuses': {'nodes': STATUSES},
+                    'issue': {'id': 'I_891', 'state': 'OPEN', 'status': ISSUE_STATUS},
+                }}}))
+                sys.exit(0)
+            if args[:3] == ['issue', 'list', '--state']:
+                print(json.dumps([
+                    {'number': 11, 'title': 'Review me', 'labels': [{'name': 'task'}], 'body': ''},
+                    {'number': 12, 'title': 'Stale label', 'labels': [{'name': 'task'}, {'name': 'in-progress'}], 'body': ''},
+                ]))
+                sys.exit(0)
+            if args[:2] == ['issue', 'view']:
+                print(json.dumps({'number': 891, 'labels': [{'name': 'feature'}], 'state': 'OPEN'}))
+                sys.exit(0)
+            if args[:2] in (['api', 'repos/Daeguk-Sun/dcNess/issues/891/sub_issues?per_page=100'],):
+                sys.exit(1)
+            print('unexpected gh call: ' + ' '.join(args), file=sys.stderr)
+            sys.exit(2)
+            """
+
+    def status_repo_gh(self, statuses: list[dict], issue_status: dict | None = None) -> str:
+        issue_status = issue_status or {"name": "Todo", "category": {"key": "planned"}}
+        return (
+            "STATUSES = " + repr(statuses) + "\nISSUE_STATUS = " + repr(issue_status) + "\n"
+            + textwrap.dedent(self.STATUS_REPO_GH).lstrip()
+        )
+
+    def test_next_work_cli_uses_status_in_status_repo_and_label_when_status_list_is_empty(self) -> None:
+        enabled = [{"id": "S_todo", "name": "Todo"}, {"id": "S_prog", "name": "In progress"}]
+        completed, _calls = self.run_cli_with_fake_gh(
+            ["next-work", "--repo", "Daeguk-Sun/dcNess"], self.status_repo_gh(enabled)
+        )
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        l1 = completed.stdout.split("L1 이어하기")[1].split("L2")[0]
+        self.assertIn("#11", l1)
+        self.assertNotIn("#12", l1)
+
+        completed, _calls = self.run_cli_with_fake_gh(
+            ["next-work", "--repo", "Daeguk-Sun/dcNess"], self.status_repo_gh([])
+        )
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        l1 = completed.stdout.split("L1 이어하기")[1].split("L2")[0]
+        self.assertIn("#12", l1)
+        self.assertNotIn("#11", l1)
+
+    def test_start_work_apply_sets_issue_status_without_label_in_status_repo(self) -> None:
+        enabled = [{"id": "S_todo", "name": "Todo"}, {"id": "S_prog", "name": "In progress"}]
+        completed, calls = self.run_cli_with_fake_gh(
+            ["start-work", "--repo", "Daeguk-Sun/dcNess", "--issue", "891", "--apply"],
+            self.status_repo_gh(enabled),
+        )
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        mutation = [c for c in calls if any("setIssueStatus" in a for a in c)]
+        self.assertEqual(1, len(mutation))
+        self.assertIn("issueId=I_891", mutation[0])
+        self.assertIn("statusId=S_prog", mutation[0])
+        self.assertFalse(any("--add-label" in c for c in calls))
+
+    def test_start_work_apply_keeps_in_review_status_on_rerun(self) -> None:
+        enabled = [{"id": "S_prog", "name": "In progress"}, {"id": "S_review", "name": "In review"}]
+        completed, calls = self.run_cli_with_fake_gh(
+            ["start-work", "--repo", "Daeguk-Sun/dcNess", "--issue", "891", "--apply"],
+            self.status_repo_gh(enabled, {"name": "In review", "category": {"key": "started"}}),
+        )
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertIn("status=In review", completed.stdout)
+        self.assertFalse(any(any("setIssueStatus" in a for a in c) for c in calls))
+
+    def test_start_work_apply_falls_back_to_label_when_status_list_is_empty(self) -> None:
+        completed, calls = self.run_cli_with_fake_gh(
+            ["start-work", "--repo", "Daeguk-Sun/dcNess", "--issue", "891", "--apply"],
+            self.status_repo_gh([]).replace("print('unexpected gh call", "if args[0] == 'label' or args[:2] == ['issue', 'edit']:\n    sys.exit(0)\nprint('unexpected gh call", 1),
+        )
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertIn(["issue", "edit", "891", "--repo", "Daeguk-Sun/dcNess", "--add-label", "in-progress"], calls)
+        self.assertFalse(any(any("setIssueStatus" in a for a in c) for c in calls))
+
     def test_next_alias_is_not_supported_after_next_work_rename(self) -> None:
         completed = subprocess.run(
             ["node", str(SCRIPT), "next"],

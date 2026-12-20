@@ -462,7 +462,7 @@ gh variable set DCNESS_PROJECT_NUMBER --body "$PROJECT_NUMBER"
 gh variable set DCNESS_PROJECT_OWNER --body "$OWNER"
 ```
 
-필드나 label 이 부족하면 사용자의 명시 동의를 받은 뒤 `--apply` 로 생성/갱신한다. `in-progress` label 은 보드 없이도 작업 시작/종료 전이에 쓰이는 기계 SSOT 다.
+필드나 label 이 부족하면 사용자의 명시 동의를 받은 뒤 `--apply` 로 생성/갱신한다. `in-progress` label 은 issue 상태 기능이 없는 repo 에서 작업 시작/종료 전이에 쓰인다.
 
 ```bash
 node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" bootstrap \

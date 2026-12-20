@@ -613,7 +613,7 @@ function epicSlugMeta(names) {
   return matches[0] ?? { epicSlugLabel: null, epicNumber: null };
 }
 
-function normalizeNextCandidate(issue) {
+function normalizeNextCandidate(issue, statusCategories) {
   const names = labelNames(issue?.labels);
   const issueType = names.find((name) => ISSUE_TYPE_LABELS.includes(name)) ?? null;
   const priority = priorityMeta(issue?.body);
@@ -625,7 +625,9 @@ function normalizeNextCandidate(issue) {
     url: issue?.url ?? null,
     issueType,
     labels: names,
-    inProgress: names.includes(IN_PROGRESS_LABEL),
+    inProgress: statusCategories
+      ? statusCategories[issueNumber(issue)] === 'started'
+      : names.includes(IN_PROGRESS_LABEL),
     parentIssueNumbers,
     subTasks: [],
     ...priority,
@@ -664,9 +666,10 @@ function groupStoryCandidates(stories) {
     });
 }
 
-export function selectNextCandidates(issuesInput) {
+// statusCategories: 상태 기능 repo 의 { issue 번호: 상태 분류 key }. null 이면 label 로 진행 중을 판정한다.
+export function selectNextCandidates(issuesInput, statusCategories = null) {
   const candidates = asArray(issuesInput)
-    .map(normalizeNextCandidate)
+    .map((issue) => normalizeNextCandidate(issue, statusCategories))
     .filter((issue) => Number.isInteger(issue.number));
 
   const l1 = candidates.filter((issue) => issue.inProgress).sort(byIssueNumber);
@@ -992,6 +995,40 @@ function removeIssueLabel({ repo, issueNumber, labelName }) {
   gh(['issue', 'edit', String(issueNumber), '--repo', repo, '--remove-label', labelName]);
 }
 
+// GitHub issue 상태(planningStatuses). 상태 기능이 없거나 조회에 실패하면 null 이고,
+// 호출자는 in-progress label 방식으로 동작한다.
+function getIssueStatusContext(repo, issueNumber) {
+  const [owner, name] = repo.split('/');
+  const data = gh([
+    'api', 'graphql',
+    '-f', 'query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name)'
+      + '{planningStatuses(first:50){nodes{id name}} issue(number:$number){id state status{name category{key}}}}}',
+    '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${issueNumber}`,
+  ], { json: true, allowFailure: true });
+  const statuses = data?.data?.repository?.planningStatuses?.nodes;
+  if (!Array.isArray(statuses) || statuses.length === 0) return null;
+  return { statuses, issue: data.data.repository.issue };
+}
+
+function getOpenIssueStatusCategories(repo) {
+  const [owner, name] = repo.split('/');
+  const pages = gh([
+    'api', 'graphql', '--paginate', '--slurp',
+    '-f', 'query=query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name)'
+      + '{planningStatuses(first:1){nodes{id}} issues(states:OPEN,first:100,after:$endCursor)'
+      + '{nodes{number status{category{key}}} pageInfo{hasNextPage endCursor}}}}',
+    '-f', `owner=${owner}`, '-f', `name=${name}`,
+  ], { json: true, allowFailure: true });
+  if (!Array.isArray(pages) || !pages[0]?.data?.repository?.planningStatuses?.nodes?.length) return null;
+  const categories = {};
+  for (const page of pages) {
+    for (const node of page?.data?.repository?.issues?.nodes ?? []) {
+      categories[node.number] = node.status?.category?.key ?? null;
+    }
+  }
+  return categories;
+}
+
 function getProjectItems({ owner, projectNumber }) {
   return gh(
     ['project', 'item-list', String(projectNumber), '--owner', owner, '--format', 'json', '--limit', '1000'],
@@ -1260,7 +1297,7 @@ export function formatNextWorkReport({ repo, candidates, limit, root = null }) {
     ...(pendingSection ? ['', pendingSection] : []),
     ...(epicCloseSection ? ['', epicCloseSection] : []),
     '',
-    formatFlatNextSection('L1 이어하기 (in-progress)', candidates.l1),
+    formatFlatNextSection('L1 이어하기 (진행 중)', candidates.l1),
     '',
     formatFlatNextSection('L2 긴급 끼어들기 (blocker/critical)', candidates.l2, {
       emptyText: '긴급 후보 없음',
@@ -1324,7 +1361,7 @@ function commandNext(args) {
   const limit = Number.isInteger(Number(args.limit)) && Number(args.limit) > 0
     ? Number(args.limit)
     : 5;
-  const candidates = selectNextCandidates(issues);
+  const candidates = selectNextCandidates(issues, getOpenIssueStatusCategories(repo));
   // 로컬 git checkout 이 대상 repo(issue 출처)를 서술할 때만 로컬 산출물로 phase 를 판정한다.
   // `--repo`/`GH_REPO` 로 다른 repo 를 가리키면 로컬 파일이 무관하므로 root 없이 판정을 보류한다.
   const root = shouldUseLocalPhaseRoot(repo, gitRemoteSlugOrNull()) ? resolveProjectRoot() : null;
@@ -1377,6 +1414,28 @@ function commandValidateIssue(args) {
 function commandStartWork(args) {
   if (!args.issue) throw new Error('--issue <number> is required.');
   const { repo, owner, projectNumber } = projectCoordinates(args);
+  const statusContext = getIssueStatusContext(repo, args.issue);
+  if (statusContext) {
+    const current = statusContext.issue?.status?.name ?? '<none>';
+    // 이미 진행 중(In progress·In review)이거나 닫힌 issue 는 그대로 둔다. 재실행이 리뷰·완료 상태를 되돌리지 않게 한다.
+    const keep = statusContext.issue?.state === 'CLOSED' || statusContext.issue?.status?.category?.key === 'started';
+    if (!args.apply || keep) {
+      console.log(`issue #${args.issue}: status=${current}`);
+      return keep ? 0 : 1;
+    }
+    const target = statusContext.statuses.find((status) => status.name === 'In progress');
+    if (!target) throw new Error(`repo ${repo} has no 'In progress' issue status.`);
+    gh([
+      'api', 'graphql',
+      '-f', 'query=mutation($issueId:ID!,$statusId:ID!){setIssueStatus(input:{issueId:$issueId,statusId:$statusId}){issue{number}}}',
+      '-f', `issueId=${statusContext.issue.id}`, '-f', `statusId=${target.id}`,
+    ]);
+    console.log(`issue #${args.issue}: status=In progress`);
+    reportProjectStatusForMirror({
+      owner, projectNumber, repo, issueNumber: args.issue, expectedStatus: 'In progress', apply: true,
+    });
+    return 0;
+  }
   const issue = getIssue(repo, args.issue);
   const hasInProgressLabel = issueHasLabel(issue, IN_PROGRESS_LABEL);
   if (!args.apply) {
