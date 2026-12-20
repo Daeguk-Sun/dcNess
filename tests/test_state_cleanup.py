@@ -1,4 +1,4 @@
-"""상태 위생 청소 테스트 — run 디렉토리 7d TTL + SessionStart 와이어링.
+"""상태 위생 청소 테스트 — run 디렉토리 14d TTL + SessionStart 와이어링.
 
 cleanup_stale_pid_files / cleanup_stale_runs 는 정의만 있고 호출처가 없었고,
 run 디렉토리(prose/ledger)는 삭제 로직 자체가 없어 무한 누적이었다.
@@ -76,7 +76,7 @@ class CleanupStaleRunDirsTests(unittest.TestCase):
         self.assertTrue(recent.exists())
 
     def test_recent_child_write_preserves_old_dir(self) -> None:
-        # 디렉토리 mtime 은 오래됐어도 직계 파일에 7일 내 쓰기가 있으면 보존.
+        # 디렉토리 mtime 은 오래됐어도 직계 파일에 14일 내 쓰기가 있으면 보존.
         rdir = self._make_run_dir(SID, "run-cccccccc")
         self._age_run_dir(rdir, DEFAULT_RUN_DIR_TTL_SEC + 3600)
         (rdir / "impl-validator.md").write_text("late prose\n", encoding="utf-8")

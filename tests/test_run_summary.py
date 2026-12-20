@@ -1,6 +1,6 @@
 """run 요약 기록 보존 계약 (#1331).
 
-run 폴더(prose/ledger)는 7일 뒤 삭제되지만, 프로젝트 단위 요약 기록은 남아
+run 폴더(prose/ledger)는 14일 뒤 삭제되지만, 프로젝트 단위 요약 기록은 남아
 cross-project outcome scorecard 가 과거 run 을 계속 집계한다.
 """
 
@@ -181,7 +181,7 @@ class RunSummaryRetentionTests(unittest.TestCase):
         self.assertEqual(waste["status"], "측정 불가")
 
     def test_cleanup_rerecord_keeps_conclusion_read_at_run_end(self) -> None:
-        # 재현 조건: run 종료 때 읽힌 결론을 7일 청소 직전 재기록이 다시 읽지 못하면
+        # 재현 조건: run 종료 때 읽힌 결론을 14일 청소 직전 재기록이 다시 읽지 못하면
         # (예: 결론 줄 계약이 바뀐 뒤 옛 보고) 마지막 기록의 결론이 빈 값으로 덮였다.
         run_dir = self._run()
         self.assertEqual(self._summaries()[-1]["steps"][0]["conclusion"], "FAIL")
