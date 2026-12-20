@@ -10,6 +10,40 @@ _(다음 릴리즈 대기 항목 없음)_
 
 ---
 
+## v0.50.0 (2026-12-20)
+
+**커밋 범위**: `v0.40.0..v0.50.0` (머지 PR 30개 + 본 릴리즈 PR)
+**핵심 변경**: **리뷰·검수 사이에 결함 정보가 빠지거나 뒤집히는 문제를 고치고, 재검사·승인 질문·문서 권한을 필요한 범위로 줄인** minor 릴리즈.
+
+### 무엇이 바뀌나
+
+1. **리뷰 결과 전달**
+   - end-step 출력이 요약 길이와 관계없이 결론·`MUST FIX:` 값·원문 경로를 항상 남김. 같은 영역이 연속 지적되면 영역 전체를 다시 보고 고치거나 범위를 물음 ([#1516](https://github.com/Daeguk-Sun/dcNess/pull/1516) Closes [#1513](https://github.com/Daeguk-Sun/dcNess/issues/1513))
+   - 모든 impl-validator 경로가 첫 리뷰부터 candidate 를 기록하고, 재리뷰 때 직전 receipt 정보를 실행 도구가 붙임 ([#1525](https://github.com/Daeguk-Sun/dcNess/pull/1525) Closes [#1512](https://github.com/Daeguk-Sun/dcNess/issues/1512))
+   - 직전 PASS 뒤 추가 커밋 재리뷰도 delta mode 후보 ([#1501](https://github.com/Daeguk-Sun/dcNess/pull/1501)), 문서·로그 지적은 사용·운영을 잘못 유도할 때만 머지를 막음 ([#1502](https://github.com/Daeguk-Sun/dcNess/pull/1502)), 리뷰어가 찾은 기존 불일치는 별도 이슈로 등록 ([#1509](https://github.com/Daeguk-Sun/dcNess/pull/1509))
+   - 설계 재검증에서 같은 규칙이 반복해서 깨지는지 확인 ([#1523](https://github.com/Daeguk-Sun/dcNess/pull/1523))
+2. **목업 대조 검수**
+   - 프로젝트가 정한 허용 오차 안의 차이는 MUST FIX 가 아니라 기록으로 남기고, 불일치는 목표값(목업)·현재값(구현)으로 적음. 해소 여부는 새 화면 증거로 판정 ([#1518](https://github.com/Daeguk-Sun/dcNess/pull/1518) Closes [#1514](https://github.com/Daeguk-Sun/dcNess/issues/1514))
+   - designer 가 시안·프로토타입·보드를 실제 화면과 기준 문서로 검수 ([#1481](https://github.com/Daeguk-Sun/dcNess/pull/1481)), ux-architect 가 UX 개정에서 확정 목업까지 고침 ([#1508](https://github.com/Daeguk-Sun/dcNess/pull/1508))
+3. **build-worker 문서 권한**: task `### 수정 허용` 에 파일 경로로 적힌 문서만 고칠 수 있음. 계획 문서 자신·디렉터리·glob 은 계속 차단 ([#1520](https://github.com/Daeguk-Sun/dcNess/pull/1520) Closes [#1515](https://github.com/Daeguk-Sun/dcNess/issues/1515))
+4. **이슈 진행 상태**: repo 에 GitHub 이슈 상태 기능이 있으면 상태가 진본(착수 In progress, PR In review, close Done). 없으면 기존 `in-progress` 라벨 ([#1519](https://github.com/Daeguk-Sun/dcNess/pull/1519) Closes [#1457](https://github.com/Daeguk-Sun/dcNess/issues/1457))
+5. **재검사·질문 축소**
+   - 구현 재리뷰에서는 변경이 닿는 검사만 다시 실행 ([#1524](https://github.com/Daeguk-Sun/dcNess/pull/1524)), 작업별 검사는 변경 범위로 고르고 전체 검사는 PR 마감에서 한 번 ([#1495](https://github.com/Daeguk-Sun/dcNess/pull/1495))
+   - 구조도 대조가 필요한 변경 구분과 중복 마감 검사 정리 ([#1490](https://github.com/Daeguk-Sun/dcNess/pull/1490)), 검토에 필요한 지침만 전달 ([#1488](https://github.com/Daeguk-Sun/dcNess/pull/1488))
+   - workflow 절차 승인 질문 7개 제거·조건부화 ([#1462](https://github.com/Daeguk-Sun/dcNess/pull/1462)), 에이전트가 확인할 수 있는 항목은 사람에게 넘기지 않음 ([#1505](https://github.com/Daeguk-Sun/dcNess/pull/1505), [#1506](https://github.com/Daeguk-Sun/dcNess/pull/1506))
+6. **실행 안정성**
+   - 이미 수정된 파일을 다시 고친 변경도 구현기·검증기가 감지 ([#1472](https://github.com/Daeguk-Sun/dcNess/pull/1472))
+   - 이전 task 요약을 chain 별로 분리하고 메인 mark 에서만 기록 ([#1480](https://github.com/Daeguk-Sun/dcNess/pull/1480), [#1504](https://github.com/Daeguk-Sun/dcNess/pull/1504))
+   - 테스트 출력 때문에 다음 작업에서 CLI 를 건너뛰던 오류 수정 ([#1489](https://github.com/Daeguk-Sun/dcNess/pull/1489)), journey 실행 폴더 도구 캐시 정리 ([#1497](https://github.com/Daeguk-Sun/dcNess/pull/1497))
+   - 머지 후 작업 폴더를 기본 브랜치로 바꾸지 않고 정리 ([#1499](https://github.com/Daeguk-Sun/dcNess/pull/1499), [#1500](https://github.com/Daeguk-Sun/dcNess/pull/1500))
+7. **기타**: 마지막 story 마감에서 Epic 마감으로 이어짐 ([#1498](https://github.com/Daeguk-Sun/dcNess/pull/1498)), UX 개정 뒤 시스템 개정 여부를 변경 크기로 판단 ([#1496](https://github.com/Daeguk-Sun/dcNess/pull/1496)), 후속 이슈 등록 판단 기준 ([#1494](https://github.com/Daeguk-Sun/dcNess/pull/1494)), 착수 eval 비교 기준 ([#1479](https://github.com/Daeguk-Sun/dcNess/pull/1479)), 끊어진 문서 경로 생략 개수 표시 ([#1478](https://github.com/Daeguk-Sun/dcNess/pull/1478))
+
+### 자기개선 점검 기록
+
+- 소멸 후보 없음
+
+---
+
 ## v0.40.0 (2026-12-12)
 
 **커밋 범위**: `v0.39.0..v0.40.0` (머지 PR 5개 + 본 릴리즈 PR)
