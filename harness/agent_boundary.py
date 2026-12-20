@@ -546,6 +546,17 @@ def _matches_any(path: str, patterns: Iterable[str]) -> Optional[str]:
     return None
 
 
+def _defines_task_scope(cwd: Path, rel: str) -> bool:
+    """수정 허용을 정하는 계획 문서인가. 새 파일은 아니고, 읽을 수 없는 경로(디렉토리 등)는 그렇다고 본다."""
+    try:
+        text = (cwd / rel).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False
+    except (OSError, UnicodeDecodeError):
+        return True
+    return re.search(r"^\s*###\s+수정\s*허용\s*$", text, re.MULTILINE) is not None
+
+
 def _matches_task_scope(path: str, scope_paths: Iterable[str]) -> Optional[str]:
     """Match a path against the active impl task's already-approved scope.
 
@@ -664,8 +675,17 @@ def check_write_allowed(
     # 3. 코드 agent 전용영역 deny → ALLOW 검사보다 먼저 (#694 codex P2).
     #    언어 중립 ALLOW 패턴이 docs/·design-variants/ 하위 동명 디렉토리/파일명을
     #    re.search 로 우회 허용하는 것을 차단 — docs/ 와 canvas 확정본은 코드 agent 영역이 아니다.
+    #    단 현재 task 의 `### 수정 허용` 에 파일 경로로 명시된 docs 문서는 연다(디렉토리·glob 제외).
+    #    수정 허용을 정하는 계획 문서는 범위를 스스로 넓힐 수 있어 열지 않는다.
     if agent in _CODE_AGENTS:
-        matched = _matches_any(norm, _CODE_AGENT_EXCLUSIVE_DENY)
+        deny = _CODE_AGENT_EXCLUSIVE_DENY
+        task_scope_paths = tuple(task_scope_paths)
+        files = {p.strip() for p in task_scope_paths if not p.strip().endswith("/") and not any(c in p for c in "*?[")}
+        base = str(cwd or Path.cwd())
+        literal = os.path.relpath(os.path.abspath(os.path.join(base, file_path)), os.path.abspath(base))
+        if norm in files and literal in files and not _defines_task_scope(Path(base), norm):
+            deny = tuple(p for p in deny if p != r'^docs/')
+        matched = _matches_any(norm, deny)
         if matched:
             return (
                 f"{agent} 전용영역 침범 차단: `{norm}` matched `{matched}` — "

@@ -63,6 +63,8 @@ depends_on:             # [<NN-slug>, ...] 선행 의존 그래프의 단일 SSO
 
 > 기본값은 owner module directory grant 다. **한 bullet = 정확히 하나의 repo-relative 파일 경로 또는 끝 `/` 디렉토리**이고, 모듈 작업은 `src/<owner-module>/` 처럼 owner module directory 를 끝 `/` 로 연다. 그 디렉토리 안의 신규 파일은 구현자 재량이다. 같은 owner directory 를 여러 task 가 나눠 병렬/분할 구현할 때만 file-level path 로 좁힌다. 테스트 grant 는 test root 전체(예: `app/src/test/java/<root-package>/`)가 아니라 owner module 에 대응하는 하위 디렉토리(예: `app/src/test/java/<root-package>/<owner-module>/`)로 좁힌다. 대응 하위 경로를 특정할 수 없는 공통 기반 task 만 넓은 테스트 grant 를 허용하고 `# 사유: ...`처럼 사유를 주석으로 남긴다. 부가 설명은 `# 주석` 또는 blockquote 로 적는다.
 >
+> 공개 인터페이스를 바꾸는 task 는 그 직접 사용처의 테스트와 공용 저장소 계층(DAO·repository 등)도 함께 고쳐야 하는지 판단해 넣는다. 수용 기준이 문서 변경을 요구하면 그 문서 파일 경로도 넣고, build-worker 가 고친다.
+>
 > 수용 기준에 `(JOURNEY)` 가 있으면 journey 쓰기 경로(build-worker 가 만들거나 고치는 flow 대본, `--config` 로 넘길 매니페스트, setup/teardown·상태전이 스크립트, 프로젝트가 요구하는 여정 등록 파일)도 모두 이 목록에 넣는다. 파일 grant 든 끝 `/` 디렉토리 grant 든 된다. `harness_paths` 는 리뷰 handoff 목록이라 write 권한을 열지 않으므로, 여기 없는 journey 쓰기 경로는 build-worker 구현 도중 boundary guard 가 차단한다.
 
 - `src/<owner-module>/`

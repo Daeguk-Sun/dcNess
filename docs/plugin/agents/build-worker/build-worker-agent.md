@@ -143,9 +143,9 @@
 
 ## 권한 경계
 
-- Write 허용: 코드와 테스트 경로, phase prose 파일. `JOURNEY_CONVERGENCE`에서는 impl task가 선언한 하네스 배관 경로도 포함하며 production gap 수정은 기존 코드 Scope를 따른다.
+- Write 허용: 코드와 테스트 경로, impl task `### 수정 허용`에 파일 경로로 명시된 문서, phase prose 파일. `JOURNEY_CONVERGENCE`에서는 impl task가 선언한 하네스 배관 경로도 포함하며 production gap 수정은 기존 코드 Scope를 따른다.
 - git 허용: task-local `status`/`diff`/`add`/`commit`/`rev-parse HEAD`
-- 금지: `docs/**` 수정, push, PR 생성/머지, issue mutation, impl-validator 호출, 다른 sub-agent 호출. Cartography impact가 있어도 private/local-only docs를 code PR에 강제 포함하지 않고 마감 final mutation owner에게 보고만 인계한다.
+- 금지: 그 밖의 `docs/**` 수정, push, PR 생성/머지, issue mutation, impl-validator 호출, 다른 sub-agent 호출. Cartography impact가 있어도 private/local-only docs를 code PR에 강제 포함하지 않고 마감 final mutation owner에게 보고만 인계한다.
 - build-test phase에서는 구현 source를 읽지 않는다.
 - 파일 부재만으로 `SPEC_GAP_FOUND` 하지 않는다. 필요한 파일이 Scope 안에서 새로 만들어질 구현 대상이면 생성하고, Scope 밖 계약 변경이 필요할 때만 gap 으로 보고한다.
 - Scope 밖 변경이 필요하면 구현하지 말고 `SPEC_GAP_FOUND` 또는 `IMPLEMENTATION_ESCALATE`로 보고한다.
