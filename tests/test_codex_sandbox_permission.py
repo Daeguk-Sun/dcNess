@@ -819,6 +819,89 @@ class CodexSandboxPermissionRetryTests(unittest.TestCase):
                 saved["env"]["DCNESS_CODEX_WRITABLE_ROOTS"],
             )
 
+    def test_linked_project_approval_is_shared_without_copying_local_settings(self) -> None:
+        for separate in (False, True):
+            with self.subTest(separate=separate):
+                self._check_shared_approval(separate)
+
+    def _check_shared_approval(self, separate: bool) -> None:
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"HOME": td}):
+            tmp = Path(td).resolve()
+            main, first, other = (tmp / x for x in ("source", "first", "other"))
+            options = [f"--separate-git-dir={tmp / 'metadata'}"] if separate else []
+            subprocess.run(["git", "init", "-q", *options, str(main)], check=True)
+
+            def git(*args):
+                subprocess.run(
+                    ["git", "-c", "user.name=test", "-c", "user.email=test@example.org", *args],
+                    cwd=main,
+                    check=True,
+                )
+
+            git("commit", "-q", "--allow-empty", "-m", "initial")
+            for branch in [first, other]:
+                git("worktree", "add", "-q", "-b", branch.name, str(branch))
+            (tmp / "prompt.md").write_text("retry")
+            local = first / ".claude/settings.local.json"
+            local.parent.mkdir()
+            local.write_text(
+                '{"env":{"DCNESS_CODEX_WRITABLE_ROOTS":"/unapproved/root","OTHER":"secret"}}'
+            )
+            self.assertEqual(permission.project_permissions(first), {})
+            rc, runner = self._retry(
+                receipt_path=self._write_receipt(first), project=first, decision="project"
+            )
+            self.assertEqual(rc, 0)
+            expected = {
+                permission.NETWORK_ENV: "1",
+                permission.WRITABLE_ROOTS_ENV: str(tmp / "gradle-home"),
+            }
+            for checkout in [first, other, main]:
+                self.assertEqual(permission.project_permissions(checkout), expected)
+            self.assertIn("OTHER", local.read_text())
+            self.assertFalse((other / ".claude/settings.local.json").exists())
+            self.assertNotIn("OTHER", runner.call_args.kwargs["env"])
+            # Approving a different path for one retry must retain the existing grant.
+            receipt = self._write_receipt(other)
+            payload = json.loads(receipt.read_text())
+            payload.update(
+                capabilities=["writable_roots"], suggested_writable_roots=[str(tmp / "cache2")]
+            )
+            receipt.write_text(json.dumps(payload))
+            rc, runner = self._retry(receipt_path=receipt, project=other, decision="once")
+            env = runner.call_args.kwargs["env"]
+            self.assertEqual(env[permission.NETWORK_ENV], "1")
+            self.assertEqual(
+                set(env[permission.WRITABLE_ROOTS_ENV].split(os.pathsep)),
+                {str(tmp / "gradle-home"), str(tmp / "cache2")},
+            )
+            self.assertEqual(permission.project_permissions(main), expected)
+            settings = (tmp / "metadata" if separate else main) / ".claude/settings.local.json"
+            settings.write_text('{"env":{"DCNESS_CODEX_WRITABLE_ROOTS":"/unapproved/root"}}')
+            self.assertEqual(permission.project_permissions(other), {})
+
+    def test_retry_drops_unverified_environment_and_never_persists_once(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td).resolve()
+            project = tmp / "project"
+            project.mkdir()
+            (tmp / "prompt.md").write_text("retry")
+            receipt = self._write_receipt(project, include_root=False)
+            run = mock.Mock(return_value=mock.Mock(returncode=0))
+            rc = permission.retry_main(
+                receipt_path=receipt,
+                decision="once",
+                project_root=project,
+                prompt_file=tmp / "prompt.md",
+                worker_path=ROOT / "scripts/dcness-codex-worker",
+                helper_path=ROOT / "scripts/dcness-helper",
+                run=run,
+                environ={permission.WRITABLE_ROOTS_ENV: str(tmp / "old cache")},
+            )
+            self.assertEqual(rc, 0)
+            self.assertNotIn(permission.WRITABLE_ROOTS_ENV, run.call_args.kwargs["env"])
+            self.assertFalse((project / ".claude/settings.local.json").exists())
+
     def test_malformed_settings_deny_and_unsafe_root_do_not_retry_or_mutate(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -866,14 +949,13 @@ class CodexSandboxPermissionSurfaceTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         hooks = (ROOT / "docs" / "plugin" / "hooks.md").read_text(encoding="utf-8")
 
-        for text in (impl_loop, hooks):
-            self.assertIn("permission_required", text)
-            self.assertIn("이번 실행에만 허용", text)
-            self.assertIn("이 프로젝트에 저장", text)
-            self.assertIn("거부", text)
-            self.assertIn("outbound network", text)
-            self.assertIn("workspace-write", text)
-            self.assertIn("danger-full-access", text)
+        single = (ROOT / "skills/impl/impl-routing.md").read_text()
+        self.assertIn("impl-loop-routing.md#검증-대행", single)
+        self.assertIn("기존 권한", impl_loop)
+        self.assertIn("hooks.md#codex-작업자-권한", impl_loop)
+        for term in ("permission_required", "이번 실행에만 허용", "이 프로젝트에 저장",
+                     "거부", "outbound network", "workspace-write", "danger-full-access"):
+            self.assertIn(term, hooks)
         self.assertIn("새 세션", hooks)
 
 

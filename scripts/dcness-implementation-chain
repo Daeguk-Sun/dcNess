@@ -1271,7 +1271,7 @@ print("true" if failure.get("workspace_changed") is True else "false")
         fi
       fi
       if [ "$failure_permission_required" = "true" ]; then
-        echo "[dcness-implementation-chain] BLOCKED: provider $stage changed workspace and reported permission_required with category=${failure_category:-unclassified}; automatic recovery and cross-provider fallback stopped pending user approval." >&2
+        echo "[dcness-implementation-chain] BLOCKED: provider $stage changed workspace and reported permission_required with category=${failure_category:-unclassified}; automatic retries stopped." >&2
         if [ -n "$failure_permission_receipt" ]; then
           echo "[dcness-implementation-chain] permission receipt: $failure_permission_receipt" >&2
         fi
