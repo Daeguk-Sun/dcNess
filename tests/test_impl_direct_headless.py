@@ -250,6 +250,7 @@ class DirectHeadlessImplTests(unittest.TestCase):
             prompt = self.prompt_capture.read_text(encoding="utf-8")
             self.assertIn("target: issue #1192 fixture", prompt)
             self.assertIn("canonical run directory:", prompt)
+            self.assertIn("You write the three records. The runner alone checks the files before PASS.", prompt)
             for phase in ("build-test.md", "build-impl.md", "build-validate.md"):
                 self.assertTrue((run_dirs[0] / phase).is_file())
 

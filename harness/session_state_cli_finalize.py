@@ -63,7 +63,7 @@ def _cli_end_step(args: Any) -> int:
     메인이 직접 받지 못한 headless 리뷰에 필수 수정이 있으면 원문을 전달한다.
     """
     from harness.signal_io import write_prose
-    from harness.report_conclusion import MUST_FIX_AGENTS, parse_report
+    from harness.report_conclusion import parse_report
 
     sid = auto_detect_session_id()
     rid = auto_detect_run_id()
@@ -162,9 +162,7 @@ def _cli_end_step(args: Any) -> int:
     print(f"[{agent_label} = PROSE_LOGGED]", file=sys.stderr)
     provider = getattr(args, "provider", None)
     # headless 리뷰는 메인이 이 출력으로 처음 본다. 필수 수정이 있으면 본문을 자르지 않는다.
-    headless = provider in ("codex-headless", "claude-headless")
-    full_review = headless and agent in MUST_FIX_AGENTS and result.must_fix_count
-    body = prose.rstrip("\n") if full_review else _extract_prose_summary(prose)
+    body = prose.rstrip("\n") if result.needs_full_review(agent, provider) else _extract_prose_summary(prose)
     if body:
         print(body, file=sys.stderr)
     footer = f"결론: {result.conclusion}"

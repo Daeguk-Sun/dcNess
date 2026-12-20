@@ -33,6 +33,14 @@ class ReportConclusion:
     must_fix_count: int | None = None
     error: str = ''
 
+    def needs_full_review(self, agent: str, provider: str | None) -> bool:
+        return (
+            provider in ("codex-headless", "claude-headless")
+            and agent in MUST_FIX_AGENTS
+            and not self.error
+            and bool(self.must_fix_count)
+        )
+
 
 def _field(prose: str, label: str, pattern: str) -> tuple[str, str]:
     # Strip decoration only to find candidates; validate the last original line.

@@ -291,6 +291,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 f"canonical run directory: {run_dirs[0].resolve()}",
                 prompt,
             )
+            self.assertIn("You write the three records. The runner alone checks the files before PASS.", prompt)
             for phase in ("build-test.md", "build-impl.md", "build-validate.md"):
                 self.assertIn(str((run_dirs[0] / phase).resolve()), prompt)
                 self.assertTrue((run_dirs[0] / phase).is_file())

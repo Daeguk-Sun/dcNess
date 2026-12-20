@@ -417,6 +417,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             raw_log = logs[0].read_text(encoding="utf-8")
             self.assertIn("UNATTRIBUTED", raw_log)
             self.assertIn("Claude validator degraded prose", raw_log)
+            self.assertNotIn("Claude validator degraded prose", result.stderr)
             # 미기록 사실과 재실행 명령이 출력 마지막 부분에 보여야 메인이 알아챈다.
             tail = "\n".join(result.stderr.strip().splitlines()[-3:])
             self.assertIn("NOT RECORDED", tail)
@@ -460,7 +461,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
                 done
                 printf called > "$PROVIDER_CALLED"
                 cat >/dev/null
-                printf 'Codex validator degraded prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
+                printf 'Codex validator degraded prose\\n\\n결론: FAIL\\nMUST FIX: 1\\n' > "$out"
                 """,
             )
 
@@ -497,6 +498,7 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             raw_log = logs[0].read_text(encoding="utf-8")
             self.assertIn("UNATTRIBUTED", raw_log)
             self.assertIn("Codex validator degraded prose", raw_log)
+            self.assertIn("Codex validator degraded prose", result.stderr)
             # 미기록 사실과 재실행 명령이 출력 마지막 부분에 보여야 메인이 알아챈다.
             tail = "\n".join(result.stderr.strip().splitlines()[-3:])
             self.assertIn("NOT RECORDED", tail)

@@ -274,13 +274,7 @@ fi
   echo "project/worktree root: $PROJECT_ROOT"
   echo "session id: ${DCNESS_SESSION_ID:-UNATTRIBUTED}"
   echo "run id: ${DCNESS_RUN_ID:-UNATTRIBUTED}"
-  if [ -n "$CANONICAL_RUN_DIR" ]; then
-    echo "canonical run directory: $CANONICAL_RUN_DIR"
-    echo "required phase prose:"
-    echo "- $CANONICAL_RUN_DIR/build-test.md"
-    echo "- $CANONICAL_RUN_DIR/build-impl.md"
-    echo "- $CANONICAL_RUN_DIR/build-validate.md"
-  fi
+  dcness_print_build_phase_paths
   if [ -n "$TDD_PROMPT_GUIDANCE" ]; then
     echo
     echo "----- BEGIN PROJECT TDD CONTRACT -----"
@@ -747,9 +741,7 @@ fi
 dcness_validate_report_conclusion "$SCRIPT_DIR" "$TMP_PROSE" "$AGENT" || exit 76
 
 MISSING_PHASE_PROSE=""
-if [ "${DCNESS_PHASE_EVIDENCE_REQUIRED:-0}" = "1" ] \
-  && [ "$AGENT" = "build-worker" ] \
-  && [ -z "$MODE" ] \
+if dcness_runner_checks_build_phases \
   && dcness_build_outcome_requires_phase_prose "$SCRIPT_DIR" "$TMP_PROSE"; then
   MISSING_PHASE_PROSE="$(dcness_missing_build_phase_prose)"
 fi

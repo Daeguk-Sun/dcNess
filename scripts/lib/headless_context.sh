@@ -292,12 +292,32 @@ dcness_report_validator_untracked_change() {
   } | tee -a "$raw_log" >&2
 }
 
+dcness_runner_checks_build_phases() {
+  [ -n "${CANONICAL_RUN_DIR:-}" ] \
+    && [ "${DCNESS_PHASE_EVIDENCE_REQUIRED:-0}" = "1" ] \
+    && [ "$AGENT" = "build-worker" ] \
+    && [ -z "$MODE" ]
+}
+
+dcness_print_build_phase_paths() {
+  if [ -n "$CANONICAL_RUN_DIR" ]; then
+    echo "canonical run directory: $CANONICAL_RUN_DIR"
+    echo "required phase prose:"
+    echo "- $CANONICAL_RUN_DIR/build-test.md"
+    echo "- $CANONICAL_RUN_DIR/build-impl.md"
+    echo "- $CANONICAL_RUN_DIR/build-validate.md"
+    if dcness_runner_checks_build_phases; then
+      echo "You write the three records. The runner alone checks the files before PASS."
+    fi
+  fi
+}
+
 dcness_missing_build_phase_prose() {
   local phase=""
 
   [ -n "${CANONICAL_RUN_DIR:-}" ] || return 0
   for phase in build-test.md build-impl.md build-validate.md; do
-    if [ ! -s "$CANONICAL_RUN_DIR/$phase" ]; then
+    if [ ! -f "$CANONICAL_RUN_DIR/$phase" ] || [ ! -s "$CANONICAL_RUN_DIR/$phase" ]; then
       printf '%s\n' "$CANONICAL_RUN_DIR/$phase"
     fi
   done
@@ -380,6 +400,18 @@ dcness_record_end_step() {
   fi
 
   if [ "$rc" -ne 0 ] && [ "${DCNESS_HEADLESS_CONTEXT_DEGRADED:-0}" = "1" ]; then
+    # end-step could not deliver the validated result. Keep the warning last.
+    PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
+      python3 - "$prose_file" "$agent" "$provider" >&2 <<'PY'
+import sys
+from pathlib import Path
+
+from harness.report_conclusion import parse_report
+
+prose = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+if parse_report(prose, agent=sys.argv[2]).needs_full_review(sys.argv[2], sys.argv[3]):
+    print(prose)
+PY
     echo "[$prefix] WARN: end-step recording skipped in degraded context (exit $rc); provider result is preserved. raw log: $raw_log" >&2
     {
       echo
