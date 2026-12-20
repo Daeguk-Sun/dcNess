@@ -734,6 +734,7 @@ class CodexSandboxPermissionRetryTests(unittest.TestCase):
         receipt_path: Path,
         project: Path,
         decision: str,
+        **env: str,
     ) -> tuple[int, mock.Mock]:
         runner = mock.Mock(return_value=mock.Mock(returncode=0))
         rc = permission.retry_main(
@@ -744,7 +745,7 @@ class CodexSandboxPermissionRetryTests(unittest.TestCase):
             worker_path=ROOT / "scripts" / "dcness-codex-worker",
             helper_path=ROOT / "scripts" / "dcness-helper",
             run=runner,
-            environ={"PATH": os.environ.get("PATH", "")},
+            environ={"PATH": os.environ.get("PATH", ""), **env},
         )
         return rc, runner
 
@@ -856,8 +857,16 @@ class CodexSandboxPermissionRetryTests(unittest.TestCase):
                 permission.NETWORK_ENV: "1",
                 permission.WRITABLE_ROOTS_ENV: str(tmp / "gradle-home"),
             }
-            for checkout in [first, other, main]:
+            for checkout in [first, other] + ([] if separate else [main]):
                 self.assertEqual(permission.project_permissions(checkout), expected)
+            unregistered = tmp / "unregistered"
+            unregistered.mkdir()
+            for gitfile in [
+                (first / ".git").read_text(),
+                f"gitdir: {tmp / 'metadata' if separate else main / '.git'}\n",
+            ]:
+                (unregistered / ".git").write_text(gitfile)
+                self.assertEqual(permission.project_permissions(unregistered), {})
             self.assertIn("OTHER", local.read_text())
             self.assertFalse((other / ".claude/settings.local.json").exists())
             self.assertNotIn("OTHER", runner.call_args.kwargs["env"])
@@ -875,7 +884,13 @@ class CodexSandboxPermissionRetryTests(unittest.TestCase):
                 set(env[permission.WRITABLE_ROOTS_ENV].split(os.pathsep)),
                 {str(tmp / "gradle-home"), str(tmp / "cache2")},
             )
-            self.assertEqual(permission.project_permissions(main), expected)
+            receipt.write_text(json.dumps(payload))
+            rc, runner = self._retry(
+                receipt_path=receipt, project=other, decision="once", DCNESS_CODEX_NETWORK_ACCESS="off"
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(runner.call_args.kwargs["env"][permission.NETWORK_ENV], "off")
+            self.assertEqual(permission.project_permissions(first), expected)
             settings = (tmp / "metadata" if separate else main) / ".claude/settings.local.json"
             settings.write_text('{"env":{"DCNESS_CODEX_WRITABLE_ROOTS":"/unapproved/root"}}')
             self.assertEqual(permission.project_permissions(other), {})

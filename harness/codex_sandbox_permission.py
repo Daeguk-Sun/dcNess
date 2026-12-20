@@ -464,14 +464,20 @@ def _permission_paths(project: Path) -> tuple[Path, Path]:
 
     main = project.resolve()
     if (main / ".git").exists():
-        common = _git(main, "rev-parse", "--path-format=absolute", "--git-common-dir")
-        if common.returncode or not common.stdout.strip():
-            raise ValueError("Git 공용 디렉터리를 확인할 수 없습니다")
-        metadata = Path(common.stdout.strip()).resolve()
-        main = metadata.parent if metadata.name == ".git" else metadata
+        listing = _git(main, "worktree", "list", "--porcelain", "-z")
+        if listing.returncode:
+            raise ValueError("Git 작업 폴더를 확인할 수 없습니다")
+        # A .git pointer alone does not prove this checkout belongs to the repository.
+        registered = [
+            Path(field[len("worktree "):])
+            for field in listing.stdout.split("\0") if field.startswith("worktree ")
+        ]
+        if main in registered:
+            main = registered[0].resolve()
     # A checkout can contain arbitrary settings. Only an explicit project decision
     # creates the corresponding grant outside the worker's writable workspace.
-    key = hashlib.sha256(os.fsencode(main)).hexdigest()
+    info = main.stat()
+    key = hashlib.sha256(os.fsencode(main) + f":{info.st_dev}:{info.st_ino}".encode()).hexdigest()
     directory = Path.home() / ".claude/plugins/data/dcness-dcness/worker-approvals"
     return main / ".claude/settings.local.json", directory / f"{key}.json"
 
@@ -493,6 +499,8 @@ def _combine(*sources: Mapping[str, str]) -> dict[str, str]:
 
 
 def project_permissions(project: Path) -> dict[str, str]:
+    if not (project / ".git").exists():
+        return {}
     try:
         settings, grant = _permission_paths(project)
     except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -609,7 +617,7 @@ def retry_main(
             raise ValueError(f"재시도 prompt 파일이 없습니다: {prompt_file}")
         if decision == "project":
             _save_permissions(project, approved)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"[dcness-codex-permission] BLOCKED: {exc}", file=sys.stderr)
         return 2
 
@@ -622,9 +630,11 @@ def retry_main(
         approved_env_keys=sorted(approved),
     )
     child_env = dict(environ if environ is not None else os.environ)
-    child_env.pop(NETWORK_ENV, None)
+    network = child_env.pop(NETWORK_ENV, None)
     child_env.pop(WRITABLE_ROOTS_ENV, None)
     child_env.update(_combine(project_permissions(project), approved))
+    if network in {"0", "off", "false", ""} and NETWORK_ENV not in approved:
+        child_env[NETWORK_ENV] = network
     child_env[RETRY_RECEIPT_ENV] = str(receipt_path)
 
     command = [

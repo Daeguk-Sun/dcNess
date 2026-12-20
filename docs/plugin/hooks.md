@@ -285,7 +285,7 @@ PR/repo 외부 상태 변경 (`gh pr ...` / `merge_pull_request` / `push_files` 
 - 승인 여부와 무관하게 sandbox는 `workspace-write`로 유지한다. `danger-full-access`는 자동 폴백이나 사용자 선택지로 제공하지 않는다.
 - **이번 실행에만 허용 / 이 프로젝트에 저장 / 거부**는 `dcness-codex-permission retry --decision once|project|deny`로 처리한다.
 
-이번 실행에만 허용한 권한은 재시도에만 쓴다. 프로젝트에 저장하면 주 작업 폴더(Git 메타데이터를 따로 둔 경우 그 디렉터리)의 `.claude/settings.local.json`에 기록한다. 새 세션과 같은 저장소의 다른 worktree에서도 사용할 수 있다.
+이번 실행에만 허용한 권한은 재시도에만 쓴다. 프로젝트에 저장하면 Git 작업 목록의 첫 경로에 있는 `.claude/settings.local.json`에 기록한다. 새 세션과 같은 목록에 등록된 worktree에서 공유한다. 목록에 없는 폴더는 자체 설정만 쓴다.
 
 작업자는 주 작업 폴더의 설정과 사용자별 승인 기록(`~/.claude/plugins/data/dcness-dcness/worker-approvals/`)에 모두 남아 있는 항목만 자동으로 읽는다. 주 작업 폴더 설정에서 해당 값을 지우면 자동 공유가 중단된다. 작업자에게 직접 넘긴 환경변수는 별도로 적용된다. 활성 세션의 기존 환경변수는 세션을 다시 열어 갱신한다.
 
