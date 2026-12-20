@@ -287,7 +287,7 @@ PR/repo 외부 상태 변경 (`gh pr ...` / `merge_pull_request` / `push_files` 
 
 이번 실행에만 허용한 권한은 재시도에만 쓴다. 프로젝트에 저장하면 Git 작업 목록의 첫 경로에 있는 `.claude/settings.local.json`에 기록한다. 새 세션과 같은 목록에 등록된 worktree에서 공유한다. 목록에 없는 폴더는 자체 설정만 쓴다.
 
-작업자는 주 작업 폴더의 설정과 사용자별 승인 기록(`~/.claude/plugins/data/dcness-dcness/worker-approvals/`)에 모두 남아 있는 항목만 자동으로 읽는다. 주 작업 폴더 설정에서 해당 값을 지우면 자동 공유가 중단된다. 작업자에게 직접 넘긴 환경변수는 별도로 적용된다. 활성 세션의 기존 환경변수는 세션을 다시 열어 갱신한다.
+작업자는 Git 공용 디렉터리의 `dcness-worker-id`로 저장소를 구분한다. 프로젝트 설정과 사용자별 승인 기록(`~/.claude/plugins/data/dcness-dcness/worker-approvals/`)이 일치하는 권한만 공유한다. 설정을 지우거나 저장소를 교체하면 공유가 중단된다. 작업자에게 직접 넘긴 환경변수는 별도로 적용된다. 활성 세션의 기존 환경변수는 세션을 다시 열어 갱신한다.
 
 ```json
 {

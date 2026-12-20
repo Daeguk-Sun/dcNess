@@ -902,6 +902,36 @@ class CodexSandboxPermissionRetryTests(unittest.TestCase):
             settings.write_text('{"env":{"DCNESS_CODEX_WRITABLE_ROOTS":"/unapproved/root"}}')
             self.assertEqual(permission.project_permissions(other), {})
 
+    def test_replacing_git_metadata_does_not_transfer_project_approval(self) -> None:
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"HOME": td}):
+            tmp = Path(td).resolve()
+            main = tmp / "project"
+            main.mkdir()
+
+            def init_repo(linked: Path) -> None:
+                for args in (
+                    ["init", "-q"],
+                    ["-c", "user.name=test", "-c", "user.email=test@example.org",
+                     "commit", "-q", "--allow-empty", "-m", linked.name],
+                    ["worktree", "add", "-q", "--detach", str(linked)],
+                ):
+                    subprocess.run(["git", *args], cwd=main, check=True)
+
+            init_repo(tmp / "first")
+            network = {permission.NETWORK_ENV: "1"}
+            cache = {permission.WRITABLE_ROOTS_ENV: str(tmp / "cache")}
+            permission._save_permissions(main, {**network, **cache})
+            self.assertEqual(permission.project_permissions(tmp / "first"), {**network, **cache})
+            settings = main / ".claude/settings.local.json"
+            original = settings.read_bytes()
+            (main / ".git").rename(tmp / "old-git")
+            init_repo(tmp / "second")
+            self.assertEqual(settings.read_bytes(), original)
+            self.assertEqual(permission.project_permissions(main), {})
+            self.assertEqual(permission.project_permissions(tmp / "second"), {})
+            permission._save_permissions(tmp / "second", cache)
+            self.assertEqual(permission.project_permissions(main), cache)
+
     def test_saving_another_grant_keeps_roots_only_needed_by_linked_worktrees(self):
         with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"HOME": td}):
             tmp = Path(td).resolve()

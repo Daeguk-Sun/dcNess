@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import subprocess  # nosec B404
 import sys
 from datetime import datetime, timezone
@@ -459,27 +460,49 @@ def _approved_env(receipt: Mapping[str, Any], project_root: Path) -> dict[str, s
     return approved
 
 
-def _permission_paths(project: Path) -> tuple[Path, Path]:
+def _git_bytes(project: Path, *args: str) -> bytes:
+    result = subprocess.run(  # nosec B603 B607
+        ["git", "-C", str(project), *args],
+        stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=False,
+    )
+    if result.returncode or not result.stdout:
+        raise ValueError("Git 작업 폴더를 확인할 수 없습니다")
+    return result.stdout
+
+
+def _permission_paths(project: Path, *, create: bool = False) -> tuple[Path, Path]:
     main = project.resolve()
-    if (main / ".git").exists():
-        listing = subprocess.run(  # nosec B603 B607
-            ["git", "-C", str(main), "worktree", "list", "--porcelain", "-z"],
-            stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=False,
-        )
-        if listing.returncode:
-            raise ValueError("Git 작업 폴더를 확인할 수 없습니다")
-        # A .git pointer alone does not prove this checkout belongs to the repository.
-        registered = [
-            Path(os.fsdecode(field[len(b"worktree "):]))
-            for field in listing.stdout.split(b"\0")
-            if field.startswith(b"worktree ")
-        ]
-        if main in registered:
-            main = registered[0].resolve()
-    # A checkout can contain arbitrary settings. Only an explicit project decision
-    # creates the corresponding grant outside the worker's writable workspace.
-    info = main.stat()
-    key = hashlib.sha256(os.fsencode(main) + f":{info.st_dev}:{info.st_ino}".encode()).hexdigest()
+    raw = _git_bytes(main, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    common = Path(os.fsdecode(raw.removesuffix(b"\n"))).resolve(strict=True)
+    # A fresh Git directory can reuse both the checkout path and the old inode.
+    marker = common / "dcness-worker-id"
+    if create and not marker.exists():
+        try:
+            with marker.open("xb") as target:
+                target.write(secrets.token_hex(16).encode("ascii"))
+        except FileExistsError:
+            pass
+    if marker.is_symlink() or not marker.is_file():
+        raise ValueError("저장소 승인 식별자가 없습니다")
+    with marker.open("rb") as source:
+        identity = source.read(33)
+    if not re.fullmatch(b"[0-9a-f]{32}", identity):
+        raise ValueError("저장소 승인 식별자가 잘못됐습니다")
+
+    # A .git pointer alone does not prove this checkout belongs to the repository.
+    listing = _git_bytes(main, "worktree", "list", "--porcelain", "-z")
+    registered = [
+        Path(os.fsdecode(field[len(b"worktree "):]))
+        for field in listing.split(b"\0")
+        if field.startswith(b"worktree ")
+    ]
+    if main in registered:
+        main = registered[0].resolve()
+    key_data = hashlib.sha256(identity)
+    for path in (main, common):
+        info = path.stat()
+        key_data.update(os.fsencode(path) + f"\0{info.st_dev}:{info.st_ino}\0".encode())
+    key = key_data.hexdigest()
     directory = Path.home() / ".claude/plugins/data/dcness-dcness/worker-approvals"
     return main / ".claude/settings.local.json", directory / f"{key}.json"
 
@@ -541,12 +564,11 @@ def _saved_permissions(settings: Path, grant: Path) -> dict[str, str]:
 def _save_permissions(project: Path, approved: Mapping[str, str]) -> None:
     import fcntl
 
-    settings, grant = _permission_paths(project)
-    if settings.resolve() != settings:
-        raise ValueError("연결된 설정 파일에는 권한을 저장할 수 없습니다")
     if not (project / ".git").exists():
+        settings = project.resolve() / ".claude/settings.local.json"
         _merge_project_settings(settings, approved)
         return
+    settings, grant = _permission_paths(project, create=True)
     grant.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with grant.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -556,6 +578,8 @@ def _save_permissions(project: Path, approved: Mapping[str, str]) -> None:
 
 
 def _merge_project_settings(settings_path: Path, approved: Mapping[str, str]) -> None:
+    if settings_path.resolve() != settings_path:
+        raise ValueError("연결된 설정 파일에는 권한을 저장할 수 없습니다")
     if settings_path.exists():
         original = settings_path.read_bytes()
         try:
