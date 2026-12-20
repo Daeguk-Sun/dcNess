@@ -902,6 +902,26 @@ class CodexSandboxPermissionRetryTests(unittest.TestCase):
             settings.write_text('{"env":{"DCNESS_CODEX_WRITABLE_ROOTS":"/unapproved/root"}}')
             self.assertEqual(permission.project_permissions(other), {})
 
+    def test_saving_another_grant_keeps_roots_only_needed_by_linked_worktrees(self):
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"HOME": td}):
+            tmp = Path(td).resolve()
+            main, linked = tmp / "project", tmp / "linked"
+            subprocess.run(["git", "init", "-q", str(main)], check=True)
+            subprocess.run(
+                ["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
+                 "commit", "-q", "--allow-empty", "-m", "initial"], cwd=main, check=True,
+            )
+            subprocess.run(
+                ["git", "worktree", "add", "-q", "--detach", str(linked)], cwd=main, check=True,
+            )
+            cache = {permission.WRITABLE_ROOTS_ENV: str(main / "cache")}
+            network = {permission.NETWORK_ENV: "1"}
+            permission._save_permissions(linked, cache)
+            self.assertEqual(permission.project_permissions(main), {})
+            permission._save_permissions(main, network)
+            self.assertEqual(permission.project_permissions(main), network)
+            self.assertEqual(permission.project_permissions(linked), {**cache, **network})
+
     def test_retry_drops_unverified_environment_and_never_persists_once(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td).resolve()

@@ -507,6 +507,17 @@ def project_permissions(project: Path) -> dict[str, str]:
         settings, grant = _permission_paths(project)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return {}
+    allowed = _saved_permissions(settings, grant)
+    roots = [p for p in _roots(allowed) if _root_is_safe(Path(p), project)]
+    if roots:
+        allowed[WRITABLE_ROOTS_ENV] = os.pathsep.join(roots)
+    else:
+        allowed.pop(WRITABLE_ROOTS_ENV, None)
+    return allowed
+
+
+def _saved_permissions(settings: Path, grant: Path) -> dict[str, str]:
+    """Keep the repository grant independent of any one checkout's writable paths."""
     if not grant.is_file() or not settings.is_file() or settings.resolve() != settings:
         return {}
     try:
@@ -518,9 +529,7 @@ def project_permissions(project: Path) -> dict[str, str]:
         roots = [
             p
             for p in _roots(approved)
-            if p in _roots(saved)
-            and str(Path(p).resolve()) == p
-            and _root_is_safe(Path(p), project)
+            if p in _roots(saved) and str(Path(p).resolve()) == p
         ]
         if roots:
             allowed[WRITABLE_ROOTS_ENV] = os.pathsep.join(roots)
@@ -541,7 +550,7 @@ def _save_permissions(project: Path, approved: Mapping[str, str]) -> None:
     grant.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with grant.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        shared = _combine(project_permissions(project), approved)
+        shared = _combine(_saved_permissions(settings, grant), approved)
         _merge_project_settings(settings, approved)
         _atomic_write_json(grant, shared)
 
