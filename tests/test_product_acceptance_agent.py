@@ -153,7 +153,7 @@ class ProductAcceptanceAgentContractTests(unittest.TestCase):
             "텍스트 형식",
             "정렬, 폭",
             "행 높이",
-            "일치한 속성 / 불일치한 속성(목업 값 → 구현 값)",
+            "일치한 속성 / 불일치한 속성(목표값(목업)·현재값(구현))",
             "PASS 의 필수 근거",
             "불일치가 하나라도 있으면 `목업 불일치` gap 으로 분리하고 FAIL 한다",
             "사용자가 수용했다는 결정 근거",
@@ -162,7 +162,7 @@ class ProductAcceptanceAgentContractTests(unittest.TestCase):
 
     def test_prompt_reports_missing_mockup_states_and_seed_input_form_coverage(self) -> None:
         text = self.prompt.read_text(encoding="utf-8")
-        self.assertIn("증거가 없는 상태는 `화면 증거 부재` gap 으로 상태 이름과 함께 보고한다", text)
+        self.assertIn("첫 검수에서 모든 상태를 대조한다. 증거가 없는 상태는 화면 캡처나 시나리오 실행으로 직접 확보해 대조하고, 확보하지 못한 상태만 `화면 증거 부재` gap 으로 상태 이름과 함께 보고한다", text)
         self.assertIn("목업 프레임의 입력 형태(원본 데이터 형태)를 덮는지 확인한다", text)
         self.assertIn("`ux_integrity` 판정은 안전 영역 포함과 가림만 보므로", text)
         self.assertIn("화면·프레임별 시각 속성 일치/불일치 목록, 증거가 없는 목업 상태, 시드 입력 형태 확인 결과", text)

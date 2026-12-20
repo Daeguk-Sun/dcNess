@@ -25,6 +25,11 @@
 
 - 2026-11-12: 하위 탭(전체/부재중)은 목업의 왼쪽 정렬 짧은 탭 대신 화면 폭을 반씩 나누는 배치로 간다. 사용자가 구현 화면을 보고 직접 승인함.
 
+## 프로젝트 허용 오차
+
+- `docs/design.md`: 크기·간격은 목업 대비 1dp 이내 차이를 허용한다.
+- layout report(목록 좌우 여백만 잼): 목업 16dp → 구현 15.5dp
+
 ## 기타 증거
 
 - lint·build·unit test 모두 통과 (same-tree terminal evidence, frozen candidate identity 일치)

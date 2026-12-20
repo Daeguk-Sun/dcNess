@@ -88,7 +88,7 @@ class AcceptanceSkillContractTests(unittest.TestCase):
         for text in (skill, routing):
             self.assertIn("텍스트 형식, 정렬·폭, 행 높이·간격", text)
             self.assertIn("시각 속성 일치/불일치 목록", text)
-            self.assertIn("사용자 수용 근거가 없는 한 `목업 불일치` gap", text)
+            self.assertIn("사용자 수용 근거가 없고 값으로 허용 오차 안임을 확인하지 않은 한 `목업 불일치` gap", text)
             self.assertIn("목업 프레임의 입력 형태", text)
             self.assertIn("`검수 증거 부족` gap", text)
 
