@@ -115,7 +115,7 @@ prompt에는 다음만 둔다.
 
 - 현재 impl task path
 - target issue AC snapshot pointer
-- 확정된 사용자 선택이 있으면 그 선택 한 줄
+- 이번 task에 필요한 기존 결정 중 이전 요약에 없는 내용 한 줄
 - 진본에 없는 scope/test 제약
 
 과거 transcript, review/close 절차, provider 설명, worktree 경로, `[PREVIOUS_TASKS]`를 복사하지 않는다. wrapper가 worktree와 이전 task 요약을 동적으로 합성한다. chain이 `FALLBACK_TO_CLAUDE_MAIN`으로 끝났을 때만 chain이 출력한 `CHAIN CONTEXT` 블록을 build-worker prompt에 그대로 넣는다. 구현 방법·assert 방식·알고리즘을 처방하지 않는다.
@@ -226,7 +226,7 @@ SUMMARY
 
 ## 질문 budget과 안전
 
-관련 코드 선택, scope 오타, 일반 test/lint 실패, timeout/empty prose, 같은 workspace recovery는 묻지 않는다. 제품 의미·새 권한·hard boundary·데이터 파괴·복구 한도 소진·merge 승인만 묻는다. 진행 중 들어온 새 수정 지시는 [`/impl` 작업 중 새 수정 지시](../impl/impl-routing.md#작업-중-새-수정-지시) 기준으로 묻지 않고 범위를 판단한다.
+합의한 결과와 허용 범위 안에서는 [메인이 구현·검증 방법과 복구를 결정한다](impl-loop-routing.md#메인의-판단). 제품 의미·새 권한·hard boundary·데이터 파괴·merge 승인만 묻는다. 복구 한도를 소진하면 중단하고 보고한다. 진행 중 들어온 새 수정 지시는 [`/impl` 작업 중 새 수정 지시](../impl/impl-routing.md#작업-중-새-수정-지시) 기준으로 묻지 않고 범위를 판단한다.
 
 - hard boundary 자동 확대, `tdd-exempt`, provider 간 dirty diff 인계 금지
 - build-worker의 push/PR/merge/issue mutation 금지

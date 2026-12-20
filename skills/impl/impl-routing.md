@@ -94,7 +94,7 @@ UI 기준: 신규 시각 구조 — 목업 선행 권장, 사용자가 생략 �
 
 | 단계 | 결론 → 다음 |
 |---|---|
-| headless `build-worker` (chain exit 76) | chain 이 `IMPLEMENTATION_NOT_COMPLETED conclusion=<enum>` 으로 결론을 노출한다. 완료로 넘기지 않는다. `TESTS_FAIL` → 같은 provider build-worker rework([재시도 판단](#재시도-판단)) · `SPEC_GAP_FOUND` → design-doc 보강 또는 사용자 위임 · `VALIDATION_BLOCKED` + `permission_required` → `/impl-loop` 와 같은 사용자 sandbox 승인 선택 후 Codex 1회 제한 재시도, permission receipt 없음 → 메인이 같은 worktree cwd 에서 worker 검증 명령 실행, exit 0 이면 PASS 동일 · `IMPLEMENTATION_ESCALATE` → 사용자 위임 |
+| headless `build-worker` (chain exit 76) | chain 이 `IMPLEMENTATION_NOT_COMPLETED conclusion=<enum>` 으로 결론을 노출한다. 완료로 넘기지 않는다. `TESTS_FAIL` → 같은 provider build-worker rework([재시도 판단](#재시도-판단)) · `SPEC_GAP_FOUND` / `IMPLEMENTATION_ESCALATE` → [메인의 판단](../impl-loop/impl-loop-routing.md#메인의-판단) · `VALIDATION_BLOCKED` + `permission_required` → `/impl-loop` 와 같은 사용자 sandbox 승인 선택 후 Codex 1회 제한 재시도, permission receipt 없음 → 메인이 같은 worktree cwd 에서 worker 검증 명령 실행, exit 0 이면 PASS 동일, 실패하면 [메인의 판단](../impl-loop/impl-loop-routing.md#메인의-판단) |
 | direct `impl-validator` | `PASS` → commit/PR/CI · target issue가 있으면 AC close audit · `FAIL`(`[spec-gap]` 또는 `[quality-gap]`) → 같은 구현 owner가 root-cause 수정 + test 재통과 + impl-validator 재호출([재시도 판단](#재시도-판단)) |
 | design-doc `impl-validator` | `PASS` → commit/PR/CI · `FAIL`(`[spec-gap]` 포함) → 같은 구현 owner가 로직 수정 · `FAIL`(`[quality-gap]`만) → 같은 owner가 polish 수정 · 이후 test 재통과 + impl-validator 재호출([재시도 판단](#재시도-판단)) |
 

@@ -407,15 +407,14 @@ validator (`impl-validator` / `architecture-validator`) 의 FAIL finding은 근�
 
 ### yolo 모드
 
-발화에 `yolo` / `auto` / `끝까지` / `막힘 없이` / `다 알아서` 키워드 시 ON — 평소 사용자 위임할 신호를 자동 진행한다. yolo↔비-yolo 케이스별 동작은 cross-cutting 운전 규칙이라 본 문서가 SSOT (각 `<skill>-routing.md` 의 enum→호출 매핑과 별개):
+`/impl`과 `/impl-loop`에서는 발화와 무관하게 [메인이 구현과 검증 중 생긴 문제를 처리한다](../../skills/impl-loop/impl-loop-routing.md#메인의-판단). 아래 표와 `auto-resolve`는 적용하지 않는다.
+
+다른 작업은 발화에 `yolo` / `auto` / `끝까지` / `막힘 없이` / `다 알아서`가 있으면 yolo 모드로 진행한다.
 
 | 상황 | 비-yolo | yolo |
 |---|---|---|
 | soft `*_ESCALATE` / `AMBIGUOUS` | 사용자 위임 | `auto-resolve` 적용 |
 | `SPEC_GAP_FOUND` | 사용자 위임 | module-architect (보강 케이스) 재진입 — 수렴 여부로 계속·중단 판단 |
-| `TESTS_FAIL` / impl-validator `FAIL` | 재시도 — 횟수가 아니라 수렴 여부로 계속·중단 판단 | 동일 |
-| build-worker `TESTS_FAIL` | build-worker rework — 수렴 여부로 계속·중단 판단 | 동일 — 새 context window 가능 |
-| impl-validator `FAIL` | 사용자 위임 또는 root-cause 수정 | root-cause 수정 + 재리뷰 — 수렴하지 않으면 yolo 여도 사용자 위임 |
 | 승인-gated 산출물 최종 승인 (`/design`, `/ux`) | 사용자 승인 | 동일 (yolo 우회 X) |
 | Step 7 주의사항 (NICE TO HAVE only, MUST FIX 0) | 사용자 위임 | 7a 자동 |
 | 중대 차단 룰 | hard safety | hard safety (yolo 우회 X) |
