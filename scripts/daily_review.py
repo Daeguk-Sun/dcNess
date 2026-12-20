@@ -26,6 +26,7 @@ STATE = DEFAULT_PROJECTS_FILE.parent / "daily-review"
 NONE = "결론: 없음"
 RUN = re.compile(r"(?<![A-Za-z0-9_])run-[0-9a-f]{8}(?![A-Za-z0-9_])")
 PRIVATE = re.compile(
+    r"""(?:password|passphrase|passwd|secret|credential|token|api[_-]?key|비밀번호|비밀키)['"\s]*[:=]|"""
     r"@|://|/Users/|/home/|/private/|/tmp/|~/|\.\./|\\\\|<|>|"
     r"(?:gh[pousr]_|github_pat_|sk-|AKIA|Bearer\s)\S+|[a-zA-Z0-9_+/=-]{40,}|"
     r"\b(?:\d{1,3}\.){3}\d{1,3}\b|\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b",
@@ -152,10 +153,13 @@ def collect_run(log, session, seen, out):
         ]
         if lines and re.fullmatch(
             r"(?:impl-validator|architecture-validator|product-acceptance)"
-            r"(?:-(?:retry|STORY_ACCEPTANCE|EPIC_ACCEPTANCE|[0-9]+))*\.md",
+            r"(?:-(?:retry|epic-batch|CODE_VALIDATION|STORY_ACCEPTANCE|EPIC_ACCEPTANCE|[0-9]+))*\.md",
             name,
         ):
             evidence.append(f"{name} · " + " · ".join(lines[-2:]))
+    telemetry = run / "guard-telemetry.jsonl"
+    if telemetry.exists():
+        copy_file(telemetry, out / telemetry.name)
     logs = run / "headless-logs"
     if logs.is_dir() and not logs.is_symlink():
         for source in logs.glob("*.log"):
@@ -251,6 +255,12 @@ def publish(title, body, preview=False):
         ).strip()
 
 
+def save(record, data):
+    staged = record.with_suffix(".tmp")
+    staged.write_text(json.dumps(data, ensure_ascii=False))
+    staged.replace(record)
+
+
 def run(registry, state, preview=False):
     projects = _load_projects(registry)
     if not projects:
@@ -260,10 +270,24 @@ def run(registry, state, preview=False):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         record = state / "processed.json"
         prior = json.loads(record.read_text()) if record.exists() else {"seen": [], "titles": []}
+        # Recover an interrupted GitHub write before adding the next day's inputs.
+        pending = state / "publishing.json"
+        history = None
+        if pending.exists():
+            batch = json.loads(pending.read_text())
+            history = issues()
+            if any(batch["marker"] in (i.get("body") or "") for i in history):
+                prior["seen"] = sorted(set(prior["seen"]) | set(batch["inputs"]))
+                if batch["title"] not in prior["titles"]:
+                    prior["titles"].append(batch["title"])
+                if not preview:
+                    save(record, prior)
+                    pending.unlink()
         inputs = collect(projects, set(prior["seen"]), Path(tmp))
         if not inputs:
             return "새로 완료된 실행이 없습니다."
-        history = issues()
+        if history is None:
+            history = issues()
         titles = set(prior["titles"]) | {i["title"] for i in history}
         marker = "<!-- dcness-daily:" + digest("".join(sorted(inputs)).encode()) + " -->"
         # A previous publication may have succeeded before the local state was saved.
@@ -272,17 +296,18 @@ def run(registry, state, preview=False):
             prior["titles"].append(posted["title"])
         answer = NONE if posted else analyze(Path(tmp), sorted(titles))
         result = f"{len(inputs)}건 분석. 새 후보가 없습니다."
-        if answer != NONE:
+        if not answer or answer.splitlines()[-1].strip() != NONE:
             title, body = proposal(answer, inputs, projects)
             key = title_key(title)
             if key not in {title_key(t) for t in titles}:
+                if not preview:
+                    save(pending, {"marker": marker, "inputs": list(inputs), "title": title})
                 result = publish(title, body + "\n\n" + marker, preview)
                 prior["titles"].append(title)
         if not preview:
             prior["seen"].extend(inputs)
-            staged = state / "processed.tmp"
-            staged.write_text(json.dumps(prior, ensure_ascii=False))
-            staged.replace(record)
+            save(record, prior)
+            pending.unlink(missing_ok=True)
         return result
 
 

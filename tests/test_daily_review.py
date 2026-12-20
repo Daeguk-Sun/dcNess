@@ -111,6 +111,8 @@ class DailyReviewTest(unittest.TestCase):
             "a@b.com",
             "https://private.test",
             "@somebody",
+            "password=short-secret",
+            '{"api_key":"small"}',
         ):
             self.model.return_value = self.draft + " " + tail
             with self.assertRaises(ValueError):
@@ -162,3 +164,48 @@ class DailyReviewTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.go()
         self.publish.assert_not_called()
+
+    def test_editor_explains_no_candidate(self):
+        self.model.return_value = "이미 등록된 문제입니다.\n결론: 없음"
+        self.go()
+        self.go()
+        self.model.assert_called_once()
+        self.publish.assert_not_called()
+
+    def test_resume_publication_even_if_another_run_finished(self):
+        import shutil
+
+        self.publish.side_effect = TimeoutError
+        with self.assertRaises(TimeoutError):
+            self.go()
+        _, body, _ = self.publish.call_args.args
+        self.issues.return_value = [{"title": "renamed", "body": body}]
+        shutil.copytree(self.run, self.run.with_name("run-98765432"))
+
+        def check(folder, titles):
+            self.assertEqual([item.name for item in folder.iterdir()], ["run-98765432"])
+            return daily.NONE
+
+        self.model.side_effect = check
+        self.go()
+        self.assertEqual(self.model.call_count, 2)
+        self.publish.assert_called_once()
+        self.assertFalse((self.state / "publishing.json").exists())
+
+    def test_mode_review_and_guard_telemetry(self):
+        name = "impl-validator-CODE_VALIDATION-1.md"
+        self.prose.rename(self.run / name)
+        self.events[1]["prose_file"] = name
+        self.save()
+        telemetry = self.run / "guard-telemetry.jsonl"
+        telemetry.write_text('{"kind":"blocked"}')
+
+        def check(folder, titles):
+            self.assertEqual(
+                next(folder.rglob(telemetry.name)).read_bytes(), telemetry.read_bytes()
+            )
+            return self.draft
+
+        self.model.side_effect = check
+        self.go()
+        self.assertIn(name, self.publish.call_args.args[1])
