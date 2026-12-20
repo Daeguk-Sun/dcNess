@@ -99,6 +99,8 @@ HELPER="$PLUGIN_ROOT/scripts/dcness-helper"
 
 ### 격리 review
 
+리뷰 지적을 고칠 때는 [수정 중간 단계의 테스트 범위](../../docs/plugin/agents/_shared/rerun-judgment.md#수정-중간-단계의-테스트-범위)에 따라 검사합니다. 재리뷰를 요청할 때는 이번 수정의 검사 범위와 근거, 실행한 명령과 종료 코드를 함께 넘깁니다. 같은 변경분과 검사 조건에서 구현 담당자가 이미 실행한 검사는 그 결과를 넘깁니다.
+
 설정된 chain이 아니라 terminal receipt의 실제 구현 성공 provider의 반대 진영을 기본 review provider로 resolve한다. Codex 구현이면 Claude review, Claude 구현이면 Codex review다. Codex reviewer가 불가하면 Claude로 폴백하고 이유를 기록한다. validator는 read-only다. headless validator 출력에 `UNTRACKED_REMAINING`·`UNTRACKED_REMOVED` 목록이 있으면 결과를 쓰기 전에 파일마다 판단한다. 검증 명령이 만든 빌드 도구 산출물이면 경로·근거·`.gitignore` 보강 권고를 보고하고 진행하며, 그 밖의 파일은 사용자에게 넘긴다(기준: [`loop-procedure.md`](../../docs/plugin/loop-procedure.md) 의 "headless validator 의 작업 공간 검사" 단락). MUST FIX가 있으면 실제 구현 provider와 동일한 build-worker가 root-cause 수정하고 그 수정이 닿는 gate를 재실행한다. 수정 build-worker는 task loop와 같은 state로, mode 없이 `--rework`로 시작한다. chain은 모든 task가 completed(`action=done`)일 때만 마지막 task run에 새 build-worker step을 열고, 그 step의 쓰기 범위는 chain task 전체 `### 수정 허용` 합집합이다. 마감 run에는 candidate·`acceptance_required`·`journey_deferred` 같은 마감 상태가 있으므로 `end-run`으로 닫고 새 run을 열지 않는다. 마지막 task run은 chain 출력의 `DCNESS_RUN_ID=<rid>`를 앞에 붙여 지정한다. 지정하지 않으면 chain은 run을 추측하지 않고 새 run도 만들지 않으며 열린 run 후보를 보여 주고 멈춘다. 같은 run의 validator·acceptance step, `journey-deferred`, `end-run`에도 같은 값을 붙인다. validator wrapper 출력 끝에 `NOT RECORDED`가 있으면 결과가 run에 기록되지 않아 마감 근거가 아니므로 같은 값을 붙여 다시 실행한다. `begin-step`을 먼저 부르거나 `--chain-state`를 빼지 않는다.
 
 ```bash
@@ -134,7 +136,7 @@ local-only/ignored Root는 code PR에 강제 포함하지 않고 canonical local
 
 ## 마감 검사와 push
 
-마감 검사에는 프로젝트 전체 test·lint·build 가 포함됩니다. build-worker 와 작업별 검사는 이 검사를 대신하지 않습니다. 첫 리뷰 전이든 리뷰 수정 뒤든, 최종 커밋에서 재사용할 수 있는 전체 검사 성공 기록이 없으면 이 절차로 1회 실행합니다.
+마감 검사에는 프로젝트 전체 test·lint·build 가 포함됩니다. build-worker 와 작업별 검사는 이 검사를 대신하지 않습니다. impl-validator가 PASS한 뒤 최종 커밋에서 재사용할 수 있는 전체 검사 성공 기록이 없으면 제품 검수 전에 이 절차로 한 번 실행합니다.
 
 최종 커밋을 확정한 뒤 필수 검사와 `.dcness/lint-build-test.sh`의 명령, 옵션, 대상 모듈과 범위를 비교합니다. 스크립트가 없으면 기존 필수 검사를 모두 실행합니다. 스크립트에 없는 검사와 범위가 다른 검사도 별도로 실행합니다.
 
