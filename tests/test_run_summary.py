@@ -119,21 +119,21 @@ class RunSummaryRetentionTests(unittest.TestCase):
         self.base.mkdir(parents=True)
         path = self.base / "run-summaries.jsonl"
 
-        def snapshot(*values):
+        def snapshot(ts, *values):
             return json.dumps({
                 "kind": "run_summary", "session_id": SID, "run_id": RID,
                 "steps": [
-                    {"agent": "impl-validator", "mode": None, "ts": "", "conclusion": value}
+                    {"agent": "impl-validator", "mode": None, "ts": ts, "conclusion": value}
                     for value in values
                 ],
             })
 
-        path.write_text(
-            "\n".join([snapshot("FAIL", "PASS"), snapshot("BAD", "TESTS_FAIL"), snapshot("", "")]),
-            encoding="utf-8",
-        )
-        steps = _read_run_summaries(self.project)[SID, RID]["steps"]
-        self.assertEqual([s["conclusion"] for s in steps], ["FAIL", "PASS"])
+        for ts in ("", None):
+            with self.subTest(ts=ts):
+                rows = [snapshot(ts, "FAIL", "PASS"), snapshot(ts, "BAD", "TESTS_FAIL"), snapshot(ts, "", "")]
+                path.write_text("\n".join(rows), encoding="utf-8")
+                steps = _read_run_summaries(self.project)[SID, RID]["steps"]
+                self.assertEqual([s["conclusion"] for s in steps], ["FAIL", "PASS"])
 
     def test_deleted_run_dir_stays_in_scorecard_through_summary(self) -> None:
         run_dir = self._run()

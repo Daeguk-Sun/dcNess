@@ -116,10 +116,9 @@ def _restore_conclusions(record: dict[str, Any], history: dict[tuple, str]) -> N
         step for step in steps
         if isinstance(step, dict)
         and isinstance(step.get("agent"), str) and step["agent"]
-        and isinstance(step.get("ts"), str)
-        and (step.get("mode") is None or isinstance(step["mode"], str))
+        and all(step.get(k) is None or isinstance(step[k], str) for k in ("mode", "ts"))
     ]
-    keys = _step_keys([(s["agent"], s.get("mode"), s["ts"]) for s in entries])
+    keys = _step_keys([(s["agent"], s.get("mode"), s.get("ts")) for s in entries])
     for key, step in zip(keys, entries):
         value = step.get("conclusion")
         if value == "" and key in history:
