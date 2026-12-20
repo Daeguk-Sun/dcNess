@@ -64,7 +64,7 @@ step 3의 consolidate 여부는 [`git-spec.md#분할-판정`](../../docs/plugin/
 ### journey
 
 - 수렴 대상 journey 중 build-worker의 `JOURNEY_ENV_PREFLIGHT`가 확실한 환경 미충족을 보고한 것이 있는지 task loop가 진행 뷰에 남긴 판정에서 확인한다. 진행 뷰에 없으면 해당 task의 worker 보고에서 다시 읽고, 그것도 없으면 미충족 보고가 없었던 것으로 본다.
-- 확실한 미충족이 있으면 수렴을 시작하기 전에 `환경 먼저 준비 / 해당 journey 검수 분리` 중 하나를 사용자에게 1회 확인한다. 구현은 이미 착지해 있으므로 이 확인은 구현을 되돌리지 않는다. 분리를 택하면 그 `journey_id`를 `"$PLUGIN_ROOT/scripts/dcness-helper" journey-deferred record --journey-id <id>`로 현재 run 상태에 기록한다. 대화 맥락에만 두면 세션이 바뀔 때 유실되고, 실행된 적 없는 journey가 덮는 수용 기준이 통과한 것으로 집계된다. 같은 run에서 같은 journey의 환경 처분을 다시 묻지 않는다.
+- 미충족 보고가 있으면 작업자의 최신 실행 기록과 현재 허용된 준비 방법을 확인한다. 준비됐거나 자동 준비가 가능하면 수렴을 진행한다. 메인 환경에서 보인다는 이유로 작업자도 접근할 수 있다고 판단하지 않는다. 여전히 준비할 수 없을 때만 수렴을 시작하기 전에 `환경 먼저 준비 / 해당 journey 검수 분리` 중 하나를 사용자에게 1회 확인한다. 구현은 이미 착지해 있으므로 이 확인은 구현을 되돌리지 않는다. 분리를 택하면 그 `journey_id`를 `"$PLUGIN_ROOT/scripts/dcness-helper" journey-deferred record --journey-id <id>`로 현재 run 상태에 기록한다. 대화 맥락에만 두면 세션이 바뀔 때 유실되고, 실행된 적 없는 journey가 덮는 수용 기준이 통과한 것으로 집계된다. 같은 run에서 같은 journey의 환경 처분을 다시 묻지 않는다.
 - 이후 판정 입력은 `journey-deferred list`가 돌려주는 저장된 목록이다. 진행 뷰와 worker 프롬프트에 목록을 계속 노출하되, 그 값의 출처는 대화 맥락이 아니라 run 상태다. 조회가 실패하면 빈 목록으로 간주하지 않고 그 자리에서 멈춘다 — 기록 없음과 읽지 못함은 다른 상태다.
 - `journey_deferred`가 아닌 자동 journey만 `JOURNEY_CONVERGENCE`를 실행한다. 실행은 `dcness-product-journey run --config <매니페스트>` 러너로 하며, 대본을 직접 실행한 PASS 는 수렴 PASS 로 인정하지 않는다.
 - 수렴 build-worker는 task loop와 같은 state로 시작한다. 모든 task가 completed(`action=done`)일 때만 chain이 마지막 task run에 `build-worker JOURNEY_CONVERGENCE` step을 연다. `begin-step`을 먼저 부르거나 `--chain-state`를 빼지 않는다.
@@ -87,7 +87,7 @@ HELPER="$PLUGIN_ROOT/scripts/dcness-helper"
   --acceptance-required
 ```
 
-- 수렴 build-worker가 non-PASS로 끝난 뒤 사용자가 수렴 재개를 고르면, 같은 명령에 `--rework --resume-provider <직전 수렴 provider>`를 붙여 같은 run에 새 수렴 step을 연다. `journey_deferred`처럼 run에 저장된 마감 상태를 잃으므로 run을 닫고 새로 열지 않는다. 그 run을 이어 쓸 수 없는 세션에서는 chain이 새 run을 만들지 않고 멈춘다.
+- 수렴 build-worker가 non-PASS로 끝난 뒤 수렴을 재개할 때는, 같은 명령에 `--rework --resume-provider <직전 수렴 provider>`를 붙여 같은 run에 새 수렴 step을 연다. `journey_deferred`처럼 run에 저장된 마감 상태를 잃으므로 run을 닫고 새로 열지 않는다. 그 run을 이어 쓸 수 없는 세션에서는 chain이 새 run을 만들지 않고 멈춘다.
 - 첫 실행 PASS이고 실행 폴더 용량이 정상이면 끝내고, 실패하거나 실행 폴더 안에서 도구 캐시가 확인되면 실행 → 관찰 → 배관 수정 → 재실행한다. 판단 기준은 [build-worker 수렴 지침](../../docs/plugin/agents/build-worker/build-worker-agent.md#journey_convergence)이다.
 - 시나리오 매니페스트이면 재실행은 `--scenario`로 실패한 시나리오만 한다. 수렴 PASS 전에 이미 통과한 다른 시나리오를 다시 실행할지는 build-worker가 이번 수정이 그 시나리오에 닿는지 읽고 정하며, 다시 실행하지 않은 시나리오는 근거 실행과 이유를 남긴다. 실패한 전체 실행 안에서 통과한 시나리오도 그 시나리오의 가장 최근 결과이면 근거가 된다. 부분 실행 receipt는 전체 실행 receipt가 아니다.
 - story-local production 수정은 해당 story branch에 commit하고 downstream branch를 restack한다.
@@ -95,7 +95,7 @@ HELPER="$PLUGIN_ROOT/scripts/dcness-helper"
 - `journey_deferred`는 수렴·sealed journey 실행 비발동이며 종료 조건의 수렴 PASS Must 비대상이다. 해당 issue에 `Closes`를 붙이지 않는다.
 - 수렴 반복은 횟수로 멈추지 않는다. build-worker가 [`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md) 기준으로 매 실행 전에 직전 실행과 무엇이 다른지 답하고, 같은 신호가 반복되면 신호 자체를 먼저 의심하며, 새 정보가 나오지 않거나 누적 비용이 얻는 정보보다 크면 멈춘다. 러너가 출력하는 누적 실행 횟수·시간·직전 신호와의 동일 여부가 그 판단의 재료다.
 - 서로 다른 실패가 이전 실패를 고친 뒤 순차 노출되면 진전이다. 이 경우에도 누적 비용은 계속 보고 판단한다.
-- build-worker가 멈추면 커밋을 보존하고, 시도한 것·관측한 신호·남은 가설·누적 실행 횟수와 시간을 사용자에게 보고한 뒤 `수렴 재개 / production만 착지하고 journey 분리 / run 폐기` 중 사용자 처분을 받는다. production만 착지하면 human verification/follow-up으로 남기고 issue를 닫지 않는다.
+- build-worker가 멈추면 커밋을 보존하고 [메인이 원인을 판단한다](impl-loop-routing.md#메인의-판단). 허용 범위에서 원인을 해결하면 바로 수렴을 재개한다. 사용자 결정이나 승인이 필요하거나 복구를 중단한 경우에만 시도한 것·관측한 신호·남은 가설·누적 실행 횟수와 시간을 보고하고 `수렴 재개 / production만 착지하고 journey 분리 / run 폐기` 중 사용자 처분을 받는다. production만 착지하면 human verification/follow-up으로 남기고 issue를 닫지 않는다.
 
 ### 격리 review
 
@@ -158,7 +158,7 @@ impl-validator는 계획 대비 구현 정합과 merge candidate diff 위험을 
 
 product-acceptance는 candidate identity가 일치하는 lint/build/unit-test terminal evidence를 소비하고 정상 경로에서 동일 full unit suite를 다시 실행하지 않는다. `JOURNEY_CONVERGENCE` receipt는 직전 통과 기록으로 product-acceptance에 넘긴다. product-acceptance는 그 기록을 그대로 최종 판정으로 삼지 않고, 그 실행의 커밋과 final tip 사이의 변경분이 journey에 닿는지 읽은 뒤 다시 실행할지 정한다.
 
-auto-fixable gap은 PRD/Story AC 미충족, 검수 증거 부족, smoke 실패, mock-only green/동작 증거 부족, 화면 증거 부재, 구현으로 닫히는 목업 불일치, 사용자 동선 부적합/내부 계약 노출이다. 설계 결함, 범위 재정의, 사용자/UX 선택, 보안·권한·데이터 위험은 비자동 gap으로 사용자에게 넘긴다.
+auto-fixable gap은 PRD/Story AC 미충족, 검수 증거 부족, smoke 실패, mock-only green/동작 증거 부족, 화면 증거 부재, 구현으로 닫히는 목업 불일치, 사용자 동선 부적합/내부 계약 노출이다. 설계 결함도 [메인의 판단](impl-loop-routing.md#메인의-판단)에 따른다. 범위 재정의, 사용자/UX 선택, 보안·권한·데이터 위험은 사용자에게 넘긴다.
 
 ## 대표 사용자 흐름과 Epic 결과 요약
 
@@ -194,7 +194,7 @@ sealed product acceptance가 끝나면 원시 집계 대신 Epic 결과 요약�
 
 요약이 돌려주는 대표 흐름 결과·확인한 완료 기준·Epic 종료 가능 여부에, 이번 마감에서 모은 전체 Story AC 증거 상태, 회귀 결과, 남은 사람 확인, 남은 gap을 같은 제품 언어로 덧붙여 한 번에 보고한다. 사용자가 내부 명령을 직접 실행하거나 내부 지표를 해석해야 하는 상태로 넘기지 않는다.
 
-Epic 종료 가능이 아니면 close를 보류하고, 막은 이유마다 어느 Story의 어느 AC가 남았는지와 다음 구현 경로를 함께 제시한다. 코드로 닫히는 gap은 same implementation owner의 root-cause 수정으로, 설계·범위·사용자 선택이 걸린 gap은 `/design --revise` 또는 사용자 처분으로 보낸다. 실제 제품 확인 FAIL이나 미해소 product-acceptance gap이 남은 Epic은 close candidate가 아니다.
+Epic 종료 가능이 아니면 close를 보류하고, 막은 이유마다 어느 Story의 어느 AC가 남았는지와 다음 구현 경로를 함께 제시한다. 남은 문제는 [마감 복구 절차](#마감-복구와-증거-invalidation)에 따라 처리한다. 실제 제품 확인 FAIL이나 미해소 product-acceptance gap이 남은 Epic은 close candidate가 아니다.
 
 ## 마감 복구와 증거 invalidation
 
@@ -205,7 +205,7 @@ Epic 종료 가능이 아니면 close를 보류하고, 막은 이유마다 어�
 
 재리뷰와 재검수는 횟수로 멈추지 않는다. `impl-validator FAIL → root-cause 수정 → 재리뷰`와 `product-acceptance auto-fixable gap → rework → 재검수`를 다시 돌리기 전에 메인은 [`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md#검증-지적이-반복될-때) 기준으로 수렴 여부를 읽고, 멈추면 [멈출 때의 보고](../../docs/plugin/agents/_shared/rerun-judgment.md#멈출-때의-보고)대로 알린다. 재검수 지시에 판정 항목(이전에 대조하지 않은 화면의 목업 대조 등)을 추가해야 하면 그 항목과 이유만 명시하고, 증거를 얻는 방법은 product-acceptance 가 [판정 항목 선택 기준](../../docs/plugin/agents/_shared/rerun-judgment.md#다시-볼-판정-항목을-고른다)으로 정하게 둔다.
 
-비자동 acceptance gap, 설계·AC 충돌, `ESCALATE`는 사용자에게 넘긴다. 그중 마감 PR 밖의 별도 작업으로 넘기는 gap 은 [`acceptance-routing.md` Gap 처리](../acceptance/acceptance-routing.md#gap-처리)의 등록 규칙(묻지 않고 `/to-issue` 등록, 공개 위험 gap 예외, 사용자 거부 시 보고만)을 따른다.
+설계·AC 충돌이나 `ESCALATE`도 [메인이 근거를 대조해 판단한다](impl-loop-routing.md#메인의-판단). 마감 PR 밖의 별도 작업으로 넘기는 gap 은 [`acceptance-routing.md` Gap 처리](../acceptance/acceptance-routing.md#gap-처리)의 등록 규칙(묻지 않고 `/to-issue` 등록, 공개 위험 gap 예외, 사용자 거부 시 보고만)을 따른다.
 
 ## 완료 기준 실행 기록 게시
 
@@ -227,7 +227,7 @@ node "$PLUGIN_ROOT/scripts/check_issue_body.mjs" \
   --require-complete
 ```
 
-미충족·미체크 typed AC, 다시 본 확인의 실패, acceptance FAIL, Cartography freshness 미해소가 있으면 최초 PR이나 merge를 금지한다. 다시 본 뒤에도 사용자가 결정할 항목은 체크하지 않고 `human verification 대기`로 보고한다. 실행하지 못한 확인은 시도한 방법과 필요한 권한·환경을 함께 보고하고, 같은 대기처럼 merge 전에 멈춘다.
+미충족·미체크 typed AC, 다시 본 확인의 실패, acceptance FAIL, Cartography freshness 미해소가 있으면 최초 PR이나 merge를 금지한다. 다시 본 뒤에도 사용자가 결정할 항목은 체크하지 않고 `human verification 대기`로 보고한다. 검증이 실패하거나 실행되지 않으면 [메인이 원인을 판단해 복구하고 다시 확인한다](impl-loop-routing.md#메인의-판단). 그래도 실행할 수 없으면 시도한 방법과 필요한 권한·환경을 보고하고 merge 전에 멈춘다.
 
 ## PR stack과 merge
 

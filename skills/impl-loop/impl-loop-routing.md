@@ -3,11 +3,15 @@
 > **Status**: ACTIVE
 > **Scope**: `/impl-loop` worker 시작부터 모든 task completed 전까지의 실패·복구·다음 task 분기를 정한다. completed 이후 review·acceptance·PR 분기는 [`impl-loop-finish.md`](impl-loop-finish.md)가 소유한다. 진행 절차는 [`SKILL.md`](SKILL.md).
 
-## 읽는 법
+## 메인의 판단
 
-agent 는 결론 줄에 결과 값을 쓰고, 본문에 사유를 적는다. 메인 Claude 가 prose 를 읽고 아래 매핑으로 다음 행동을 정한다. 이 문서는 결론 줄을 받은 뒤의 분기 판단을 돕는다. prose 가 모호하면 사용자에게 위임한다.
+`/impl`과 `/impl-loop`에서 합의한 결과를 달성하는 방법은 별도 위임 없이 메인이 정한다. 작업자가 멈추거나 보고가 모호하면 관련 명세·완료 기준·앞선 결정과 실패 근거를 대조한다.
 
-분기 규칙은 skill 이 소유한다. agent 는 결론만 내고, 그 결론이면 다음 누구를 호출하는지는 본 문서가 정한다.
+- 기존 요구사항으로 답이 정해지면 메인이 빠진 지시를 보완한다. 설계 자체를 고쳐야 하면 해당 부분만 `module-architect`에 맡기고 필요한 설계 검증을 거쳐 같은 작업을 재개한다.
+- 검증이 실패하면 합의한 동작과 어긋난 쪽을 찾아 담당자가 고치고 영향을 받은 범위를 다시 검증하게 한다. 통과시키려고 완료 기준을 낮추지 않는다.
+- 다음 작업에는 기존 요약에 없는 결정과 제약 중 그 작업에 필요한 것만 전달한다.
+
+명세가 비어 있어도 구현 방법만 달라지면 묻지 않는다. 근거를 확인해도 제품 동작이나 범위를 새로 정해야 할 때만 그 선택을 묻는다. 필수 승인과 [복구 중단 조건](#escalate-처리)은 그대로 지킨다.
 
 ## 분기 그래프
 
@@ -15,13 +19,15 @@ agent 는 결론 줄에 결과 값을 쓰고, 본문에 사유를 적는다. 메
 flowchart TB
   START[one-shot chain launch] --> BW[build-worker: task read → conditional JOURNEY_ENV_PREFLIGHT → TDD]
   BW -->|PASS + local commit sha| MARK[dcness-story-runner mark completed]
-  BW -->|SPEC_GAP_FOUND| REWORK[design-doc 보강 또는 사용자 위임]
+  BW -->|SPEC_GAP_FOUND| REWORK[메인의 판단]
   BW -->|TESTS_FAIL| RETRY[build-worker rework]
   BW -->|VALIDATION_BLOCKED + permission_required| APPROVAL[사용자 sandbox 승인 선택]
   APPROVAL -->|once 또는 project| PRETRY[Codex workspace-write 제한 재시도 1회]
   APPROVAL -.->|deny / 안전한 root 없음| USER
-  PRETRY -->|PASS| MARK
-  PRETRY -.->|반복 거부 / 실패| USER
+  PRETRY -->|PASS + local commit sha| MARK
+  PRETRY -->|TESTS_FAIL| RETRY
+  PRETRY -->|SPEC_GAP_FOUND 또는 IMPLEMENTATION_ESCALATE| REWORK
+  PRETRY -.->|반복 거부 또는 권한 재시도 불가| USER
   BW -->|VALIDATION_BLOCKED + permission receipt 없음| GATE[메인 게이트 대행 실행]
   GATE -->|exit 0| MARK
   GATE -->|fail| RETRY
@@ -31,12 +37,13 @@ flowchart TB
   SPR --> REBRANCH[직전 story 브랜치에서 재분기]
   REBRANCH --> BW
   NEXT -->|done + final_story| FINISH[impl-loop-finish lazy-load]
-  FINISH -->|preflight가 확실한 미충족을 보고한 journey| ENVUSER[수렴 직전 사용자 처분 1회]
+  FINISH -->|기존 권한으로 여전히 준비할 수 없는 환경| ENVUSER[수렴 직전 사용자 처분 1회]
   ENVUSER -->|환경 준비| FINISH
   ENVUSER -->|journey 검수 분리| DEFER[journey_deferred 기록]
-  BW -.->|IMPLEMENTATION_ESCALATE| USER((사용자))
+  BW -->|IMPLEMENTATION_ESCALATE| REWORK
+  REWORK -->|원인 해소| BW
   ENVUSER -.->|처분 보류| USER
-  REWORK -.-> USER
+  REWORK -.->|결정·승인 필요 또는 복구 중단| USER((사용자))
 ```
 
 `JOURNEY_ENV_PREFLIGHT`는 기본 build-worker 호출 안의 내부 phase다. 신규 agent, mode, outer lifecycle step, 공개 진입점을 만들지 않으며 journey 미선언 run에는 비발동이다. 검수 환경과 구현은 독립이므로 확실한 미충족 판정도 task 를 중단시키지 않고 마감 처분의 입력이 될 뿐이다. completed 이후 `JOURNEY_CONVERGENCE` 계약은 마감 진본에서만 읽는다.
@@ -47,8 +54,8 @@ flowchart TB
 
 | step | 결론 → 다음 |
 |---|---|
-| **build-worker 내부 `JOURNEY_ENV_PREFLIGHT`** | 자동 `(JOURNEY)`가 있을 때 기본 worker가 task를 읽은 직후 source read/edit 전 1회, main이 아니라 실제 worker 실행 컨텍스트에서 probe · 충족 또는 자동 준비 성공 → 같은 호출의 task TDD · 검출 불확실 → 불확실 근거를 남기고 같은 호출의 task TDD · 확실한 미충족 + 자동 준비 불가 → probe 근거를 남기고 같은 호출의 task TDD. 어떤 판정도 task 를 중단시키지 않으며 preflight 는 `IMPLEMENTATION_ESCALATE` 를 내지 않는다 · 확실한 미충족 보고가 있으면 마감의 수렴 직전에 메인이 사용자에게 환경 먼저 준비 / journey 검수 분리 중 하나를 1회 확인 · 분리 선택 → 해당 journey를 run-local `journey_deferred`로 보존하고 수렴·sealed acceptance·close 경계에서 제외. journey 미선언과 설계상 `human_verification`만 있으면 phase 비발동 |
-| **build-worker** | `PASS` + local commit sha + clean status(아래 task clean 기준) → `dcness-story-runner mark --status completed --commit <sha>` 후 `next-action` · `TESTS_FAIL` → build-worker rework([재시도 판단](#재시도-판단)) · `SPEC_GAP_FOUND` → design-doc 보강 또는 사용자 위임 · `VALIDATION_BLOCKED` + `permission_required` → outbound network 범위·제안 root·근거·`workspace-write` 유지·`danger-full-access` 미사용을 설명하고 사용자에게 이번 실행에만 허용/이 프로젝트에 저장/거부 선택 요청. 승인하면 Codex만 1회 제한 재시도, 거부·malformed settings·안전한 root 없음·반복 sandbox 거부면 권한 확대/host 직접 검증/다른 provider 우회 없이 사용자 위임 · permission receipt 없음 → 메인이 같은 worktree cwd에서 worker 검증 명령 실행, exit 0이면 PASS와 동일, 실패면 build-worker rework([재시도 판단](#재시도-판단)), 메인도 실행 불가면 사용자 위임 · `IMPLEMENTATION_ESCALATE` → 사용자 |
+| **build-worker 내부 `JOURNEY_ENV_PREFLIGHT`** | 자동 `(JOURNEY)`가 있을 때 기본 worker가 task를 읽은 직후 source read/edit 전 1회, main이 아니라 실제 worker 실행 컨텍스트에서 probe · 충족 또는 자동 준비 성공 → 같은 호출의 task TDD · 검출 불확실 → 불확실 근거를 남기고 같은 호출의 task TDD · 확실한 미충족 + 자동 준비 불가 → probe 근거를 남기고 같은 호출의 task TDD. 어떤 판정도 task 를 중단시키지 않으며 preflight 는 `IMPLEMENTATION_ESCALATE` 를 내지 않는다 · 마감 직전에도 준비할 수 없을 때만 [마감 절차](impl-loop-finish.md#journey)에 따라 환경 먼저 준비 / journey 검수 분리 중 하나를 1회 확인 · 분리 선택 → 해당 journey를 run-local `journey_deferred`로 보존하고 수렴·sealed acceptance·close 경계에서 제외. journey 미선언과 설계상 `human_verification`만 있으면 phase 비발동 |
+| **build-worker** | `PASS` + local commit sha + clean status(아래 task clean 기준) → `dcness-story-runner mark --status completed --commit <sha>` 후 `next-action` · `TESTS_FAIL` → build-worker rework([재시도 판단](#재시도-판단)) · `SPEC_GAP_FOUND` / `IMPLEMENTATION_ESCALATE` → [메인의 판단](#메인의-판단) · `VALIDATION_BLOCKED` + `permission_required` → outbound network 범위·제안 root·근거·`workspace-write` 유지·`danger-full-access` 미사용을 설명하고 사용자에게 이번 실행에만 허용/이 프로젝트에 저장/거부 선택 요청. 승인하면 Codex만 1회 제한 재시도하고 권한 문제가 해결되면 새 결론에 따라 처리한다. 거부·malformed settings·안전한 root 없음·반복 sandbox 거부면 권한 확대/host 직접 검증/다른 provider 우회 없이 사용자 위임 · permission receipt 없음 → 메인이 같은 worktree cwd에서 worker 검증 명령 실행, exit 0이면 PASS와 동일, 실패면 build-worker rework([재시도 판단](#재시도-판단)), 메인도 실행 불가면 [메인의 판단](#메인의-판단) |
 | **headless execution recovery** | mutation 뒤 `timeout` / `idle_timeout` / `empty_output` / `boundary_violation` / `tdd_guard` / canonical phase prose `phase_evidence` → 같은 provider + 같은 workspace bounded continuation, 기존 diff 보존, mutation-time guard 재검사(실행 도구가 강제하는 기본 2회) · hard boundary 자동 확대 / `tdd-exempt` 자동 삽입 / dirty cross-provider fallback 금지 · 도구 강제 복구 소진 또는 제품 의미·새 권한 필요 → 사용자 · `boundary_violation` 소진 뒤 사용자가 보존된 변경을 받아들이면 `dcness-helper accept-boundary-block --reason "<수용 근거>"`로 결정을 기록하고 같은 run에서 다음 step을 연다. 새 run을 열면 같은 candidate의 수렴·검증·검수 기록이 나뉜다 |
 | **dcness-story-runner `next-action`** | `task` → 다음 task build-worker · `story-pr` → 끝난 story 브랜치에서 `dcness-story-runner seal-story`로 응답의 `pr_base`와 직전 story tip/branch를 state에 봉인하고, PR 없이 `next_branch_base`의 직전 story 브랜치에서 재분기한 뒤 chain 재호출 · `done` → `final_story` tip과 `stack_tip`을 확정하고 [`impl-loop-finish.md`](impl-loop-finish.md)를 lazy-load · `blocked` / `error` → task note를 근거로 [재시도 판단](#재시도-판단)에 따라 재시도 또는 사용자 위임 |
 
@@ -72,7 +79,7 @@ rework 와 design-doc 보강은 횟수로 멈추지 않는다. 다시 돌기 전
 | headless mutation 뒤 recoverable 실행/guard 실패의 같은 workspace 자동 복구 | 기본 2 (`DCNESS_IMPLEMENTATION_RECOVERY_LIMIT`) | diff 보존 + 사용자 위임 |
 | Codex `permission_required` 사용자 승인 재시도 | 1 | 추가 확대 없이 사용자 위임 |
 
-finding 수용 원칙: 같은 파일·주제·위험 클래스 finding 이 반복되면 점 패치가 아니라 root cause 를 재검토한다. 설계가 부족하면 `/design` 으로 회수한다.
+finding 수용 원칙: 같은 파일·주제·위험 클래스 finding 이 반복되면 점 패치가 아니라 root cause 를 재검토한다. 상위 설계 변경이 필요하면 `/design`으로 회수한다.
 
 ## task clean / blocked
 
@@ -89,16 +96,16 @@ finding 수용 원칙: 같은 파일·주제·위험 클래스 finding 이 반�
 
 ## escalate 처리
 
-`IMPLEMENTATION_ESCALATE`, 수렴하지 않는 재시도, 도구 강제 복구 소진, 제품 의미·권한 변경 필요는 즉시 사용자 보고 후 대기한다. 그 밖의 자동 복구 / 우회 / 재시도는 금지한다.
+새 권한이나 사용자 결정이 필요하면 해당 작업을 멈추고 묻는다. 도구의 복구 한도를 소진했거나 더 검증할 가설이 없으면 변경을 보존하고 막힌 이유를 보고한다. 같은 시도를 반복하거나 제한을 우회하지 않는다.
 
-사용자가 처분을 정해 같은 task 를 다시 돌리기로 하면, 중단된 run 에는 이미 non-PASS terminal receipt 가 있으므로 chain 재호출이 `ALREADY_COMPLETED` no-op 이 된다. 진입점별 재개 수단은 다음과 같다.
+중단된 run에는 이미 non-PASS terminal receipt가 있으므로 단순한 chain 재호출은 `ALREADY_COMPLETED` no-op 이 된다. 진입점별 재개 수단은 다음과 같다.
 
 | 진입점 | 재개 수단 |
 |---|---|
 | `--chain-state` (`/impl-loop`) | chain 출력의 `DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid>` 를 붙인 `dcness-helper end-run` 으로 현재 run 을 닫고 같은 `--chain-state` 로 chain 을 다시 호출한다. chain 이 새 run 과 `step_started` 를 만든다. `--rework` 는 task loop 중에는 사용할 수 없다. 예외: 모든 task 완료(`action=done`) 뒤 마감 단계는 `--rework --resume-provider <actual-provider>` 로 마지막 task run 에 새 build-worker step 을 연다 — `JOURNEY_CONVERGENCE` 재실행은 mode 를 붙이고, 마감 holistic review FAIL 수정은 mode 없이 부른다([`impl-loop-finish.md`](impl-loop-finish.md)). `--rework` 호출에는 마지막 task run 의 `DCNESS_RUN_ID=<rid>` 를 붙인다. 이어 쓸 run 을 명시하지 않으면 chain 은 새 run 을 만들지 않고 열린 run 후보를 보여 주며 멈춘다. |
 | `--direct-run` (`/impl`) | `--rework --resume-provider <actual-provider>` 로 같은 run 에 새 build-worker step 을 연다. |
 
-재개 전에는 사용자가 정한 처분(환경 준비 완료, journey 검수 분리 등)을 다음 worker prompt 에 명시해 같은 지점에서 다시 멈추지 않게 한다.
+재개할 때는 무엇이 해결됐고 어떤 제약이 남았는지 다음 작업자에게 전달한다.
 
 ## 후속
 
