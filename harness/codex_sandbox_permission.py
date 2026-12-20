@@ -12,7 +12,6 @@ import hashlib
 import json
 import os
 import re
-import secrets
 import subprocess  # nosec B404
 import sys
 from datetime import datetime, timezone
@@ -470,25 +469,10 @@ def _git_bytes(project: Path, *args: str) -> bytes:
     return result.stdout
 
 
-def _permission_paths(project: Path, *, create: bool = False) -> tuple[Path, Path]:
+def _permission_paths(project: Path) -> tuple[Path, Path]:
     main = project.resolve()
     raw = _git_bytes(main, "rev-parse", "--path-format=absolute", "--git-common-dir")
     common = Path(os.fsdecode(raw.removesuffix(b"\n"))).resolve(strict=True)
-    # A fresh Git directory can reuse both the checkout path and the old inode.
-    marker = common / "dcness-worker-id"
-    if create and not marker.exists():
-        try:
-            with marker.open("xb") as target:
-                target.write(secrets.token_hex(16).encode("ascii"))
-        except FileExistsError:
-            pass
-    if marker.is_symlink() or not marker.is_file():
-        raise ValueError("저장소 승인 식별자가 없습니다")
-    with marker.open("rb") as source:
-        identity = source.read(33)
-    if not re.fullmatch(b"[0-9a-f]{32}", identity):
-        raise ValueError("저장소 승인 식별자가 잘못됐습니다")
-
     # A .git pointer alone does not prove this checkout belongs to the repository.
     listing = _git_bytes(main, "worktree", "list", "--porcelain", "-z")
     registered = [
@@ -498,10 +482,11 @@ def _permission_paths(project: Path, *, create: bool = False) -> tuple[Path, Pat
     ]
     if main in registered:
         main = registered[0].resolve()
-    key_data = hashlib.sha256(identity)
+    key_data = hashlib.sha256()
     for path in (main, common):
         info = path.stat()
-        key_data.update(os.fsencode(path) + f"\0{info.st_dev}:{info.st_ino}\0".encode())
+        identity = (info.st_dev, info.st_ino, getattr(info, "st_birthtime", None))
+        key_data.update(os.fsencode(path) + b"\0" + repr(identity).encode("ascii"))
     key = key_data.hexdigest()
     directory = Path.home() / ".claude/plugins/data/dcness-dcness/worker-approvals"
     return main / ".claude/settings.local.json", directory / f"{key}.json"
@@ -568,7 +553,7 @@ def _save_permissions(project: Path, approved: Mapping[str, str]) -> None:
         settings = project.resolve() / ".claude/settings.local.json"
         _merge_project_settings(settings, approved)
         return
-    settings, grant = _permission_paths(project, create=True)
+    settings, grant = _permission_paths(project)
     grant.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with grant.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
