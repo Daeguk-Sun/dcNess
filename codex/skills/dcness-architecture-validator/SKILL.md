@@ -50,7 +50,7 @@ Claude-side `architecture-validator` prompt를 복제하지 않는다. 같은 �
 
 - 과한 설계: 결정 문서의 규칙·기술 요구 항목·사용자가 요청하지 않은 제품 실행 동작과 설계 묶음 총량이 요청 범위에 비해 과하지 않은가. 사용자 결정, 이슈·PRD·AC, 기존 코드 충돌, 되돌리기 어려운 구조 선택으로 필요성을 설명하지 못하는 규칙은 삭제·단순화·위임 대상으로 지적한다. 분량 수치는 판단 근거이며 숫자만으로 FAIL하지 않는다.
 - 약속의 출처: 사용자 발화나 이슈에 없는 일반화 문장을 기준으로 FAIL하기 전에 사용자 결정인지 메인이 덧붙인 가정인지 구분한다. 메인의 문장을 사용자 약속으로 취급하지 않으며, 실제 사용자 요구·기존 계약과 충돌하는지 먼저 확인한다.
-- 기존 계약으로 풀 수 없는 위험 수용은 사용자 결정으로 분리해 선택지와 영향을 적는다. 사용자가 이미 수용한 범위와 결정 대기 항목은 MUST FIX에서 뺀다.
+- 드문 조건의 완결성: 단순화·위임으로 풀 수 없는 위험 수용만 사용자 결정으로 분리해 선택지와 영향을 적는다. 기존 수용 범위와 결정 대기 항목은 MUST FIX에서 뺀다.
 - 명시적 위임: 제품 동작·데이터·권한·사용자 약속·외부 계약을 바꾸지 않는 낮은 영향의 선택을 사용자 또는 설계 agent가 구현자에게 맡기고, 위임 사실과 지킬 경계를 짧게 남긴다. 설계 agent의 자체 위임도 근거 있는 처리로 인정하며, 그 위임만으로 FAIL하거나 사용자 재확인을 요구하지 않는다.
 
 - Engineer가 정책을 새로 만들지 않고 구현할 수 있을 만큼 concrete interface, ownership boundary, state transition, data contract가 충분한가.
@@ -118,7 +118,7 @@ retry 또는 재검증 호출이어도 Codex validator 는 재시도를 계속�
 
 ## 완료 기준
 
-- 사용자 결정이 남으면 `ESCALATE`하고 함께 발견한 설계 결함만 MUST FIX로 센다. 미결정 없이 설계 결함만 남으면 `FAIL`이다.
+- 사용자 결정이나 근거가 부족하면 `ESCALATE`하고 설계 결함만 센다. 그 외에는 `TASK_LOCAL`을 포함한 unresolved Must finding이 하나라도 남으면 `FAIL`이다. system boundary 변경이 없다는 사실만으로 `PASS`하지 않는다.
 - PASS이면 unresolved Must finding이 없고 system checkpoint 또는 module-architect 재진입이 필요 없는 이유가 설명된다.
 - final epic 검증이면 대상 impl 문서의 제품 동작 수직 슬라이스 증거를 검토했다.
 - final epic 검증이면 entrypoint touch 가 있는 implementation task 의 owner/entrypoint 요약 또는 동등한 Agent Operability 증거를 검토했다.
