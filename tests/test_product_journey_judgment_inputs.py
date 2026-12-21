@@ -516,6 +516,29 @@ class SkipRecordTests(unittest.TestCase):
         self.assertEqual(record["basis"]["code_revision"], head)
         self.assertEqual([item["run_id"] for item in valid], ["pass-run"])
 
+    def test_acceptance_can_distinguish_tested_commit_from_unconfirmed_code(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _git_project(root)
+            source = root / "app.py"
+            source.write_text("value = 1")
+            _git(root, "add", "app.py")
+            _git(root, "commit", "-qm", "implementation")
+            _run(root, "tested")
+            same = self._skip(root, "accepted", basis_run="tested")
+            self.assertEqual(same["code_revision"], same["basis"]["code_revision"])
+            self.assertIs(same["basis"]["uncommitted_changes"], False)
+            self.assertIs(same["uncommitted_changes"], False)
+            self.assertEqual(len(read_receipts(root)), 1)
+
+            source.write_text("value = 2")
+            _run(root, "dirty")
+            _git(root, "commit", "-qam", "rework")
+            changed = self._skip(root, "compare", basis_run="tested")
+            self.assertNotEqual(changed["code_revision"], changed["basis"]["code_revision"])
+            dirty = self._skip(root, "inspect", basis_run="dirty")
+            self.assertIs(dirty["basis"]["uncommitted_changes"], True)
+
     def test_a_scenario_that_passed_inside_a_failed_run_can_be_the_basis(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -584,6 +607,7 @@ class SkipRecordTests(unittest.TestCase):
                     ]
                 )
 
+        self.assertIn("uncommitted_changes=", stream.getvalue())
         self.assertEqual(failed_one["basis"]["run_id"], "full-pass")
         self.assertEqual(failed_one["later_failure"]["run_id"], "later-partial-fail")
         self.assertEqual(

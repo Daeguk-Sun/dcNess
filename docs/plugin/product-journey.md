@@ -344,7 +344,7 @@ receipt에 적힌 판정값은 근거를 대신하지 않는다. scorecard가 re
 
 helper는 무엇을 다시 실행할지 정하지 않는다. 그 판단은 실행을 요청하는 agent가 하고, helper는 판단에 필요한 사실만 남긴다.
 
-**직전 통과 이후의 변경분.** 통과한 receipt의 `code_revision`과 현재 HEAD 사이의 diff가 "직전 통과 이후 바뀐 것"이다. `uncommitted_changes=true`인 receipt는 그 커밋만으로 실행 대상을 설명하지 못하므로, 커밋 diff를 변경분 전체로 읽지 않는다. `code_revision`이 `unknown`이거나 필드가 없으면 변경분을 계산할 수 없다.
+**직전 통과 이후의 변경분.** 실행과 검수 양쪽 모두 `uncommitted_changes=false`일 때만 통과 기록의 `code_revision`과 현재 HEAD를 비교한다. 커밋이 같으면 변경이 없고, 어느 한쪽의 커밋이나 변경 여부를 모르면 비교할 수 없다.
 
 **누적 비용과 실패 신호.** `run`은 receipt 경로를 첫 줄에 출력한 뒤 같은 `journey_id`의 지난 실행을 모두 읽어 다음을 출력한다. 부분 실행도 실행 횟수와 시간에 포함한다.
 
@@ -377,7 +377,7 @@ helper는 무엇을 다시 실행할지 정하지 않는다. 그 판단은 실�
 
 - `--reason`은 필수다. `--scenario`를 생략하면 journey 전체를 다시 실행하지 않았다는 기록이다.
 - `--basis-run`은 agent가 근거로 삼은 실행 id다. 전체·부분 실행, PASS·FAIL 실행 모두 지목할 수 있다(FAIL 실행 안에서 통과한 시나리오를 근거로 쓸 때). 같은 journey에 없는 실행 id이거나, 메인·linked worktree 기록에 같은 실행 id가 둘 이상 있어 하나로 정할 수 없으면 계약 오류(exit 2)다. 생략하면 `basis`는 `null`로 남는다.
-- 기록은 `evidence_dir/<run-id>/skip.json`에 남고, 기록 시점의 `code_revision`·`uncommitted_changes`, 이유, 대상 시나리오, 지목한 근거 실행(`basis`: run id·커밋·outcome·부분 실행 여부·실행 단위 실패 여부), 대상별 가장 최근 실행 결과(`latest_results`)를 담는다. 근거 실행 뒤에 대상이 실패하고 다시 통과하지 않은 실행이 있으면 `later_failure`로 함께 기록한다. 실패는 다음처럼 시나리오에 귀속한다.
+- 기록은 `evidence_dir/<run-id>/skip.json`에 남고, 기록 시점의 `code_revision`·`uncommitted_changes`, 이유, 대상 시나리오, 지목한 근거 실행(`basis`: run id·커밋·미커밋 변경 여부·outcome·부분 실행 여부·실행 단위 실패 여부), 대상별 가장 최근 실행 결과(`latest_results`)를 담는다. 근거 실행 뒤에 대상이 실패하고 다시 통과하지 않은 실행이 있으면 `later_failure`로 함께 기록한다. 실패는 다음처럼 시나리오에 귀속한다.
   - 시나리오 exit code 실패와, 빠진 화면 증거·layout 판정 실패는 그 화면 단계를 선언한 시나리오(`ui_evidence.steps[].scenario_id`)의 실패다. receipt 의 화면 단계는 `scenario_id` 를 함께 남기고, 이 필드가 없는 과거 receipt 는 tracked 매니페스트의 화면 단계로 대응시킨다.
   - 정리 실패, `mock` boundary, 시나리오에 대응하지 않는 화면 단계의 실패는 실행 단위 실패다. 시나리오가 exit 0이어도 그 실행이 실행한 모든 시나리오를 `FAIL`로 표시한다.
   - 앱 미기동·준비 확인 실패처럼 시나리오를 실행하지 못한 실행은 실행하지 않은 시나리오의 가장 최근 결과를 바꾸지 않는다. 누적 실행 횟수·시간과 실패 신호에는 그대로 포함한다.
