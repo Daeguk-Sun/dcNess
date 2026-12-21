@@ -387,6 +387,35 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
         self.assertEqual(handle_pretooluse_agent(payload, cc_pid=self.cc_pid, base_dir=root), 0)
         return payload
 
+    def test_chain_step_does_not_log_foreground_review_in_previous_main_run(self) -> None:
+        from harness import session_state_cli as cli
+
+        other = "run-cccccccc"
+        with TemporaryDirectory() as td, patch.dict(
+            os.environ, DCNESS_SESSION_ID=self.sid, DCNESS_RUN_ID=other
+        ), patch("harness.session_state._default_base", return_value=Path(td)), patch(
+            "harness.session_state_cli.get_cc_pid_via_ppid_chain", return_value=self.cc_pid
+        ), redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            base = Path(td)
+            self._base(base)
+            transition(self.sid, "run_started", run_id=other, entry_point="impl", lane="lite")
+            self.assertEqual(cli._main(["begin-step", "impl-validator"]), 0)
+            payload = self._pretool(base)
+            handle_subagent_start(
+                {"session_id": self.sid, "agent_id": "agent-1", "agent_type": "impl-validator"},
+                cc_pid=self.cc_pid, base_dir=base,
+            )
+            text = "결론: PASS\nMUST FIX: 0\n"
+            payload["tool_response"] = {"status": "completed", "content": [
+                {"type": "text", "text": text}
+            ]}
+            handle_posttooluse_agent(payload, cc_pid=self.cc_pid, base_dir=base)
+            report = base / "review.md"
+            report.write_text(text)
+            self.assertEqual(cli._main(["end-step", "impl-validator", "--prose-file", str(report)]), 0)
+            self.assertEqual([e["event"] for e in ledger.read_events(self.sid, self.rid)], ["run_started"])
+            self.assertEqual(len(ledger.read_step_completed(self.sid, other)), 1)
+
     def test_new_run_takes_agent_ownership_while_previous_run_waits(self) -> None:
         from argparse import Namespace
         from harness import session_state_cli as cli
