@@ -61,7 +61,6 @@ __all__ = [
     "handle_posttooluse_agent",
     "handle_posttooluse_failure_agent",
     "handle_subagent_stop",
-    "handle_stop",
 ]
 
 
@@ -478,6 +477,10 @@ def handle_pretooluse_agent(
         active = live.get("active_runs", {}) if isinstance(live, dict) else {}
         slot = active.get(rid, {}) if isinstance(active, dict) else {}
         if isinstance(slot, dict):
+            if slot.get("completed_at"):
+                return 0
+            if not slot.get("current_step") and _begun_step_runs(active, norm_subagent):
+                return 0
             # #709 — begin-step 이 기록한 current_step.mode 를 effective mode fallback 으로
             # 쓰기 위해 같은 slot read 에서 함께 추출(중복 read 회피). 단 fallback 의 신뢰
             # 근거가 "진행 순서 검사가 begin-step↔Agent 정합을 보장" 이므로, strict
@@ -997,16 +1000,21 @@ def _abort_agent_step(
         return False
 
 
+def _begun_step_runs(runs: dict, agent: str) -> list[str]:
+    """메인이 직접 결과를 기록할 명시적 step. 이전 run의 PID 매핑은 그대로 둔다."""
+    return [
+        rid for rid, slot in runs.items()
+        if isinstance(slot, dict) and not slot.get("completed_at")
+        and isinstance(slot.get("current_step"), dict)
+        and slot["current_step"].get("agent") == agent
+        and not slot["current_step"].get("agent_id")
+    ]
+
+
 def _run_with_begun_step(sid: str, agent: str, base_dir: Optional[Path]) -> str:
-    """메인 매핑이 없는 run(chain 이 연 run)에서 메인이 begin-step 으로 이 agent 를 연 run 이 하나면 그 run."""
     try:
         runs = (read_live(sid, base_dir=base_dir) or {}).get("active_runs", {})
-        found = [
-            rid for rid, slot in runs.items()
-            if isinstance(slot, dict) and isinstance(slot.get("current_step"), dict)
-            and slot["current_step"].get("agent") == agent
-            and not slot["current_step"].get("agent_id")
-        ]
+        found = _begun_step_runs(runs, agent)
     except Exception:  # noqa: BLE001
         return ""
     return found[0] if len(found) == 1 else ""
@@ -1077,10 +1085,11 @@ def handle_subagent_start(
     if not valid_session_id(sid) or not agent_id or not agent:
         return 0
     rid = _resolve_rid(sid, cc_pid, base_dir=base_dir)
+    explicit_run = _run_with_begun_step(sid, agent, base_dir)
     context = _subagent_start_context(
-        agent, stdin_data, sid=sid, rid=rid or "", base_dir=base_dir
+        agent, stdin_data, sid=sid, rid=explicit_run or rid, base_dir=base_dir
     )
-    if not rid:
+    if not rid or (explicit_run and explicit_run != rid):
         # worktree 안내는 run 과 무관한 호출 cwd 사실이므로 run 밖 호출에도 전달한다.
         _emit_hook_context("SubagentStart", context)
         return 0
@@ -1196,6 +1205,10 @@ def handle_posttooluse_agent(
     pending = _pending_agent_for_tool(
         sid, rid, tool_use_id, base_dir=base_dir
     )
+    if pending is None and isinstance(stdin_data.get("tool_input"), dict):
+        agent_name = normalize_agent_type(stdin_data["tool_input"].get("subagent_type") or "")
+        if agent_name and _run_with_begun_step(sid, agent_name, base_dir) not in ("", rid):
+            return 0
     status = _agent_response_status(stdin_data.get("tool_response"))
     diagnostics: list[str] = []
 
@@ -1581,164 +1594,33 @@ def _run_lane(
         return None
 
 
-# ── Stop hook (issue #382) ────────────────────────────────────────────
+def merged_run_ready(
+    sid: str, rid: str, head: str, *, base_dir: Optional[Path] = None
+) -> bool:
+    """PR 마감에서 검증한 커밋을 머지한 구현 run만 종료한다."""
+    from harness.ledger import read_events
 
-
-def handle_stop(
-    stdin_data: Optional[Dict[str, Any]] = None,
-    cc_pid: Optional[int] = None,
-    *,
-    base_dir: Optional[Path] = None,
-) -> int:
-    """Stop hook — 메인 응답 종료 시 자동 end-run.
-
-    배경 (issue #382): /impl / /impl-loop / /design 등 loop run
-    종료 후 메인 Claude 가 `end-run` 까먹는 회귀 반복 발생. loop-procedure.md 의
-    end-run 호출 prose 의무로는 본능 (PR merge 후 "작업 끝" 인지) 패배.
-
-    Stop hook 으로 *코드 강제 승격*:
-    1. stop_hook_active=true → 무한 루프 방지, skip
-    2. active_runs[rid] 슬롯 부재 또는 completed_at(end-run 완료) → skip. finalized-only
-       상태는 run_finished 가 없으면 end-run 후보로 유지하고, run_finished 가 있으면
-       이미 종료로 skip
-    3. live.json.current_step 이 마지막 step 이후 새 begin-step 을 가리키면
-       진행 중 → skip. 새 begin-step 판정은 begin 당시 step_completed 개수와
-       현재 개수의 짝으로 확인한다.
-    4. 위 모두 통과 → in-process `_cli_end_run` 호출.
-       session_state.py:1001 안전망 → finalize-run --auto-review 자동 →
-       `<run_dir>/review.md` 생성 + stderr `[REVIEW_READY]` 신호
-
-    중간 step 이 통과한 뒤 다음 step 에 들어가지 않은 상태로 Stop 을 받으면 run 을 열어 둔다.
-    메인에 계속 진행을 요구하지 않고 자동 end-run 도 하지 않는다. 다음 step 이 사용자 확인인
-    흐름에서 run 이 닫히면 이후 begin-step 이 실패하기 때문이다. 마감 검증 순서(리뷰 통과 뒤
-    같은 commit 에서 제품 검수 통과)를 지키지 않은 run 도 block 없이 열어 둔다
-    (`_holds_auto_end_run`).
-
-    review.md 본문 echo 는 *기존 prose 의무* (loop-procedure.md 의 Step 8 review 결과 인지 +
-    run-review.md 의 Step 1 리포트 출력 + commands/impl.md 의 종료 조건) 에 의존.
-
-    return: 항상 0 (block 쓴 경우에도 0 — CC 가 stdout JSON 으로 block 분기 인식).
-    """
-    if stdin_data is None:
-        try:
-            raw = sys.stdin.read()
-            stdin_data = json.loads(raw) if raw.strip() else {}
-        except (json.JSONDecodeError, OSError):
-            return 0
-
-    if not isinstance(stdin_data, dict):
-        return 0
-
-    # 무한 루프 가드 (Claude Code 공식 docs §"Stop hook runs forever")
-    if stdin_data.get("stop_hook_active"):
-        return 0
-
-    # 지연 import — session_state 가 무거움
-    try:
-        from harness.session_state import read_live
-        from harness.ledger import read_step_completed
-        from harness.session_state_cli import _cli_end_run
-    except Exception:
-        return 0
-
-    # 대상 run 은 훅 입력의 세션 id 와 메인 프로세스가 begin-run 으로 남긴 run 매핑으로만
-    # 정한다. 둘 중 하나라도 없으면 아무것도 하지 않는다. 열린 run 을 탐색해 고르거나
-    # 환경변수의 다른 세션 run 을 닫지 않는다 (#1397).
-    sid = _extract_sid(stdin_data)
-    if not valid_session_id(sid) or cc_pid is None or not valid_cc_pid(cc_pid):
-        return 0
-    rid = read_pid_current_run(cc_pid, base_dir=base_dir)
-    if not rid:
-        return 0
-
-    # active_runs 슬롯 검사
-    try:
-        live = read_live(sid, base_dir=base_dir) if base_dir else read_live(sid)
-    except Exception:
-        return 0
-    if not live:
-        return 0
-    active = live.get("active_runs", {}) if isinstance(live, dict) else {}
-    slot = active.get(rid) if isinstance(active, dict) else None
-    if not isinstance(slot, dict):
-        return 0  # begin-run 미호출 — skip
-    if slot.get("completed_at"):
-        # end-run 으로 이미 닫힌 run. 종료 뒤 같은 run 에 쌓인 추가 검증 기록은
-        # 마감 판정 대상이 아니므로 이미 끝난 작업의 Stop 을 막지 않는다.
-        return 0
-    if slot.get("finalized_at"):
-        # 이슈 #587 — finalize-run 됐어도 end-run(run_finished) 미호출이면 run-review 의
-        # list_runs(run_finished 요구)에서 안 보인다. ledger 에 run_finished 가 이미
-        # 있으면 닫힌 것 → skip. 없으면 (finalize-only, end-run 까먹음) 아래 end-run 발사
-        # 흐름으로 내려가 run_finished 를 보장한다.
-        try:
-            _ev = read_events(sid, rid, base_dir=base_dir)
-            if any(e.get("event") == "run_finished" for e in _ev):
-                return 0  # 이미 run_finished — 닫힘
-        except Exception:
-            return 0  # 판정 실패 시 보수적으로 skip (기존 동작 보존)
-        # run_finished 부재 → 아래 end-run 발사로 finalize-only run 복구
-
-    # end-step 완료 매칭 검사 (false positive 회피)
-    # begin-step 은 current_step.steps_count_at_begin 에 당시 완료 step 개수를 기록한다.
-    # 이 값이 현재 완료 step 개수 이상이면 해당 begin-step 이 아직 end-step 으로
-    # 닫히지 않은 상태다. 동일 agent 재라운드는 agent/mode 가 같으므로 개수 짝
-    # 매칭을 먼저 봐야 한다 (#1035).
-    try:
-        steps = read_step_completed(sid, rid, base_dir=base_dir)
-    except Exception:
-        return 0
-    if not steps:
-        return 0  # step 0개 — begin-step 안 부른 상태
-
-    last = steps[-1]
-    last_agent = last.get("agent")
-    last_mode = last.get("mode")
-    cur_step = slot.get("current_step") if isinstance(slot, dict) else None
-    if isinstance(cur_step, dict):
-        steps_count_at_begin = _step_count_or_none(cur_step.get("steps_count_at_begin"))
-        if steps_count_at_begin is None:
-            return 0  # 현재 schema가 아닌 슬롯은 자동 종료하지 않음
-        if steps_count_at_begin >= len(steps):
-            return 0  # begin-step 후 end-step 미호출 — 진행 중
-
-    # 마감 검증 순서 미충족이나 중간 step 통과 시 run 을 열어 둔다.
-    if _holds_auto_end_run(
-        sid=sid, rid=rid, slot=slot, active=active,
-        last_agent=last_agent, last_mode=last_mode,
-        base_dir=base_dir,
-    ):
-        return 0
-
-    # 모든 조건 충족 — 확인한 세션·run 을 명시해 end-run in-process 호출
-    saved_env = {key: os.environ.get(key) for key in ("DCNESS_SESSION_ID", "DCNESS_RUN_ID")}
-    try:
-        import argparse as _ap
-        os.environ["DCNESS_SESSION_ID"] = sid
-        os.environ["DCNESS_RUN_ID"] = rid
-        _cli_end_run(_ap.Namespace())
-        print("[stop-hook] end-run 자동 호출", file=sys.stderr)
-    except Exception as exc:
-        print(f"[stop-hook] end-run FAIL — {exc}", file=sys.stderr)
-    finally:
-        for key, value in saved_env.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = value
-
-    return 0
-
-
-# 중간 step 의 통과 결론 — run 이 다음 step 으로 이어지므로 자동 end-run 을 보류한다.
-_CONTINUE_ENUMS: frozenset[str] = frozenset({
-    "PASS", "UX_FLOW_READY", "UX_FLOW_PATCHED", "UX_REFINE_READY",
-    # build-worker 검증 실행 불가 — 메인 게이트 대행이 MUST 인 결론. 누락 시 메인 침묵
-    # Stop 에서 auto end-run 으로 run 이 대행 없이 닫힌다 (#705 리뷰 — impl-loop-routing 짝).
-    "VALIDATION_BLOCKED",
-})
-# 종료 agent — 본 agent 의 PASS는 run 끝 = 자동 end-run 대상.
-_TERMINAL_AGENTS: frozenset[str] = frozenset({"impl-validator"})
+    slot = (read_live(sid, base_dir=base_dir) or {}).get("active_runs", {}).get(rid, {})
+    if (not head or slot.get("entry_point") != "impl" or slot.get("completed_at")
+            or slot.get("current_step")):
+        return False
+    events = read_events(sid, rid, base_dir=base_dir)
+    if not events or events[-1].get("event") != "pr_merged" or events[-1].get("head_sha") != head:
+        return False
+    # 한 run에서 여러 PR을 마감할 때 첫 머지로 나머지 기록을 끊지 않는다.
+    pending = {e["pr_number"] for e in events if e.get("event") == "pr_created" and e.get("pr_number")}
+    pending.difference_update(e.get("pr_number") for e in events if e.get("event") == "pr_merged")
+    if pending:
+        return False
+    last = next((e for e in reversed(events) if e.get("event") in {
+        "step_completed", "step_started", "step_aborted", "blocked"
+    }), {})
+    if last.get("event") != "step_completed" or last.get("candidate_head") != head:
+        return False
+    return not _holds_auto_end_run(
+        sid=sid, rid=rid, slot=slot, last_agent=last.get("agent"),
+        last_mode=last.get("mode"), base_dir=base_dir,
+    )
 
 
 def _current_tracked_candidate(
@@ -1906,6 +1788,8 @@ def _close_validation_sequence_status(
             return None
         from harness.report_conclusion import parse_report
         result = parse_report(prose, agent=step.get("agent"))
+        if result.must_fix_count:
+            return "MUST FIX"
         return result.conclusion or result.error
 
     validator_conclusion = conclusion_for(validator)
@@ -1993,76 +1877,39 @@ def _holds_auto_end_run(
     sid: str,
     rid: str,
     slot: Dict[str, Any],
-    active: Dict[str, Any],
     last_agent: Optional[str],
     last_mode: Optional[str],
     base_dir: Optional[Path],
 ) -> bool:
-    """Stop 시점에 자동 end-run 을 보류해야 하는지 판정한다.
-
-    1. 마감 검증 순서(close validation sequence)를 지키지 않은 run 은 block 없이 보류한다.
-       run 을 닫지 않는 것으로 순서는 보호되고, 진단은 stderr 에만 남긴다.
-    2. 마지막 step 이 종료 agent 가 아니고 결론이 다음 step 진입 가능 enum 이면 아무것도
-       출력하지 않고 보류한다. 메인이 사용자 답을 기다리며 멈춘 것일 수 있다.
-
-    반환:
-        True  — 자동 end-run 보류. 호출자는 return 0.
-        False — 호출자는 end-run 자동 호출 진행.
-    """
-    if not last_agent:
-        return False
+    """마감 검수가 필요한 run은 같은 커밋의 리뷰와 검수 순서를 함께 확인한다."""
     close_sequence = _close_validation_sequence_status(
         sid, rid, base_dir=base_dir
     )
     if close_sequence is not None:
         status, detail = close_sequence
-        if status == "pass":
-            return False
-        # run 을 닫지 않는 것만으로 마감 순서는 보호된다. 메인이 사용자 결정을 기다리며
-        # 멈춘 턴일 수 있으므로 block 으로 추가 턴을 만들지 않고 진단만 stderr 에 남긴다.
-        # 다음 행동은 메인이 판정 prose 와 마감 절차 문서를 읽고 정한다.
-        print(
-            "[stop-hook] close validation sequence 미충족 — "
-            f"{detail}. 마감 조건(같은 candidate 에서 impl-validator PASS 뒤 "
-            "product-acceptance PASS)이 충족되지 않아 run 을 열어 둡니다. "
-            f"(판정 대상 session={sid}, run={rid})",
-            file=sys.stderr,
-        )
+        if status != "pass":
+            print(f"[pr-merge] {detail}", file=sys.stderr)
+        return status != "pass" or last_agent != "product-acceptance" or last_mode not in {
+            "STORY_ACCEPTANCE", "EPIC_ACCEPTANCE"
+        }
+    if slot.get("acceptance_required") or last_agent != "impl-validator" or last_mode is not None:
         return True
     from harness import ledger
     from harness.report_conclusion import parse_report
 
     receipts = ledger.read_step_completed(sid, rid, base_dir=base_dir)
-    if receipts:
-        prose_path = Path(str(receipts[-1].get("prose_file")))
-    else:
-        mode_suffix = f"-{last_mode}" if last_mode else ""
-        prose_path = Path(str(slot.get("run_dir") or "")) / f"{last_agent}{mode_suffix}.md"
+    if not receipts:
+        return True
+    prose_path = Path(str(receipts[-1].get("prose_file")))
     result = parse_report(_read_or_empty(prose_path), agent=last_agent)
-    if result.error:
-        print(json.dumps({"decision": "block", "reason": result.error}))
-        return True
-    # 종료 agent 의 통과는 run 끝이다. 단 CODEBASE_SANITY 와 마감 검수 대상 run 의
-    # impl-validator 는 다음 검증 step 이 남아 있어 종료로 보지 않는다.
-    if (
-        last_agent in _TERMINAL_AGENTS
-        and last_mode != "CODEBASE_SANITY"
-        and slot.get("acceptance_required") is not True
-        and result.conclusion == "PASS"
-    ):
-        return False
-    # 종료 agent 의 PASS 가 아닌 결론(FAIL 등)은 같은 run 에서 재작업을 이어가도록 열어 둔다.
-    if last_agent in _TERMINAL_AGENTS:
-        return True
-    return result.conclusion in _CONTINUE_ENUMS
+    return result.conclusion != "PASS" or result.must_fix_count != 0
 
 
-# ── CLI 진입점 (bash 훅 → python -m harness.hooks <subcommand>) ─────
+# ── CLI ───────────────────────────────────────────────────
 
 
 def _main(argv: Optional[list] = None) -> int:
     import argparse
-    import os
 
     parser = argparse.ArgumentParser(
         prog="python3 -m harness.hooks",
@@ -2096,10 +1943,6 @@ def _main(argv: Optional[list] = None) -> int:
     )
     p_sast.add_argument("--cc-pid", type=int, default=None)
 
-    p_st = sub.add_parser("stop",
-                          help="Stop 훅 — 메인 응답 종료 시 자동 end-run")
-    p_st.add_argument("--cc-pid", type=int, default=None)
-
     p_sas = sub.add_parser("subagent-stop",
                            help="SubagentStop 훅 — sub 종료 시 active_agent clear (issue #598)")
     p_sas.add_argument("--cc-pid", type=int, default=None)
@@ -2128,8 +1971,6 @@ def _main(argv: Optional[list] = None) -> int:
             rc = handle_posttooluse_failure_agent(cc_pid=cc_pid)
         elif args.cmd == "subagent-start":
             rc = handle_subagent_start(cc_pid=cc_pid)
-        elif args.cmd == "stop":
-            rc = handle_stop(cc_pid=cc_pid)
         elif args.cmd == "subagent-stop":
             rc = handle_subagent_stop(cc_pid=args.cc_pid)
         else:

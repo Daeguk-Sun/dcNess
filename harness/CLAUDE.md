@@ -14,7 +14,7 @@
 
 ## 먼저 볼 파일
 
-- [hooks.py](hooks.py): SessionStart, PreToolUse, PostToolUse, Stop 계열 hook 진입점.
+- [hooks.py](hooks.py): SessionStart, PreToolUse, PostToolUse, SubagentStop hook 진입점.
 - [session_state.py](session_state.py)와 [session_state_cli.py](session_state_cli.py):
   harness-state의 session/run/live 상태 진본.
 - [agent_boundary.py](agent_boundary.py): sub-agent Read/Write/Bash/MCP mutation 경계.

@@ -6,7 +6,7 @@ module keeps only adapter, lifecycle, persistence, and failure-mode contracts.
 
 from __future__ import annotations
 
-from contextlib import redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 import os
@@ -23,7 +23,6 @@ from harness.hooks import (
     handle_posttooluse_agent,
     handle_pretooluse_agent,
     handle_session_start,
-    handle_stop,
     handle_subagent_start,
     handle_subagent_stop,
 )
@@ -37,9 +36,6 @@ from harness.session_state import (
     transition,
     write_pid_current_run,
 )
-
-# Stop 훅에 전달되는 메인 Claude Code 프로세스 pid (테스트용).
-STOP_PID = 43210
 
 
 class SessionStartContractTests(unittest.TestCase):
@@ -293,241 +289,63 @@ class StrictConveyorContractTests(unittest.TestCase):
                     )
 
 
-class StopHookContractTests(unittest.TestCase):
-    sid = "sid-stop-contract"
+class RunCompletionTests(unittest.TestCase):
+    sid = "sid-merge-test"
+    rid = "run-15110001"
+    head = "e" * 40
 
-    def _complete_step(
-        self,
-        base: Path,
-        rid: str,
-        agent: str,
-        prose: str = '작업 완료\n\n결론: PASS\nMUST FIX: 0\n',
-    ) -> None:
-        transition(
-            self.sid,
-            "run_started",
-            run_id=rid,
-            entry_point="impl",
-            lane="lite",
-            base_dir=base,
-        )
-        prose_path = run_dir(self.sid, rid, base_dir=base) / f"{agent}.md"
-        prose_path.write_text(prose, encoding="utf-8")
-        transition(
-            self.sid,
-            "step_completed",
-            run_id=rid,
-            agent=agent,
-            mode=None,
-            enum="PROSE_LOGGED",
-            prose=prose,
-            prose_path=prose_path,
-            base_dir=base,
-        )
+    def test_turn_end_has_no_authority_to_close_a_run(self) -> None:
+        manifest = Path(__file__).resolve().parents[1] / "hooks/hooks.json"
+        hooks = json.loads(manifest.read_text())["hooks"]
+        self.assertNotIn("Stop", hooks)
+        self.assertIn("SubagentStop", hooks)
 
-    def test_auto_end_recovery_and_in_progress_guards(self) -> None:
-        cases = ("completed-step", "finalize-only", "already-finished", "next-step-active")
-        expected_calls = (1, 1, 0, 0)
-        for index, (case, expected) in enumerate(zip(cases, expected_calls), start=1):
-            with self.subTest(case=case), TemporaryDirectory() as td:
-                base = Path(td)
-                rid = f"run-0000000{index}"
-                self._complete_step(base, rid, "impl-validator")
-                if case in {"finalize-only", "already-finished"}:
-                    transition(
-                        self.sid,
-                        "run_finalized",
-                        run_id=rid,
-                        base_dir=base,
-                    )
-                if case == "already-finished":
-                    transition(
-                        self.sid,
-                        "run_completed",
-                        run_id=rid,
-                        base_dir=base,
-                    )
-                if case == "next-step-active":
-                    transition(
-                        self.sid,
-                        "step_started",
-                        run_id=rid,
-                        agent="impl-validator",
-                        mode=None,
-                        base_dir=base,
-                    )
-                write_pid_current_run(STOP_PID, rid, base_dir=base)
-                with patch(
-                    "harness.session_state_cli._cli_end_run", return_value=0
-                ) as end_run:
-                    self.assertEqual(
-                        handle_stop(
-                            {"session_id": self.sid}, cc_pid=STOP_PID, base_dir=base
-                        ),
-                        0,
-                    )
-                self.assertEqual(end_run.call_count, expected)
+    def test_only_a_confirmed_merge_of_the_reviewed_head_finishes_the_run(self) -> None:
+        from argparse import Namespace
+        from harness import session_state_cli as cli
 
-        with patch("sys.stdin.read", return_value="{broken"):
-            self.assertEqual(handle_stop(None), 0)
-        self.assertEqual(handle_stop("invalid"), 0)  # type: ignore[arg-type]
-        self.assertEqual(handle_stop({"stop_hook_active": True}), 0)
+        with TemporaryDirectory() as td, patch.dict(
+            os.environ, DCNESS_SESSION_ID=self.sid, DCNESS_RUN_ID=self.rid
+        ), chdir(td), redirect_stderr(StringIO()), patch(
+            "harness.session_state_cli.get_cc_pid_via_ppid_chain", return_value=None
+        ), redirect_stdout(StringIO()):
+            transition(self.sid, "run_started", run_id=self.rid, entry_point="impl", lane="lite")
 
-    def test_run_without_explicit_value_or_own_mapping_is_not_auto_ended(self) -> None:
-        """#1397 — 명시값·메인 프로세스 매핑이 없으면 열린 run 을 골라 닫지 않는다.
+            def review(agent: str, verdict: str, head: str) -> None:
+                transition(self.sid, "step_started", run_id=self.rid,
+                           agent=agent, mode=None, candidate_head=head)
+                path = run_dir(self.sid, self.rid) / f"{agent}-{head}.md"
+                prose = f"결론: {verdict}\nMUST FIX: 0\n"
+                path.write_text(prose)
+                transition(self.sid, "step_completed", run_id=self.rid, agent=agent,
+                           mode=None, prose=prose, prose_path=path)
 
-        chain 이 연 run 은 메인 프로세스 매핑이 없다. 메인이 결론을 처리하기 전에
-        Stop 훅이 그 run 을 추측으로 닫지 않는다.
-        """
-        with TemporaryDirectory() as td:
-            base = Path(td)
-            rid = "run-13970001"
-            self._complete_step(base, rid, "impl-validator")
-            # 환경변수가 다른 세션 run 을 가리켜도 훅 입력 세션과 메인 매핑만 본다.
-            env = {"DCNESS_SESSION_ID": "sid-other-session", "DCNESS_RUN_ID": rid}
-            with patch.dict(os.environ, env, clear=False), patch(
-                "harness.session_state_cli._cli_end_run", return_value=0
-            ) as end_run:
-                self.assertEqual(
-                    handle_stop({"session_id": self.sid}, cc_pid=STOP_PID, base_dir=base),
-                    0,
-                )
-                self.assertEqual(
-                    handle_stop({}, cc_pid=STOP_PID, base_dir=base), 0
-                )
-            end_run.assert_not_called()
+            def merge(head: str) -> None:
+                args = Namespace(event_type="pr_merged", pr_number=31, head_sha=head)
+                self.assertEqual(cli._cli_ledger_event(args), 0)
 
-            # 메인 매핑이 있으면 확인한 세션·run 을 명시해 닫는다.
-            write_pid_current_run(STOP_PID, rid, base_dir=base)
-            seen: list[tuple[str, str]] = []
+            def finished() -> int:
+                return sum(e["event"] == "run_finished" for e in ledger.read_events(self.sid, self.rid))
 
-            def capture(_args: object) -> int:
-                seen.append(
-                    (os.environ.get("DCNESS_SESSION_ID", ""), os.environ.get("DCNESS_RUN_ID", ""))
-                )
-                return 0
+            review("build-worker", "TESTS_FAIL", self.head)
+            merge(self.head)
+            self.assertEqual(finished(), 0)
+            review("impl-validator", "PASS", self.head)
+            self.assertEqual(finished(), 0)
+            review("impl-validator", "FAIL", "b" * 40)
+            merge("b" * 40)
+            self.assertEqual(finished(), 0)
+            review("impl-validator", "PASS", "c" * 40)
+            merge(self.head)
+            self.assertEqual(finished(), 0)
+            merge("c" * 40)
+            self.assertEqual(finished(), 1)
+            self.assertEqual(len(ledger.read_step_completed(self.sid, self.rid)), 4)
+            from harness.run_review import list_runs
+            completed = run_dir(self.sid, self.rid)
+            self.assertTrue((completed / "review.md").exists())
+            self.assertIn(completed, list_runs(completed.parents[2]))
 
-            with patch.dict(os.environ, env, clear=False), patch(
-                "harness.session_state_cli._cli_end_run", side_effect=capture
-            ):
-                self.assertEqual(
-                    handle_stop({"session_id": self.sid}, cc_pid=STOP_PID, base_dir=base),
-                    0,
-                )
-                self.assertEqual(os.environ["DCNESS_RUN_ID"], rid)
-                self.assertEqual(os.environ["DCNESS_SESSION_ID"], "sid-other-session")
-            self.assertEqual(seen, [(self.sid, rid)])
-
-    def test_steps_recorded_after_run_finished_do_not_block_stop(self) -> None:
-        """종료된 run 뒤에 쌓인 검증 기록이 이미 끝난 작업의 Stop 을 막지 않는다."""
-        with TemporaryDirectory() as td:
-            base = Path(td)
-            rid = "run-13490001"
-            transition(
-                self.sid,
-                "run_started",
-                run_id=rid,
-                entry_point="impl",
-                lane="lite",
-                acceptance_required=True,
-                base_dir=base,
-            )
-            transition(self.sid, "run_completed", run_id=rid, base_dir=base)
-            prose = '검증 완료\n\n결론: PASS\nMUST FIX: 0\n'
-            prose_path = run_dir(self.sid, rid, base_dir=base) / "impl-validator.md"
-            prose_path.write_text(prose, encoding="utf-8")
-            transition(
-                self.sid,
-                "step_completed",
-                run_id=rid,
-                agent="impl-validator",
-                mode=None,
-                enum="PROSE_LOGGED",
-                prose=prose,
-                prose_path=prose_path,
-                base_dir=base,
-            )
-            write_pid_current_run(STOP_PID, rid, base_dir=base)
-            output = StringIO()
-            with patch(
-                "harness.session_state_cli._cli_end_run", return_value=0
-            ) as end_run, redirect_stdout(output):
-                self.assertEqual(
-                    handle_stop({"session_id": self.sid}, cc_pid=STOP_PID, base_dir=base),
-                    0,
-                )
-            self.assertEqual(output.getvalue(), "")
-            end_run.assert_not_called()
-
-    def test_middle_step_pass_keeps_run_open_without_block(self) -> None:
-        with TemporaryDirectory() as td:
-            base = Path(td)
-            rid = "run-11111111"
-            self._complete_step(base, rid, "build-worker")
-            write_pid_current_run(STOP_PID, rid, base_dir=base)
-
-            for _ in range(3):
-                output = StringIO()
-                with patch(
-                    "harness.session_state_cli._cli_end_run", return_value=0
-                ) as end_run, redirect_stdout(output):
-                    self.assertEqual(
-                        handle_stop(
-                            {"session_id": self.sid}, cc_pid=STOP_PID, base_dir=base
-                        ),
-                        0,
-                    )
-                self.assertEqual(output.getvalue(), "")
-                end_run.assert_not_called()
-
-            persisted = read_live(self.sid, base_dir=base)["active_runs"][rid]
-            self.assertIsNone(persisted.get("completed_at"))
-
-    def test_terminal_step_pass_does_not_hold_auto_end(self) -> None:
-        with TemporaryDirectory() as td:
-            base = Path(td)
-            terminal_rid = "run-22222222"
-            self._complete_step(base, terminal_rid, "impl-validator")
-            terminal = read_live(self.sid, base_dir=base)["active_runs"][terminal_rid]
-            output = StringIO()
-            with redirect_stdout(output):
-                self.assertFalse(
-                    hooks._holds_auto_end_run(
-                        sid=self.sid,
-                        rid=terminal_rid,
-                        slot=terminal,
-                        active={terminal_rid: terminal},
-                        last_agent="impl-validator",
-                        last_mode=None,
-                        base_dir=base,
-                    )
-                )
-            self.assertEqual(output.getvalue(), "")
-
-
-    def test_terminal_step_fail_keeps_run_open_for_rework(self) -> None:
-        # impl-validator FAIL 뒤 메인이 턴을 끝내도 run 을 닫지 않아야
-        # 같은 run 에서 --rework 로 수정을 이어갈 수 있다.
-        with TemporaryDirectory() as td:
-            base = Path(td)
-            rid = "run-33333333"
-            self._complete_step(
-                base, rid, "impl-validator",
-                prose="결함 2건\n\n결론: FAIL\nMUST FIX: 2\n",
-            )
-            write_pid_current_run(STOP_PID, rid, base_dir=base)
-            output = StringIO()
-            with patch(
-                "harness.session_state_cli._cli_end_run", return_value=0
-            ) as end_run, redirect_stdout(output):
-                self.assertEqual(
-                    handle_stop({"session_id": self.sid}, cc_pid=STOP_PID, base_dir=base),
-                    0,
-                )
-            self.assertEqual(output.getvalue(), "")
-            end_run.assert_not_called()
-            persisted = read_live(self.sid, base_dir=base)["active_runs"][rid]
-            self.assertIsNone(persisted.get("completed_at"))
 
 class PostAgentLifecycleContractTests(unittest.TestCase):
     sid = "sid-post-agent"
@@ -568,6 +386,94 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
         }
         self.assertEqual(handle_pretooluse_agent(payload, cc_pid=self.cc_pid, base_dir=root), 0)
         return payload
+
+    def test_chain_step_does_not_log_foreground_review_in_previous_main_run(self) -> None:
+        from harness import session_state_cli as cli
+
+        other = "run-cccccccc"
+        with TemporaryDirectory() as td, patch.dict(
+            os.environ, DCNESS_SESSION_ID=self.sid, DCNESS_RUN_ID=other
+        ), patch("harness.session_state._default_base", return_value=Path(td)), patch(
+            "harness.session_state_cli.get_cc_pid_via_ppid_chain", return_value=self.cc_pid
+        ), redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            base = Path(td)
+            self._base(base)
+            transition(self.sid, "run_started", run_id=other, entry_point="impl", lane="lite")
+            self.assertEqual(cli._main(["begin-step", "impl-validator"]), 0)
+            payload = self._pretool(base)
+            handle_subagent_start(
+                {"session_id": self.sid, "agent_id": "agent-1", "agent_type": "impl-validator"},
+                cc_pid=self.cc_pid, base_dir=base,
+            )
+            text = "결론: PASS\nMUST FIX: 0\n"
+            payload["tool_response"] = {"status": "completed", "content": [
+                {"type": "text", "text": text}
+            ]}
+            handle_posttooluse_agent(payload, cc_pid=self.cc_pid, base_dir=base)
+            report = base / "review.md"
+            report.write_text(text)
+            self.assertEqual(cli._main(["end-step", "impl-validator", "--prose-file", str(report)]), 0)
+            self.assertEqual([e["event"] for e in ledger.read_events(self.sid, self.rid)], ["run_started"])
+            self.assertEqual(len(ledger.read_step_completed(self.sid, other)), 1)
+
+            # CI가 실패해 메인 작업을 다시 검토해도 원래 연결은 유지된다.
+            self._pretool(base)
+            handle_subagent_start(
+                {"session_id": self.sid, "agent_id": "agent-2", "agent_type": "impl-validator"},
+                cc_pid=self.cc_pid, base_dir=base,
+            )
+            handle_posttooluse_agent(payload, cc_pid=self.cc_pid, base_dir=base)
+            self.assertEqual(len(ledger.read_step_completed(self.sid, self.rid)), 1)
+
+    def test_chain_fallback_keeps_the_worker_out_of_the_main_run(self) -> None:
+        with TemporaryDirectory() as td, redirect_stdout(StringIO()) as out:
+            base = Path(td)
+            self._base(base)
+            other = "run-1111cccc"
+            transition(self.sid, "run_started", run_id=other, entry_point="impl",
+                       lane="lite", base_dir=base)
+            transition(self.sid, "step_started", run_id=other, agent="build-worker",
+                       mode=None, base_dir=base)
+            payload = {"session_id": self.sid, "tool_name": "Agent", "tool_use_id": "tool-b",
+                       "tool_input": {"subagent_type": "dcness:build-worker"}}
+            handle_pretooluse_agent(payload, cc_pid=self.cc_pid, base_dir=base)
+            handle_subagent_start(
+                {"session_id": self.sid, "agent_id": "agent-b", "agent_type": "build-worker"},
+                cc_pid=self.cc_pid, base_dir=base,
+            )
+            payload["tool_response"] = {"status": "completed", "content": [
+                {"type": "text", "text": "결론: PASS\n"}
+            ]}
+            handle_posttooluse_agent(payload, cc_pid=self.cc_pid, base_dir=base)
+            self.assertEqual(len(ledger.read_events(self.sid, self.rid, base_dir=base)), 1)
+            self.assertNotIn("lifecycle 복구", out.getvalue())
+
+    def test_new_run_takes_agent_ownership_while_previous_run_waits(self) -> None:
+        from argparse import Namespace
+        from harness import session_state_cli as cli
+
+        with TemporaryDirectory() as td, patch.dict(
+            os.environ, DCNESS_SESSION_ID=self.sid, DCNESS_RUN_ID=""
+        ), patch("harness.session_state._default_base", return_value=Path(td)), patch(
+            "harness.session_state_cli.get_cc_pid_via_ppid_chain", return_value=self.cc_pid
+        ), redirect_stdout(StringIO()) as out:
+            base = Path(td)
+            self._base(base)
+            self.assertEqual(cli._cli_begin_run(
+                Namespace(entry_point="impl", issue_num=None, lane="lite")
+            ), 0)
+            new = out.getvalue().strip()
+            payload = self._pretool(base)
+            handle_subagent_start(
+                {"session_id": self.sid, "agent_id": "agent-1", "agent_type": "impl-validator"},
+                cc_pid=self.cc_pid, base_dir=base,
+            )
+            payload["tool_response"] = {"status": "completed", "content": [
+                {"type": "text", "text": "결론: PASS\nMUST FIX: 0\n"}
+            ]}
+            handle_posttooluse_agent(payload, cc_pid=self.cc_pid, base_dir=base)
+            self.assertFalse(ledger.read_step_completed(self.sid, self.rid, base_dir=base))
+            self.assertEqual(len(ledger.read_step_completed(self.sid, new, base_dir=base)), 1)
 
     def test_foreground_lifecycle_records_once_and_is_idempotent(self) -> None:
         with TemporaryDirectory() as td:

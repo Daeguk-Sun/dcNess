@@ -60,7 +60,7 @@ MUST FIX가 있으면 root-cause 수정 루프를 돈다. 횟수로 멈추지 �
 - hook을 우회하지 않는다. 각 commit은 독립적으로 green이어야 한다. 커밋마다 실행할 검증은 그 커밋의 변경이 닿는 범위로 고르고, 프로젝트 전체 test·lint·build 는 마감 candidate 에서 1회 실행한다([`rerun-judgment.md` 테스트 범위](../../docs/plugin/agents/_shared/rerun-judgment.md#수정-중간-단계의-테스트-범위)).
 - PR body는 저장소 template, 관련 issue trailer, 배경/문제, 원인, 작업내용, 결정 근거, Test Plan을 채운다.
 - dcNess 배포물 변경이면 외부 활성 프로젝트에 도달하는 배포 경로를 적는다.
-- PR 생성 후 close 대상 issue 를 [`In review`](../../docs/plugin/github-project.md#status) 로 바꾸고, CI를 확인해 red면 원인을 수정해 다시 검증한다.
+- PR 생성 후 close 대상 issue 를 [`In review`](../../docs/plugin/github-project.md#status) 로 바꾸고, `gh pr checks --watch`를 Bash `run_in_background: true`로 실행한다. 완료 알림에서 실패를 확인하면 수정하고 재검증한다.
 
 ## target GitHub issue AC close audit
 
@@ -85,7 +85,7 @@ node "$PLUGIN_ROOT/scripts/check_issue_body.mjs" \
 
 ## 종료
 
-helper 기반 run이면 대표 workflow 종료 시 `dcness-helper end-run`을 호출한다. `end-run`은 마지막 validator 재검증과 PR 마감이 모두 끝난 뒤에만 호출한다. `end-run` 뒤 같은 PR에 commit을 추가해 validator를 다시 돌려야 하면 닫힌 run에 이어 기록하지 않고 `begin-run`으로 새 run을 연 뒤 재검증한다. 최종 보고에는 구현 경로, review provider, 변경 요약, 검증 명령과 종료코드, review round 수, PR URL, AC close audit 결과, 남은 위험 또는 사람 확인을 포함한다.
+머지 승인 뒤 `pr-finalize.sh`도 백그라운드에서 실행한다. run이 있으면 `DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid>`를 붙인다. 마지막 재검증과 PR 마감이 끝난 뒤에도 run이 열려 있을 때만 `dcness-helper end-run`으로 닫는다. 최종 보고에는 구현 경로, review provider, 변경 요약, 검증 명령과 종료코드, review round 수, PR URL, AC close audit 결과, 남은 위험 또는 사람 확인을 포함한다.
 구현·검증·candidate freeze·필수 review·AC audit 중 하나라도 증거가 없으면 clean으로 보고하지 않는다.
 
 PR/merge handoff가 끝나기 전에는 worktree를 유지한다. 종료 시점에만 [`loop-procedure.md` worktree 분기](../../docs/plugin/loop-procedure.md#worktree-분기-action-루프-한정)를 읽고, 커밋 흡수와 clean 상태가 모두 증명되면 remove를 검토하며 dirty/unmerged 상태는 keep한다. `pr-finalize.sh` 결과 줄의 `preserved` 에 현재 작업 폴더가 `current worktree kept` 로 남으면 [머지 후 작업 폴더 정리](../../docs/plugin/loop-procedure.md#머지-후-작업-폴더-정리)대로 EnterWorktree 세션은 `ExitWorktree(action="remove")`, 수동으로 만든 폴더는 원래 저장소로 이동한 뒤 같은 PR 번호로 다시 실행해 정리한다.

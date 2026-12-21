@@ -11,7 +11,7 @@
 
 단일 SSOT (이슈 #587 옵션 B):
     모든 lifecycle 과 `step_completed` receipt 를 `ledger.jsonl` 에 기록한다.
-    소비처 (finalize-run / strict-conveyor gate / Stop hook / run_review) 는
+    소비처 (finalize-run / strict-conveyor gate / run_review) 는
     `read_step_completed` 가 돌려주는 현재 receipt 만 읽는다.
 
 저장 위치: `<run_dir>/ledger.jsonl` (= `.sessions/<sid>/runs/<rid>/ledger.jsonl`).
@@ -350,6 +350,8 @@ def infer_next_action(
         return ""
     if agent == "product-acceptance" and enum == "FAIL":
         return "acceptance gap 후속 분기(`/impl`/`/design`/`/spec`/`/ux`/`/to-issue`) 예상"
+    if agent == "architecture-validator" and enum == "ESCALATE":
+        return "기존 근거로 정할 수 없는 선택은 재검증 전에 사용자에게 확인"
     if not must_fix:
         return ""
     if agent == "impl-validator":
@@ -383,9 +385,7 @@ def build_receipt(
     if result.error:
         raise ValueError(result.error)
     must_fix = bool(result.must_fix_count)
-    hint_enum = enum
-    if agent == "product-acceptance" and enum == "PROSE_LOGGED":
-        hint_enum = result.conclusion
+    hint_enum = result.conclusion if enum == "PROSE_LOGGED" else enum
     receipt = {
         "agent": agent,
         "mode": mode,

@@ -2155,6 +2155,7 @@ def _run_summary(
         "finished_at": str(payload.get("finished_at") or ""),
         "run_id": str(payload.get("run_id") or ""),
         "code_revision": str(payload.get("code_revision") or _UNKNOWN_REVISION),
+        "uncommitted_changes": payload.get("uncommitted_changes"),
         "outcome": outcome,
         "partial": payload.get("partial") is True,
         "duration_ms": _run_duration_ms(payload),
@@ -2522,6 +2523,7 @@ def record_skip(
             "run_id": named["run_id"],
             "measured_at": named["measured_at"],
             "code_revision": named["code_revision"],
+            "uncommitted_changes": named["uncommitted_changes"],
             "outcome": named["outcome"],
             "partial": named["partial"],
             "run_level_failure": named["run_level_failure"],
@@ -2640,7 +2642,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         else:
             print(
                 f"[product-journey] relies on {basis['outcome']} run={basis['run_id']} "
-                f"code_revision={basis['code_revision']}"
+                f"code_revision={basis['code_revision']} "
+                f"uncommitted_changes={json.dumps(basis['uncommitted_changes'])}"
             )
         for target, latest in skip_record["latest_results"].items():
             print(

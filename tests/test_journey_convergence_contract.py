@@ -44,7 +44,7 @@ class JourneyConvergenceContractTests(unittest.TestCase):
             "검출이 불확실",
             "JOURNEY_CONVERGENCE",
             "fresh context",
-            "실행 → 관찰 → 배관 수정 → 재실행",
+            "실행 → 관찰 → 수정·커밋 → 재실행",
             "첫 실행",
             "재현 테스트",
             "설계·AC 계약과 충돌",

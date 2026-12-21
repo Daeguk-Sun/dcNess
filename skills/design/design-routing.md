@@ -113,7 +113,7 @@ flowchart TB
 
 ## finding 분류 분기
 
-> drift 비용 분리의 핵심 — architecture-validator FAIL 을 "어느 레벨로 rollback?" 이 아니라 **finding 분류** 로 분기한다. 같은 FAIL 도 분류에 따라 비용이 크게 갈린다. 분류 진본 = [`agents/architecture-validator.md` finding 분류](../../agents/architecture-validator.md#finding-분류).
+[결정 근거](../../docs/plugin/decision-completeness.md#중요도와-질문위임-기준)로 풀 수 있는 일은 메인이 처리한다. 부재 중 위임만으로 위험 수용 범위를 넓히지 않는다. 사용자만 정할 선택은 설계자에게 넘기지 않고 재검증 전에 묻는다. 답을 기다리는 동안 해당 설계만 보류하고, 답을 결정 문서와 검증 기준에 반영한다.
 
 | finding 분류 | 뜻 | 재진입 대상 | 비고 |
 |---|---|---|---|
@@ -141,8 +141,6 @@ flowchart TB
 > 재진입 중에는 working tree only — commit X. final PASS 뒤에도 사용자 최종 설계 승인 전에는 commit X.
 
 ### final 검증 재시도 이력 계약
-
-**RCA**: Android `/design` 관측에서는 final 검증 FAIL 후 새 stale 사본 finding 이 나올 때마다 "같은 경로" 판단이 흐려졌고, 그래프의 `SYSTEM_BOUNDARY` / `TASK_LOCAL` 양쪽 edge 를 서로 다른 재시도로 읽을 여지도 있었다. 그 결과 사용자 위임으로 전환되지 못하고 같은 검증이 6회 자동으로 다시 돌았다. 숫자 한도는 이 사고를 막지 못했다. 원인은 한도 값이 아니라 "새 finding 이 나왔다"를 "설계가 수렴한다"로 읽은 판단이었다.
 
 - **final epic 검증 FAIL → 산출 주체 재진입의 재시도 이력은 하나**다. `SYSTEM_BOUNDARY` 는 system-architect opt-in checkpoint, `TASK_LOCAL` 은 module-architect(epic-batch) 보강으로 가지만 둘은 같은 이력에 쌓인다.
 - **분류만 바꿔 계속 재시도하지 않는다.** `SYSTEM_BOUNDARY` / `TASK_LOCAL` 분류 전환, finding 영역 변경, 파일 변경, finding 수 변화, 새 finding 등장, provider 변경은 이력을 새로 시작하는 근거가 아니다.
