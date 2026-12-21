@@ -479,6 +479,8 @@ def handle_pretooluse_agent(
         if isinstance(slot, dict):
             if slot.get("completed_at"):
                 return 0
+            if not slot.get("current_step") and _begun_step_runs(active, norm_subagent):
+                return 0
             # #709 — begin-step 이 기록한 current_step.mode 를 effective mode fallback 으로
             # 쓰기 위해 같은 slot read 에서 함께 추출(중복 read 회피). 단 fallback 의 신뢰
             # 근거가 "진행 순서 검사가 begin-step↔Agent 정합을 보장" 이므로, strict
@@ -998,16 +1000,21 @@ def _abort_agent_step(
         return False
 
 
+def _begun_step_runs(runs: dict, agent: str) -> list[str]:
+    """메인이 직접 결과를 기록할 명시적 step. 이전 run의 PID 매핑은 그대로 둔다."""
+    return [
+        rid for rid, slot in runs.items()
+        if isinstance(slot, dict) and not slot.get("completed_at")
+        and isinstance(slot.get("current_step"), dict)
+        and slot["current_step"].get("agent") == agent
+        and not slot["current_step"].get("agent_id")
+    ]
+
+
 def _run_with_begun_step(sid: str, agent: str, base_dir: Optional[Path]) -> str:
-    """메인 매핑이 없는 run(chain 이 연 run)에서 메인이 begin-step 으로 이 agent 를 연 run 이 하나면 그 run."""
     try:
         runs = (read_live(sid, base_dir=base_dir) or {}).get("active_runs", {})
-        found = [
-            rid for rid, slot in runs.items()
-            if isinstance(slot, dict) and isinstance(slot.get("current_step"), dict)
-            and slot["current_step"].get("agent") == agent
-            and not slot["current_step"].get("agent_id")
-        ]
+        found = _begun_step_runs(runs, agent)
     except Exception:  # noqa: BLE001
         return ""
     return found[0] if len(found) == 1 else ""
@@ -1078,10 +1085,11 @@ def handle_subagent_start(
     if not valid_session_id(sid) or not agent_id or not agent:
         return 0
     rid = _resolve_rid(sid, cc_pid, base_dir=base_dir)
+    explicit_run = _run_with_begun_step(sid, agent, base_dir)
     context = _subagent_start_context(
-        agent, stdin_data, sid=sid, rid=rid or "", base_dir=base_dir
+        agent, stdin_data, sid=sid, rid=explicit_run or rid, base_dir=base_dir
     )
-    if not rid:
+    if not rid or (explicit_run and explicit_run != rid):
         # worktree 안내는 run 과 무관한 호출 cwd 사실이므로 run 밖 호출에도 전달한다.
         _emit_hook_context("SubagentStart", context)
         return 0
@@ -1197,6 +1205,10 @@ def handle_posttooluse_agent(
     pending = _pending_agent_for_tool(
         sid, rid, tool_use_id, base_dir=base_dir
     )
+    if pending is None and isinstance(stdin_data.get("tool_input"), dict):
+        agent_name = normalize_agent_type(stdin_data["tool_input"].get("subagent_type") or "")
+        if agent_name and _run_with_begun_step(sid, agent_name, base_dir) not in ("", rid):
+            return 0
     status = _agent_response_status(stdin_data.get("tool_response"))
     diagnostics: list[str] = []
 

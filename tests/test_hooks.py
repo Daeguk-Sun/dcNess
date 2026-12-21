@@ -416,6 +416,38 @@ class PostAgentLifecycleContractTests(unittest.TestCase):
             self.assertEqual([e["event"] for e in ledger.read_events(self.sid, self.rid)], ["run_started"])
             self.assertEqual(len(ledger.read_step_completed(self.sid, other)), 1)
 
+            # CI가 실패해 메인 작업을 다시 검토해도 원래 연결은 유지된다.
+            self._pretool(base)
+            handle_subagent_start(
+                {"session_id": self.sid, "agent_id": "agent-2", "agent_type": "impl-validator"},
+                cc_pid=self.cc_pid, base_dir=base,
+            )
+            handle_posttooluse_agent(payload, cc_pid=self.cc_pid, base_dir=base)
+            self.assertEqual(len(ledger.read_step_completed(self.sid, self.rid)), 1)
+
+    def test_chain_fallback_keeps_the_worker_out_of_the_main_run(self) -> None:
+        with TemporaryDirectory() as td, redirect_stdout(StringIO()) as out:
+            base = Path(td)
+            self._base(base)
+            other = "run-1111cccc"
+            transition(self.sid, "run_started", run_id=other, entry_point="impl",
+                       lane="lite", base_dir=base)
+            transition(self.sid, "step_started", run_id=other, agent="build-worker",
+                       mode=None, base_dir=base)
+            payload = {"session_id": self.sid, "tool_name": "Agent", "tool_use_id": "tool-b",
+                       "tool_input": {"subagent_type": "dcness:build-worker"}}
+            handle_pretooluse_agent(payload, cc_pid=self.cc_pid, base_dir=base)
+            handle_subagent_start(
+                {"session_id": self.sid, "agent_id": "agent-b", "agent_type": "build-worker"},
+                cc_pid=self.cc_pid, base_dir=base,
+            )
+            payload["tool_response"] = {"status": "completed", "content": [
+                {"type": "text", "text": "결론: PASS\n"}
+            ]}
+            handle_posttooluse_agent(payload, cc_pid=self.cc_pid, base_dir=base)
+            self.assertEqual(len(ledger.read_events(self.sid, self.rid, base_dir=base)), 1)
+            self.assertNotIn("lifecycle 복구", out.getvalue())
+
     def test_new_run_takes_agent_ownership_while_previous_run_waits(self) -> None:
         from argparse import Namespace
         from harness import session_state_cli as cli

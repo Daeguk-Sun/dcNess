@@ -11,7 +11,7 @@
 
 단일 SSOT (이슈 #587 옵션 B):
     모든 lifecycle 과 `step_completed` receipt 를 `ledger.jsonl` 에 기록한다.
-    소비처 (finalize-run / strict-conveyor gate / Stop hook / run_review) 는
+    소비처 (finalize-run / strict-conveyor gate / run_review) 는
     `read_step_completed` 가 돌려주는 현재 receipt 만 읽는다.
 
 저장 위치: `<run_dir>/ledger.jsonl` (= `.sessions/<sid>/runs/<rid>/ledger.jsonl`).

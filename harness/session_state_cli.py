@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import importlib
 import json
-import os
 import shlex
 import subprocess  # nosec B404
 import sys
@@ -633,14 +632,6 @@ def _cli_begin_step(args: Any) -> int:
         print(f"[begin-step] FAIL — {exc}", file=sys.stderr)
         return 1
 
-    # chain은 메인 PID에 매핑되지 않는다. 명시한 작업의 결과를 이전 작업에도 남기지 않는다.
-    runs = live.get("active_runs", {})
-    if os.environ.get("DCNESS_RUN_ID") and len(runs) > 1:
-        pid = get_cc_pid_via_ppid_chain()
-        if pid is not None:
-            previous = read_pid_current_run(pid)
-            if previous != rid and previous in runs:
-                clear_pid_current_run(pid)
     print("ok")
     return 0
 
