@@ -422,6 +422,17 @@ class AppendStepCompletedTests(unittest.TestCase):
             self.assertEqual(rec["provider"], "codex-headless")
             self.assertTrue(ledger.ledger_path(_SID, _RID, base_dir=base).is_file())
 
+    def test_design_decision_does_not_route_to_another_design_revision(self) -> None:
+        for count in (0, 2):
+            with self.subTest(count=count):
+                rec = ledger.build_receipt(
+                    "architecture-validator", None, "PROSE_LOGGED",
+                    f"결론: ESCALATE\nMUST FIX: {count}\n", "review.md",
+                )
+                self.assertIn("사용자", rec["next_action"])
+                self.assertNotIn("설계 agent", rec["next_action"])
+                self.assertEqual(rec["must_fix"], bool(count))
+
     def test_product_acceptance_prose_only_fail_sets_next_action(self) -> None:
         with TemporaryDirectory() as d:
             base = Path(d)

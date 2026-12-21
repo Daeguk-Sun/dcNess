@@ -50,7 +50,7 @@ Claude-side `architecture-validator` prompt를 복제하지 않는다. 같은 �
 
 - 과한 설계: 결정 문서의 규칙·기술 요구 항목·사용자가 요청하지 않은 제품 실행 동작과 설계 묶음 총량이 요청 범위에 비해 과하지 않은가. 사용자 결정, 이슈·PRD·AC, 기존 코드 충돌, 되돌리기 어려운 구조 선택으로 필요성을 설명하지 못하는 규칙은 삭제·단순화·위임 대상으로 지적한다. 분량 수치는 판단 근거이며 숫자만으로 FAIL하지 않는다.
 - 약속의 출처: 사용자 발화나 이슈에 없는 일반화 문장을 기준으로 FAIL하기 전에 사용자 결정인지 메인이 덧붙인 가정인지 구분한다. 메인의 문장을 사용자 약속으로 취급하지 않으며, 실제 사용자 요구·기존 계약과 충돌하는지 먼저 확인한다.
-- 드문 조건의 완결성: 규칙 추가 외에도 구현자 위임·결과 수용·약속 문장 축소를 권장 다음 행동으로 제시할 수 있다. 사용자 약속이나 데이터·보안 위험의 수용은 사용자가 결정한다. 보강이 새 제품 실행 동작을 만들면 작성 전 사용자 확인을 요구한다.
+- 기존 계약으로 풀 수 없는 위험 수용은 사용자 결정으로 분리해 선택지와 영향을 적는다. 사용자가 이미 수용한 범위와 결정 대기 항목은 MUST FIX에서 뺀다.
 - 명시적 위임: 제품 동작·데이터·권한·사용자 약속·외부 계약을 바꾸지 않는 낮은 영향의 선택을 사용자 또는 설계 agent가 구현자에게 맡기고, 위임 사실과 지킬 경계를 짧게 남긴다. 설계 agent의 자체 위임도 근거 있는 처리로 인정하며, 그 위임만으로 FAIL하거나 사용자 재확인을 요구하지 않는다.
 
 - Engineer가 정책을 새로 만들지 않고 구현할 수 있을 만큼 concrete interface, ownership boundary, state transition, data contract가 충분한가.
@@ -118,7 +118,7 @@ retry 또는 재검증 호출이어도 Codex validator 는 재시도를 계속�
 
 ## 완료 기준
 
-- `TASK_LOCAL`을 포함한 unresolved Must finding이 하나라도 남으면 `FAIL`이다. system boundary 변경이 없다는 사실만으로 `PASS`하지 않는다.
+- 사용자 결정이 남으면 `ESCALATE`하고 함께 발견한 설계 결함만 MUST FIX로 센다. 미결정 없이 설계 결함만 남으면 `FAIL`이다.
 - PASS이면 unresolved Must finding이 없고 system checkpoint 또는 module-architect 재진입이 필요 없는 이유가 설명된다.
 - final epic 검증이면 대상 impl 문서의 제품 동작 수직 슬라이스 증거를 검토했다.
 - final epic 검증이면 entrypoint touch 가 있는 implementation task 의 owner/entrypoint 요약 또는 동등한 Agent Operability 증거를 검토했다.
@@ -134,7 +134,7 @@ retry 또는 재검증 호출이어도 Codex validator 는 재시도를 계속�
 - ux-flow와 stories prose의 요약 drift를 형식만으로 Must finding 으로 올리지 않았다.
 - `### 수정 허용` 형식 신호가 주어졌다면 normalizer 이후에도 남은 미해결 slug 인지 구분했다.
 - FAIL이면 모든 Must finding에 path:line evidence, 분류 token, 다음 행동이 있다.
-- ESCALATE이면 어떤 source 문서나 호출 맥락이 없어 검증이 불가능한지 명확하다.
+- ESCALATE이면 부족한 정보나 사용자만 정할 선택이 분명하다.
 
 ## 권한 경계
 
@@ -145,7 +145,7 @@ retry 또는 재검증 호출이어도 Codex validator 는 재시도를 계속�
 
 ## 결론과 보고
 
-간결한 prose로 verdict summary, severity순 finding, 검토한 evidence, 권장 다음 행동을 쓴다. 결론 줄에는 `PASS`, `FAIL`, `ESCALATE` 중 결론 값을 명시한다. `SYSTEM_BOUNDARY`가 없더라도 `TASK_LOCAL` Must finding이 미해소면 결론은 `FAIL`이다.
+근거와 영향을 짚고 권장 다음 행동을 적는다. 결론 줄에는 `PASS`, `FAIL`, `ESCALATE` 중 하나를 쓴다.
 
 보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.
 

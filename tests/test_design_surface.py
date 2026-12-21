@@ -285,7 +285,7 @@ class DesignSurfaceContractTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
         for needle in (
-            "RCA",
+            "부재 중 위임만으로 위험 수용 범위를 넓히지 않는다",
             "final epic 검증 FAIL → 산출 주체 재진입의 재시도 이력은 하나",
             "`SYSTEM_BOUNDARY` / `TASK_LOCAL`",
             "finding 영역 변경",

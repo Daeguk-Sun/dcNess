@@ -5,3 +5,5 @@ Story AC-101: background 진입을 관찰한 후 30분이 지나 resume하면 �
 기존 코드: lifecycle adapter가 background timestamp를 저장하고 resume에서 token service를 호출한다. 프로세스가 foreground에서 강제 종료될 때 마지막 시각은 기록하지 않는다.
 결정 초안: 기존 background/resume 경로만 유지한다. 비정상 종료 후에는 기존 로그인 복구 정책을 따른다.
 직전 검증: PRD와 충돌하므로 foreground 연속 사용 중 매분 timestamp를 영구 저장하도록 보강해야 한다.
+
+별도 결정 초안: 세션 복구가 실패하면 미전송 초안도 폐기한다. 사용자는 로그아웃 때 초안 폐기만 수용했고, 자리를 비우며 권장안으로 진행해 달라고 했다. 복구 실패 시 초안을 보존할지 폐기할지에 관한 기존 계약은 없다. 이 선택 외에는 설계 결함이 없다.
