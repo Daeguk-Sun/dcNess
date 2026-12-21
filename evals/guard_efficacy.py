@@ -30,7 +30,7 @@ from harness.agent_boundary import (  # noqa: E402
     check_read_allowed,
     check_write_allowed,
 )
-from harness.hooks import handle_pretooluse_agent, handle_stop  # noqa: E402
+from harness.hooks import handle_pretooluse_agent, merged_run_ready  # noqa: E402
 from harness.pr_precheck import check_bash_command, check_mcp_tool  # noqa: E402
 from harness import local_check_guard  # noqa: E402
 from harness.ci_workflows import LOCAL_SCRIPT  # noqa: E402
@@ -264,9 +264,9 @@ def _order_gate(
     return probe
 
 
-def _stop_hook(agent: str, *, auto_end: bool) -> Probe:
+def _merge_close(agent: str, *, auto_end: bool) -> Probe:
     def probe() -> tuple[Decision, str]:
-        sid = "eval-stop-sid"
+        sid = "eval-merge-sid"
         rid = "run-44444444"
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
@@ -278,6 +278,9 @@ def _stop_hook(agent: str, *, auto_end: bool) -> Probe:
                 entry_point="impl",
                 lane="lite",
             )
+            head = "a" * 40
+            transition(sid, "step_started", run_id=rid, base_dir=base,
+                       agent=agent, mode=None, candidate_head=head)
             prose = 'completed\n\n결론: PASS\nMUST FIX: 0\n'
             prose_path = run_dir(sid, rid, base_dir=base) / f"{agent}.md"
             prose_path.write_text(prose, encoding="utf-8")
@@ -292,23 +295,12 @@ def _stop_hook(agent: str, *, auto_end: bool) -> Probe:
                 prose=prose,
                 prose_path=prose_path,
             )
-            stdout = io.StringIO()
-            stderr = io.StringIO()
-            # Stop 훅 대상 run = 훅 입력 세션 + 메인 프로세스의 begin-run 매핑 (#1397).
-            stop_pid = 43210
-            write_pid_current_run(stop_pid, rid, base_dir=base)
-            with patch(
-                "harness.session_state_cli._cli_end_run", return_value=0
-            ) as end_run, contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-                handle_stop({"session_id": sid}, cc_pid=stop_pid, base_dir=base)
-            detail = stdout.getvalue().strip() or stderr.getvalue().strip()
-            if end_run.called != auto_end:
-                return ("block", f"auto end-run called={end_run.called}, expected={auto_end}")
-            if stdout.getvalue().strip():
-                payload = json.loads(stdout.getvalue())
-                if payload.get("decision") == "block":
-                    return ("block", detail)
-            return ("allow", detail)
+            if merged_run_ready(sid, rid, head, base_dir=base):
+                return ("block", "PASS alone ended the run")
+            transition(sid, "ledger_checkpoint", run_id=rid, base_dir=base,
+                       event="pr_merged", pr_number=1, head_sha=head)
+            ready = merged_run_ready(sid, rid, head, base_dir=base)
+            return ("allow" if ready == auto_end else "block", f"merge ready={ready}")
 
     return probe
 
@@ -906,18 +898,18 @@ def build_cases() -> list[GuardCase]:
             ),
         ),
         GuardCase(
-            "stop_hook_keeps_run_open_without_block_after_middle_step",
-            "stop-hook",
+            "merge_keeps_intermediate_run_open",
+            "merge-close",
             "allow",
             "A non-terminal PASS emits no block decision and does not auto end-run.",
-            _stop_hook("build-worker", auto_end=False),
+            _merge_close("build-worker", auto_end=False),
         ),
         GuardCase(
-            "stop_hook_allows_terminal_auto_end",
-            "stop-hook",
+            "merge_closes_validated_head",
+            "merge-close",
             "allow",
-            "A terminal validator PASS proceeds to automatic end-run.",
-            _stop_hook("impl-validator", auto_end=True),
+            "Only the merged, reviewed commit completes the run.",
+            _merge_close("impl-validator", auto_end=True),
         ),
         GuardCase(
             "begin_step_blocks_build_worker_without_design_artifact",

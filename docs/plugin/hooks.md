@@ -36,7 +36,6 @@ dcNess 의 강제 영역은 두 가지뿐이다.
 | `post-agent-clear.sh` | `PostToolUse / Agent` | Agent tool 성공 결과 직후 | completed foreground prose + receipt 기록, 비동기 실행은 step 유지 | X |
 | `post-agent-failure.sh` | `PostToolUseFailure / Agent` | Agent tool 실패 직후 | step abort + 복구 진단 | X |
 | `subagent-stop-clear.sh` | `SubagentStop` | sub-agent 컨텍스트 종료 직후 | 최종 응답으로 receipt 기록(비동기 실행 포함) + active agent clear 보강 | X |
-| `stop-end-run.sh` | `Stop` | 메인 응답 종료 시 | end-run 자동화 + 마감 검증 순서 보호 | 조건부 재발화 |
 
 ### CC hook 공통 실행 패턴
 
@@ -55,8 +54,6 @@ Fail-open 관측성: 미활성 프로젝트 no-op, main Claude turn, active run 
 Guard hit 관측성: 정책 위반을 실제로 차단한 경우는 `<project>/.claude/harness-state/guard-telemetry.jsonl` 또는 active run의 `guard-telemetry.jsonl`에 최소 `guard_hit` receipt를 append한다. 기록 필드는 guard 이름, category, source, 시각, 필요한 식별자이며 기록 실패는 원래 차단/허용 판정을 바꾸지 않는다. runtime hook은 이 receipt를 집계하거나 효과를 해석하지 않는다.
 
 기존 `dcness-helper guard-telemetry`와 `insight` 명령명은 조용히 사라지지 않고 exit 2와 migration 안내를 반환한다. 전자는 dcNess source checkout의 `scripts/loop_diagnose.py`, 완료 run 복기는 `/run-review`를 사용한다.
-
-Stop hook 은 tool 호출을 막는 hook 이 아니다. 필요할 때 `decision: "block"` JSON 을 stdout 으로 내보내 메인 turn 을 재발화시킨다.
 
 ## Safety 범위
 
@@ -358,23 +355,7 @@ PR/repo 외부 상태 변경 (`gh pr ...` / `merge_pull_request` / `push_files` 
 
 **차단**: 없음. SubagentStop 은 차단 권한이 있지만 dcNess 는 state clear 만 수행하고 항상 종료를 허용한다.
 
-### stop-end-run.sh
-
-**시점**: 메인 Claude 응답 종료 시.
-
-**역할**:
-
-- 대상 run 은 훅 입력의 세션 id 와 메인이 `begin-run` 으로 직접 연 run 의 매핑으로만 정한다. 둘 중 하나라도 없으면 아무것도 하지 않는다. 열린 run 을 탐색해 고르거나 환경변수가 가리키는 다른 세션 run 을 닫지 않는다
-  - implementation chain 이 연 run 은 메인 매핑에 남지 않으므로 자동 `end-run` 과 아래 마감 진단 대상이 아니다. run 은 열린 채 남고, 메인이 chain 출력의 run id 로 `end-run` 한다 ([`loop-procedure.md` run id 명시 전달](loop-procedure.md#run-id-명시-전달))
-- 마지막 step 이 완료됐고 run 이 미finalized 상태면 `end-run` 을 자동 수행
-- `end-run` 으로 이미 닫힌 run 은 판정하지 않는다. 종료 뒤 같은 run 에 쌓인 추가 검증 기록이 이미 끝난 작업의 Stop 을 막지 않는다
-- 마지막 `end-step` 이후 새 `begin-step` 이 열린 run 은 동일 agent 재라운드여도 진행 중으로 보고 자동 `end-run` 대상에서 제외
-- 마지막 step 이 종료 agent(`impl-validator`)가 아니고 결론이 다음 step 으로 이어지는 enum 이면 run 을 열어 둔다. 메인에 계속 진행을 요구하지 않고 자동 `end-run` 도 하지 않는다. 다음 step 이 사용자 확인인 흐름에서 메인이 사용자 답을 기다리며 멈출 수 있기 때문이다. 열린 채 남은 run 은 메인의 `end-run` 호출 또는 24시간 stale 정리로 닫힌다.
-- `impl-validator:CODEBASE_SANITY` `PASS`와 `begin-run impl --acceptance-required` run 의 `impl-validator` `PASS`는 종료 결과가 아니다. 위와 같이 run 을 열어 둔다.
-- 종료 agent(`impl-validator`)가 `PASS` 가 아닌 결론(`FAIL` 등)을 내면 run 을 열어 둔다. 메인이 같은 run 에서 `--rework` 로 수정을 이어갈 수 있어야 하기 때문이다. block 출력은 하지 않는다.
-- **마감 검증 순서 보호**: `--acceptance-required` run 은 `impl-validator` `PASS` 뒤 같은 candidate(HEAD/tree/workspace)에서 `product-acceptance` `PASS` 가 있어야 닫힌다. 순서를 지키지 않은 상태에서 메인이 멈추면 Stop hook 은 run 을 닫지 않고 열어 둔다. 메인이 사용자 결정을 기다리며 멈춘 턴일 수 있으므로 `decision: "block"` 으로 추가 턴을 만들지 않는다. 충족되지 않은 사실(빠진 receipt, PASS 가 아닌 판정이나 결론 없음과 그 prose 위치, candidate 불일치, candidate 확인 불능)과 판정 대상 session id·run id 는 stderr 진단으로만 남긴다. 다음 행동(기다림, 재실행 범위, 수정 주체, run 정리)은 훅이 처방하지 않고 메인이 판정 prose 와 마감 절차 문서를 읽고 정한다. 두 receipt 뒤에 기록된 `pr_merged` 의 merge head 가 candidate HEAD 와 같고 고정한 worktree 가 지워진 run(`pr-finalize.sh` 의 merge 뒤 정리)은 검증한 commit 이 그대로 merge 된 것으로 보고 지워진 worktree 를 다시 확인하지 않고 닫는다.
-
-**차단**: tool 차단은 아니다. 필요 시 stdout JSON 으로 메인 turn 을 재발화한다.
+메인이 답변을 마쳐도 실행은 계속 열린다. 구현은 [PR 머지](loop-procedure.md#머지-후-작업-폴더-정리) 때 검증한 커밋과 머지한 커밋을 대조해 닫는다. 설계는 최종 검증을 통과하면 메인이 `end-run`으로 닫는다.
 
 ## Layer 2 — git hooks
 

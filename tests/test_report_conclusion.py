@@ -83,23 +83,18 @@ class ReportConclusionTests(unittest.TestCase):
         rounds[-1] = ('impl-validator', None, False, 'PASS')
         self.assertEqual(unresolved_must_fix_flags(rounds), [False, False, False])
 
-    def test_stop_rejects_legacy_report(self):
-        import json
-        from contextlib import redirect_stdout
-        from io import StringIO
+    def test_merge_rejects_legacy_report(self):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
         from harness.hooks import _holds_auto_end_run
         with TemporaryDirectory() as directory:
-            Path(directory, 'build-worker.md').write_text('PASS', encoding='utf-8')
-            output = StringIO()
-            with patch('harness.hooks._close_validation_sequence_status', return_value=None), \
-                 patch('harness.ledger.read_step_completed', return_value=[]), redirect_stdout(output):
-                held = _holds_auto_end_run(sid='sid', rid='rid', slot={'run_dir': directory},
-                                          active={}, last_agent='build-worker', last_mode=None,
-                                          base_dir=Path(directory))
-            self.assertTrue(held)
-            self.assertIn('결론 줄 없음', json.loads(output.getvalue())['reason'])
+            path = Path(directory, 'impl-validator.md')
+            path.write_text('PASS', encoding='utf-8')
+            with patch('harness.ledger.read_step_completed', return_value=[{"prose_file": path}]):
+                self.assertTrue(_holds_auto_end_run(
+                    sid='sid', rid='rid', slot={}, last_agent='impl-validator',
+                    last_mode=None, base_dir=Path(directory),
+                ))
 
     def test_every_allowed_enum_and_agent_guidance(self):
         from harness.report_conclusion import CONCLUSIONS, AGENT_CONCLUSIONS

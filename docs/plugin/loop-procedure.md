@@ -118,18 +118,18 @@ echo "[<entry>] run started: $RUN_ID"
 
 `--design-doc <path>` — 이 run 이 참조하는 **머지된 설계 문서**(impl task 문서) 경로. 설계가 별도 run 에서 머지된 뒤 구현 run 으로 진입하는 흐름(예: `/impl-loop` story/epic runner)에서 기록하면, implementation gate 가 같은-run module-architect PASS 의 등가 사전 조건으로 인정한다 ([`hooks.md` 순서 차단 훅](hooks.md#catastrophic-gatesh)). `entry_point=impl` 전용이며, 설계 산출물 규약 경로(`docs/epics/**`)의 실존 `.md` 만 허용 — 아니면 begin-run 이 fail-fast 거부한다. 기록값은 resolve 된 절대경로(hook 프로세스와 cwd 가 달라도 안전). chain 의 다음 task 진입은 `next-task --design-doc <path>` 로 동일 기록.
 
-`--acceptance-required` — story/epic 마감 task처럼 frozen candidate의 `impl-validator` PASS 뒤 `product-acceptance`가 필요한 run에만 기록한다. normal close에서는 validator step이 candidate HEAD/tree/workspace root를 기록하고 먼저 끝난 뒤, PASS일 때만 acceptance step이 같은 identity를 기록한다. Stop hook은 기록된 workspace root에서 현재 candidate를 확인하며, validator만 PASS한 상태에서는 빠진 acceptance receipt를 stderr에 기록하고 run을 열어 둔다. 두 step 모두 terminal PASS이며 현재 candidate가 같으면 자동 종료한다. 중간 task / `--no-acceptance` run / verify-only run 은 이 플래그를 주지 않는다. chain 의 다음 task 진입은 `next-task --acceptance-required` 로 동일 기록한다. chain 이 같은 task 로 먼저 열린 run(예: `/impl` 로 시작한 direct run)을 이어 쓸 때도 그 task 가 검수 대상이면 run 에 표시를 올리고 ledger 에 `acceptance_required_marked` 로 남긴다. 이 이벤트는 helper 만 기록하며 수동 `ledger-event` 로는 쓸 수 없다.
+`--acceptance-required` — story/epic 마감 task처럼 frozen candidate의 `impl-validator` PASS 뒤 `product-acceptance`가 필요한 run에만 기록한다. normal close에서는 validator step이 candidate HEAD/tree/workspace root를 기록하고 먼저 끝난 뒤, PASS일 때만 acceptance step이 같은 identity를 기록한다. 머지한 커밋이 두 검증을 모두 통과해야 자동으로 닫힌다. 중간 task / `--no-acceptance` run / verify-only run 은 이 플래그를 주지 않는다. chain 의 다음 task 진입은 `next-task --acceptance-required` 로 동일 기록한다. chain 이 같은 task 로 먼저 열린 run(예: `/impl` 로 시작한 direct run)을 이어 쓸 때도 그 task 가 검수 대상이면 run 에 표시를 올리고 ledger 에 `acceptance_required_marked` 로 남긴다. 이 이벤트는 helper 만 기록하며 수동 `ledger-event` 로는 쓸 수 없다.
 
 ### run id 명시 전달
 
 - helper 는 run 을 추측해 고르지 않는다. run id 는 `DCNESS_RUN_ID` → 메인이 `begin-run` 으로 직접 연 run 의 매핑 순서로만 정한다. 세션 id 는 `DCNESS_SESSION_ID` → SessionStart 가 남긴 매핑 → Claude Code 가 Bash 환경에 넣는 `CLAUDE_CODE_SESSION_ID` 순서다.
 - 메인이 `begin-run` 으로 직접 연 run 은 메인의 helper 호출에서 명시 없이 이어 쓴다.
 - implementation chain 이 연 run 은 메인 매핑이 없다. chain 이 stderr 에 출력하는 `run: DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid>` 값을 그 run 의 후속 호출 앞에 붙인다.
-  - 대상: chain 재호출(다음 task, `--rework`), `begin-step`, `end-step`, `end-run`, `journey-deferred`, `accept-boundary-block`, validator wrapper
+  - 대상: chain 재호출(다음 task, `--rework`), `begin-step`, `end-step`, `end-run`, `pr-finalize.sh`, `journey-deferred`, `accept-boundary-block`, validator wrapper
   - 훅은 이 run 을 모르므로 이 run 의 foreground Agent 결과도 메인이 `begin-step` → `end-step --prose-file` 로 기록한다. 절차는 아래 "표준 1 step 시퀀스" 절에 있다
 - 메인이 직접 실행하는 wrapper(`dcness-codex-validator` 등)는 별도 프로세스라 메인 매핑을 읽지 못한다. 메인이 연 run 이어도 `DCNESS_RUN_ID=<run id>` 를 붙인다. 붙이지 않으면 wrapper 는 run 기록 없이 실행된다.
   - validator wrapper 출력 끝에 `NOT RECORDED` 가 있으면 그 결과는 어느 run 에도 기록되지 않았으므로 마감 근거가 아니다. 대화 맥락의 run id 와 같은 열린 run 후보 줄 또는 begin-run·chain 출력에서 세션 id 와 run id 를 한 쌍으로 골라 `DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid> <같은 명령>` 으로 다시 실행한다.
-- 새 run 을 열어도 같은 세션의 이전 run 은 닫히지 않는다. Stop 훅은 메인이 `begin-run` 으로 연 run 매핑만 닫는다. 닫히지 않은 run 은 run-review 목록에서 빠지고 이후 열린 run 후보에 계속 나온다.
+- 새 run을 열면 이후 Agent 결과는 새 run에 기록하며 이전 run은 열어 둔다.
   - `begin-run` 은 같은 세션에 열린 run 이 있으면 그 run id·진입점·시작 시각과 닫는 명령을 stderr 로 보여 준다. 메인은 더 쓰지 않는 run 을 출력된 닫는 명령(`cd <begin-run 작업 디렉터리> && DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid> <helper> end-run`)으로 닫는다. 아직 쓰는 run 은 닫지 않는다.
 - run 을 정하지 못하면 helper 는 실패하고 열린 run 후보(run id, 세션, 진입점, 시작 시각, 설계 문서)를 보여 준다. 메인은 대화 맥락의 run id 와 같은 후보를 골라 `DCNESS_RUN_ID=<rid>` 를 붙여 다시 실행한다. 맥락으로 정할 수 없으면 사용자에게 묻는다.
 
@@ -329,7 +329,7 @@ REDO 판단 신호: 결과가 질문에 제대로 답하지 못함 / 같은 tool
 
 ### step 명명 + prose 파일 자동 명명
 
-**step 명명 규칙**: 명시적 helper lifecycle은 `agent mode` 두 인자 형식만 허용한다. mode 없는 foreground Claude Agent는 원칙적으로 hook-owned라 이 명령을 호출하지 않는다. 예외는 `acceptance_required=true` impl close의 mode 없는 `impl-validator`이며 candidate freeze를 위해 명시적 `begin-step`을 호출한다. 이 표시가 없는 run에서 마감 역할 step(`impl-validator` mode 없음, `product-acceptance` STORY/EPIC_ACCEPTANCE)을 열면 `begin-step`이 경고를 내고 candidate를 마감 candidate로 고정하지 않는다. 표시 없는 run은 Stop hook 마감 진단의 대상이 아니라 이 경고가 유일한 신호이므로, 경고를 보면 시퀀스를 다시 도는 대신 run을 `--acceptance-required`로 다시 열고 step을 연다. 표시가 있는 run에서 candidate가 비었거나 일부만 기록되면 Stop hook이 「기록되지 않음」을 stderr에 기록하고 run을 열어 둔다.
+**step 명명 규칙**: 명시적 helper lifecycle은 `agent mode` 두 인자 형식만 허용한다. mode 없는 foreground Claude Agent는 원칙적으로 hook-owned라 이 명령을 호출하지 않는다. 예외는 `acceptance_required=true` impl close의 mode 없는 `impl-validator`이며 candidate freeze를 위해 명시적 `begin-step`을 호출한다. 이 표시가 없는 run에서 마감 역할 step(`impl-validator` mode 없음, `product-acceptance` STORY/EPIC_ACCEPTANCE)을 열면 `begin-step`이 경고를 내고 candidate를 마감 candidate로 고정하지 않는다. 표시가 빠졌을 때 이 경고가 유일한 신호이므로 `--acceptance-required`로 다시 열고 검증한다.
 
 ```bash
 "$HELPER" begin-step <agent> [<mode>]
@@ -366,7 +366,7 @@ phase prose 실제 기록 디렉토리 = wrapper가 prompt에 주입하는 canon
 
 ### ENUM 분기
 
-**공통 골격만 본 문서 책임** — agent 결론이 그 loop 의 advance enum (해당 skill `## Loop` 의 `advance`) 이면 다음 step 진행, **마지막 step 이면 사용자 대기 없이 즉시 Step 7 (end-run)**. 그 외 결론 (`FAIL` / `*_ESCALATE` / `SPEC_GAP_FOUND` / `TESTS_FAIL` / `AMBIGUOUS` 등) → 다음 호출·재시도·cycle 한도·escalate 판정은 **각 loop skill 의 `<skill>-routing.md` 가 진본** ([`impl-routing.md`](../../skills/impl/impl-routing.md) / [`design-routing.md`](../../skills/design/design-routing.md) / [`impl-loop-routing.md`](../../skills/impl-loop/impl-loop-routing.md) / [`ux-routing.md`](../../skills/ux/ux-routing.md) / [`tech-review-routing.md`](../../skills/tech-review/tech-review-routing.md)). loop-procedure 는 enum→처리 표를 재서술하지 않는다.
+**공통 골격만 본 문서 책임** — agent 결론이 그 loop 의 advance enum (해당 skill `## Loop` 의 `advance`) 이면 다음 step 진행, **마지막 step이면 Step 7의 루프별 종료 시점을 따른다**. 그 외 결론 (`FAIL` / `*_ESCALATE` / `SPEC_GAP_FOUND` / `TESTS_FAIL` / `AMBIGUOUS` 등) → 다음 호출·재시도·cycle 한도·escalate 판정은 **각 loop skill 의 `<skill>-routing.md` 가 진본** ([`impl-routing.md`](../../skills/impl/impl-routing.md) / [`design-routing.md`](../../skills/design/design-routing.md) / [`impl-loop-routing.md`](../../skills/impl-loop/impl-loop-routing.md) / [`ux-routing.md`](../../skills/ux/ux-routing.md) / [`tech-review-routing.md`](../../skills/tech-review/tech-review-routing.md)). loop-procedure 는 enum→처리 표를 재서술하지 않는다.
 
 ### retry / rework 분기 시 task 재활용 (MUST)
 
@@ -463,7 +463,7 @@ story 경계에서는 branch tip/base만 봉인하고 PR을 만들지 않는다.
 
 ### end-run 호출 (issue #396 — 단일화)
 
-> **트리거**: 마지막 step advance enum 확인 직후 사용자 대기 없이 즉시 호출 — 루프 종류 무관.
+> 구현은 머지 전에 최신 리뷰와 필요한 검수 원문에서 결론과 MUST FIX를 확인한다. 같은 run의 세션·실행 ID를 붙여 `pr-finalize.sh`를 실행하면 검증한 커밋의 머지 기록으로 닫힌다. 자동 종료가 누락되면 마감 후에만 `end-run`을 호출한다. 설계 등 다른 루프는 최종 검증을 통과한 직후 PR 전에 닫는다.
 
 ```bash
 "$HELPER" end-run
@@ -489,7 +489,7 @@ end-run 안전망 (`session_state.py`) 이 자동으로 `finalize-run --auto-rev
 ### clean 판정 매트릭스
 
 다음 모두 충족 → **clean** (자동 7a), 아니면 **7b (주의사항)**:
-1. `has_ambiguous == false` && `has_must_fix == false`
+1. 역할별 최신 결론이 명확하고 미해결 필수 수정이 없다. 종료 후에는 `has_ambiguous == false` && `has_must_fix == false`로 확인한다.
 2. step enum 이 해당 skill `## Loop` 의 advance/expected_steps 와 정합
 3. git 안전 가드: `git status --porcelain` 에 `.env` / `secrets.*` / `credentials.*` 없음 · unstaged + untracked ≤ 10 · submodule 변경 없음
 
@@ -593,7 +593,7 @@ dcNess run 밖에서 호출되면 ledger 기록은 경고만 내고 PR 작업 �
 ```
 출력의 evidence pointer (prose 파일 경로) 로 필요한 prose 만 선택적으로 연다.
 
-step 로그는 `ledger.jsonl` 의 `step_completed` event 로 단일화됐다. run-review / 진행 순서 검사 / Stop hook 은 모두 무결성 검증된 `step_completed` event 를 읽는다.
+step 로그는 `ledger.jsonl` 의 `step_completed` event 로 단일화됐다. run-review / 진행 순서 검사 / 머지 시 자동 종료 은 모두 무결성 검증된 `step_completed` event 를 읽는다.
 
 ---
 

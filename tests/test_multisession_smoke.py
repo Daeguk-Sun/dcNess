@@ -172,7 +172,7 @@ class BashPipelineSmokeTests(unittest.TestCase):
         self.assertIn("catastrophic-gate", ctx)
         self.assertIn("file-guard", ctx)
         self.assertIn("tdd-guard", ctx)
-        self.assertIn("stop-end-run", ctx)
+        self.assertNotIn("stop-end-run", ctx)
         self.assertIn("docs/index.md", ctx)
         self.assertIn("docs/index.md` 가 없으므로", ctx)
         self.assertNotIn("의 `## 진행 상태 · 다음 작업` 포인터", ctx)

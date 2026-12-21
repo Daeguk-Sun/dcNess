@@ -6,7 +6,7 @@
 
 - **🔁 /impl-loop task 사이 영역 통합 — next-task subcommand (#471)**: review echo + 다음 task pre-flight + begin-run 을 1 helper 호출로 통합. 메인이 task 사이 mechanical 3~5 turn 소모하던 부분을 helper 1번으로 흡수. PR #477.
 
-- **Stop hook과 helper run 탐지** — 중간 step PASS 뒤 다음 step이 남아 있으면 Stop hook은 run을 열어 둔다. helper가 run ID를 환경 변수나 PID 매핑에서 얻지 못하면, 세션을 식별한 경우 그 세션의 열린 run만 찾는다.
+- **구현 종료** — 검증한 커밋을 머지한 뒤 실행을 닫는다. 설계는 최종 검증 뒤 메인이 닫는다.
 - **tdd-guard path matcher 6-tier 확장** (PR #476): grandparent + src_root monorepo 케이스 cover. `src/components/Foo.tsx` ↔ `__tests__/components/Foo.test.tsx` 매칭 회복.
 
 - **🪶 메인 자율 insight CLI 호출 가이드 슬림화 (#391)**: 이전엔 "잘 됐다 누적" 까지 권유 → 메인 self-report 메시지 부풀림 + 누적 noise. 가이드를 "실수 / 회귀 / waste 관찰 시에만 1줄 환기" 로 한정. `/run-review` 시그널 명확. PR #470.

@@ -775,6 +775,13 @@ def _cli_ledger_event(args: Any) -> int:
         print(f"[session_state] {exc}", file=sys.stderr)
         return 1
     print(json.dumps(rec, ensure_ascii=False))
+    if args.event_type == "pr_merged" and fields.get("head_sha") and fields.get("pr_number"):
+        from contextlib import redirect_stdout
+        from harness.hooks import merged_run_ready
+
+        if merged_run_ready(sid, rid, fields["head_sha"]):
+            with redirect_stdout(sys.stderr):
+                return _cli_end_run(args)
     return 0
 
 
@@ -1008,7 +1015,7 @@ def _build_arg_parser() -> Any:
     p_br.add_argument(
         "--acceptance-required", action="store_true",
         help="story/epic 마감 task run marker (#722) — impl-validator PASS 뒤 "
-             "product-acceptance 전 Stop hook auto end-run 방지. entry_point=impl 전용",
+             "머지 시 같은 커밋의 product-acceptance 통과 확인. entry_point=impl 전용",
     )
     p_br.set_defaults(func=_cli_begin_run)
 

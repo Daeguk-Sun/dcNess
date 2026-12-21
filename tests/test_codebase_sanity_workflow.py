@@ -39,7 +39,6 @@ class CodebaseSanityWorkflowTests(unittest.TestCase):
                 "run_dir": str(run_dir),
                 "acceptance_required": True,
             }
-            active = {"run-1062abcd": slot}
 
             from contextlib import redirect_stdout
             from io import StringIO
@@ -50,7 +49,6 @@ class CodebaseSanityWorkflowTests(unittest.TestCase):
                     sid="sid-1062",
                     rid="run-1062abcd",
                     slot=slot,
-                    active=active,
                     last_agent="impl-validator",
                     last_mode="CODEBASE_SANITY",
                     base_dir=run_dir,
@@ -70,7 +68,6 @@ class CodebaseSanityWorkflowTests(unittest.TestCase):
                 "run_dir": str(run_dir),
                 "entry_point": "design",
             }
-            active = {"run-1062dcba": slot}
 
             from contextlib import redirect_stdout
             from io import StringIO
@@ -81,7 +78,6 @@ class CodebaseSanityWorkflowTests(unittest.TestCase):
                     sid="sid-1062-design",
                     rid="run-1062dcba",
                     slot=slot,
-                    active=active,
                     last_agent="impl-validator",
                     last_mode="CODEBASE_SANITY",
                     base_dir=run_dir,
