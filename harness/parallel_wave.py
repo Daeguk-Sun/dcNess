@@ -326,15 +326,15 @@ def _scope_bullet_path(line: str, *, allow_note: bool = True) -> Optional[str]:
     if note:
         # A numeric version is not a filename; keep tokens like name.001 intact.
         words = re.sub(r"(?<![\w.])[vV]?\d+(?:\.\d+)+", "", note)
-        # Keep Korean word pairs and leading abbreviations in prose.
-        # Do not strip standalone ASCII paths or nested path segments.
-        words = re.sub(r"(?<!\S)[가-힣]+/[가-힣]+(?=\s|$)|^[A-Z]+/[A-Z]+(?=\s+\S)", "", words)
+        # Do not infer whether an ASCII path is an abbreviation. Ambiguous
+        # annotations belong in an explicit # comment, regardless of case.
+        words = re.sub(r"(?<![\w/])[가-힣]+(?:/[가-힣]+)+(?![\w/])", "", words)
         if not allow_note or re.search(r"[`\\*/]|\.[\w-]+", words):
             return None
         # The scope format cannot express exceptions. Never normalize a
         # restriction into an unrestricted directory or glob.
         broad = path.rstrip("`").endswith("/") or "*" in path
-        if broad and re.fullmatch(r"\S+\s+제외|(?:except|excluding|without)\s+\S+", note.strip(), re.I):
+        if broad and re.fullmatch(r".+\s+제외|(?:except|excluding|without)\s+.+", note.strip(), re.I):
             return None
     raw = path.strip("`")
     token = _normalize_path(raw)
@@ -382,7 +382,7 @@ def _parse_scope(text: str, doc: Path, strict: bool) -> tuple[frozenset[str], bo
         elif strict:
             raise ValueError(
                 f"{doc}:{number} 수정 허용 경로를 확인할 수 없습니다. "
-                "실제로 수정할 경로만 한 줄에 하나씩 백틱으로 감싸서 적으세요."
+                "한 줄에 경로 하나만 적고 경로로 오인할 수 있는 설명은 # 뒤에 적으세요."
             )
         else:
             ambiguous = True

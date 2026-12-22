@@ -81,7 +81,7 @@ class ParseContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for path in ("qa/ios/", "shared/schemas/app.db/1.json", "src/a__b.py"):
-                for suffix in ("", "#설명", "  # note", " (입력/출력)", " (이슈 #12 대응)",
+                for suffix in ("", "#설명", "  # note", " (입력/출력)", " (입력/출력, 오류 처리)", " (이슈 #12 대응)",
                                " (v1.2 지원)", " (중복 제외 로직 검증)", " (설명. 버전 1.2 유지)",
                                " (내용 보존 — 삭제/변경 금지)", " (note) # more"):
                     with self.subTest(path=path, suffix=suffix):
@@ -104,7 +104,7 @@ class ParseContractTests(unittest.TestCase):
     def test_annotation_on_a_single_file_and_root_deletion_are_stable(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for note in ("중복 호출 금지", "I/O 처리", "GET/POST 처리", "Python 3.11에서 실행"):
+            for note in ("중복 호출 금지", "입력/출력, 오류 처리", "Python 3.11에서 실행"):
                 doc = write_task(root, "01-task.md", "depends_on: []", f"- qa/a.py ({note})")
                 self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {"qa/a.py"})
             for name in ("Dockerfile", "gradlew"):
@@ -118,6 +118,16 @@ class ParseContractTests(unittest.TestCase):
                     self.assertEqual(before, after)
                     if spelling != name:
                         self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {name})
+
+    def test_explicit_comment_disambiguates_slash_text_without_guessing_acronyms(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            for text in ("I/O 처리", "GET/POST 처리", "QA/README 수정 금지"):
+                doc = write_task(Path(folder), "01-task.md", "depends_on: []", f"- qa/a.py ({text})")
+                with self.assertRaisesRegex(ValueError, "#"):
+                    parse_impl_task(doc, check_scope=True)
+                self.assertEqual(normalize_scope_text(doc.read_text())[1], [])
+                doc = write_task(Path(folder), "01-task.md", "depends_on: []", f"- qa/a.py # {text}")
+                self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {"qa/a.py"})
 
     def test_root_glob_survives_normalization_and_launch(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -173,6 +183,8 @@ class ParseContractTests(unittest.TestCase):
         for line in (
             "- src/a.py (src/b.py)", "- src/a.py (또는 `src/b.py`)",
             "- src/a.py src/b.py", "- src/a.py (설명) src/b.py",
+            "- QA/ (QA/README 수정 금지)", "- QA/a.py (QA/README 함께 수정)",
+            "- qa/ (생성 파일 제외)",
             "- qa/a.py (또는 QA/README)", "- qa/a.py (QA/README)",
             "- qa/build.py (또는 qa/tools/gradlew)", "- qa/build.py (또는 qa/gradlew)",
             "- qa/ (배포/ 제외)", "- qa/ (Dockerfile 제외)", "- qa/ (except cache)",
