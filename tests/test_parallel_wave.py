@@ -103,7 +103,7 @@ class ParseContractTests(unittest.TestCase):
     def test_annotation_on_a_single_file_and_root_deletion_are_stable(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for note in ("중복 호출 금지", "I/O 처리", "GET/POST 처리"):
+            for note in ("중복 호출 금지", "I/O 처리", "GET/POST 처리", "Python 3.11에서 실행"):
                 doc = write_task(root, "01-task.md", "depends_on: []", f"- qa/a.py ({note})")
                 self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {"qa/a.py"})
             for name in ("Dockerfile", "gradlew"):
@@ -117,6 +117,15 @@ class ParseContractTests(unittest.TestCase):
                     self.assertEqual(before, after)
                     if spelling != name:
                         self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {name})
+
+    def test_root_glob_survives_normalization_and_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            for pattern in ("*.py", "**/*.kt"):
+                for suffix in ("", " (변경)"):
+                    doc = write_task(Path(folder), "01-task.md", "depends_on: []", f"- ./{pattern}{suffix}")
+                    self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {pattern})
+                    normalize_scope_file(doc)
+                    self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {pattern})
 
     def test_standalone_comment_keeps_following_paths_in_scope_and_conflict_checks(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -163,6 +172,7 @@ class ParseContractTests(unittest.TestCase):
         for line in (
             "- src/a.py (src/b.py)", "- src/a.py (또는 `src/b.py`)",
             "- src/a.py src/b.py", "- src/a.py (설명) src/b.py",
+            "- qa/build.py (또는 qa/tools/gradlew)", "- qa/build.py (또는 qa/gradlew)",
             "- qa/ (배포/ 제외)", "- qa/ (Dockerfile 제외)", "- qa/ (except cache)",
             "- qa/ (`snapshot.001` 제외)", "- qa/ (snapshot.001 제외)",
             "- .//src/", "- src/a.py (.env)", "- `src/a`, `src/b` (설명)",
@@ -230,6 +240,9 @@ class ScopeCollisionTests(unittest.TestCase):
         cases = [
             ({"a.py"}, {"b.py"}, True),
             ({"custom/[id]/page.tsx"}, {"custom/i/page.tsx"}, True),
+            ({"custom/*/page.tsx"}, {"custom/[id]/"}, False),
+            ({"custom/[id]/"}, {"custom/*/page.tsx"}, False),
+            ({"custom/[id]/"}, {"custom/i/*.tsx"}, True),
             ({"a.py"}, {"a.py"}, False),
             ({"src/"}, {"src/a.py"}, False),
             ({"src/a/"}, {"src/b/"}, True),

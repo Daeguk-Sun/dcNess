@@ -297,7 +297,7 @@ def _scope_inherent_high_risk(scope_paths: Iterable[str]) -> bool:
 def _is_path_like(token: str) -> bool:
     """Single relative path, including extensionless files and route segments."""
     parts = token.removesuffix("/").split("/")
-    return bool(re.match(r"[\w.$+@(\[]", token)) and all(
+    return bool(re.match(r"[\w.$+@(*\[]", token)) and all(
         part not in {".", "..", "..."}
         and re.fullmatch(r"[\w.$+@*\[\]-]+|\([\w.-]+\)", part)
         for part in parts
@@ -325,16 +325,20 @@ def _scope_bullet_path(line: str, *, allow_note: bool = True) -> Optional[str]:
     # A second path may be an alternative or an exclusion. Never drop it.
     if note:
         # A numeric version is not a filename; keep tokens like name.001 intact.
-        words = re.sub(r"(?<![\w.])[vV]?\d+(?:\.\d+)+(?![\w.])", "", note)
-        if not allow_note or re.search(r"[`\\*]|/(?:\s|$)|\.[\w-]+", words):
+        words = re.sub(r"(?<![\w.])[vV]?\d+(?:\.\d+)+", "", note)
+        # Slash-separated abbreviations are common in prose. Other slash
+        # tokens may name another path, even if it lacks an extension.
+        words = re.sub(r"(?<![\w/])[A-Z가-힣]+/[A-Z가-힣]+(?![\w/])", "", words)
+        if not allow_note or re.search(r"[`\\*/]|\.[\w-]+", words):
             return None
         # The scope format cannot express exceptions. Never normalize a
         # restriction into an unrestricted directory or glob.
         broad = path.rstrip("`").endswith("/") or "*" in path
         if broad and re.search(r"제외|\b(?:except|exclud\w*|without)\b", note, re.I):
             return None
-    token = _normalize_path(path.strip("`"))
-    if not _is_path_like(token):
+    raw = path.strip("`")
+    token = _normalize_path(raw)
+    if not _is_path_like(token) or raw.startswith("*"):
         return None
     # Scope must survive creation and deletion. Disambiguate extensionless
     # root files from bare prose by syntax alone, never by filesystem state.
@@ -421,7 +425,9 @@ def normalize_scope_text(text: str) -> tuple[str, list[dict]]:
         if not candidate:
             continue
         indent = raw[: len(raw) - len(raw.lstrip())]
-        if "/" not in candidate and "." not in candidate:
+        if candidate.startswith("*"):
+            candidate = "./" + candidate
+        elif "/" not in candidate and "." not in candidate:
             candidate = f"`{candidate}`"
         replacement = f"{indent}- {candidate}"
         if replacement != raw:
@@ -558,9 +564,9 @@ def scope_path_matches(path: str, pattern: str, *, char_classes: bool = True) ->
 
 
 def _glob_dir_prefix(p: str) -> str:
-    """glob pattern 의 첫 `*`/`?`/`[` 이전 정적 디렉토리 prefix (trailing `/` 포함)."""
+    """glob pattern 의 첫 `*`/`?` 이전 정적 디렉토리 prefix (trailing `/` 포함)."""
     idx = len(p)
-    for ch in ("*", "?", "["):
+    for ch in ("*", "?"):
         j = p.find(ch)
         if j >= 0:
             idx = min(idx, j)
@@ -575,7 +581,14 @@ def _paths_overlap(a: str, b: str) -> bool:
         return True
     if b.startswith(a.rstrip("/") + "/") or a.startswith(b.rstrip("/") + "/"):
         return True
-    a_glob, b_glob = "*" in a or "?" in a, "*" in b or "?" in b
+    # Directory grants cover all descendants. Compare them as recursive
+    # globs when the other side may contain a wildcard directory segment.
+    if a.endswith("/"):
+        a += "**"
+    if b.endswith("/"):
+        b += "**"
+    a_glob = "*" in a or "?" in a
+    b_glob = "*" in b or "?" in b
     if a_glob and not b_glob:
         return scope_path_matches(b, a, char_classes=False)
     if b_glob and not a_glob:
