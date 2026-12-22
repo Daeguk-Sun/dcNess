@@ -312,9 +312,7 @@ def _normalize_path(token: str) -> str:
     return t
 
 
-def _scope_bullet_path(
-    line: str, *, doc: Optional[Path] = None, allow_note: bool = True
-) -> Optional[str]:
+def _scope_bullet_path(line: str, *, allow_note: bool = True) -> Optional[str]:
     """Only an explicit path, optionally followed by one explanatory note."""
     if not line.startswith("-"):
         return None
@@ -328,49 +326,53 @@ def _scope_bullet_path(
     if note:
         # A numeric version is not a filename; keep tokens like name.001 intact.
         words = re.sub(r"(?<![\w.])[vV]?\d+(?:\.\d+)+(?![\w.])", "", note)
-        if not allow_note or re.search(r"[`\\*]|[a-zA-Z0-9_.-]/|/(?:\s|$)|\.[\w-]+", words):
+        if not allow_note or re.search(r"[`\\*]|/(?:\s|$)|\.[\w-]+", words):
             return None
         # The scope format cannot express exceptions. Never normalize a
         # restriction into an unrestricted directory or glob.
-        if re.search(r"제외|금지|\b(?:except|exclud\w*|without)\b", note, re.I):
+        broad = path.rstrip("`").endswith("/") or "*" in path
+        if broad and re.search(r"제외|\b(?:except|exclud\w*|without)\b", note, re.I):
             return None
     token = _normalize_path(path.strip("`"))
     if not _is_path_like(token):
         return None
-    # Bare words can be placeholders. A new extensionless file needs an
-    # explicit path (`name` or ./name); existing root files need no markup.
+    # Scope must survive creation and deletion. Disambiguate extensionless
+    # root files from bare prose by syntax alone, never by filesystem state.
     if not any(mark in path for mark in ("/", ".", "`")):
-        if doc is None:
-            return None
-        root = next((p for p in doc.resolve().parents if (p / ".git").exists()), doc.parent)
-        if not (root / token).is_file():
-            return None
+        return None
     return token
+
+
+def _scope_rows(lines: list[str]) -> Iterable[tuple[int, Optional[str]]]:
+    """Yield line indexes and entries; None marks a new scope heading."""
+    in_scope = False
+    for index, line in enumerate(lines):
+        item = line.strip()
+        if re.fullmatch(r"#{2,3}\s+수정\s*허용", item):
+            in_scope = True
+            yield index, None
+        elif re.match(r"^#{2,6}\s", item):
+            in_scope = False
+        elif in_scope and item and not item.startswith((">", "#")):
+            if not re.fullmatch(r"-{3,}", item):
+                yield index, item
 
 
 def _parse_scope(text: str, doc: Path, strict: bool) -> tuple[frozenset[str], bool]:
     """Planning falls back to serial. At launch, identify unreadable scope entries."""
     paths: set[str] = set()
     heading = 0
-    in_scope = False
     ambiguous = False
-    for number, line in enumerate(text.splitlines(), 1):
-        item = line.strip()
-        if re.fullmatch(r"#{2,3}\s+수정\s*허용", item):
+    for index, item in _scope_rows(text.splitlines()):
+        number = index + 1
+        if item is None:
             if heading:
                 if strict:
                     raise ValueError(f"{doc}:{number} 수정 허용 목록이 중복됐습니다.")
                 return frozenset(), True
             heading = number
-            in_scope = True
             continue
-        if re.match(r"^#{1,6}\s", item):
-            in_scope = False
-        if not in_scope or not item or item.startswith(">"):
-            continue
-        if re.fullmatch(r"-{3,}", item):
-            continue
-        path = _scope_bullet_path(item, doc=doc)
+        path = _scope_bullet_path(item)
         if path:
             paths.add(path)
         elif strict:
@@ -409,18 +411,10 @@ def normalize_scope_text(text: str) -> tuple[str, list[dict]]:
     lines = text.splitlines()
     out = list(lines)
     changes: list[dict] = []
-    in_scope = False
-    for idx, raw in enumerate(lines):
-        stripped = raw.strip()
-        if re.match(r"^#{2,3}\s+수정\s*허용\s*$", stripped):
-            in_scope = True
+    for idx, stripped in _scope_rows(lines):
+        if stripped is None or not stripped.startswith("-"):
             continue
-        if in_scope and re.match(r"^#{1,6}\s", stripped):
-            in_scope = False
-        if not in_scope or not stripped or stripped.startswith(">"):
-            continue
-        if not stripped.startswith("-"):
-            continue
+        raw = lines[idx]
         if _scope_bullet_path(stripped, allow_note=False) is not None:
             continue
         candidate = _single_path_candidate(stripped[1:])
@@ -581,11 +575,11 @@ def _paths_overlap(a: str, b: str) -> bool:
         return True
     if b.startswith(a.rstrip("/") + "/") or a.startswith(b.rstrip("/") + "/"):
         return True
-    a_glob, b_glob = _has_glob(a), _has_glob(b)
+    a_glob, b_glob = "*" in a or "?" in a, "*" in b or "?" in b
     if a_glob and not b_glob:
-        return scope_path_matches(b, a)
+        return scope_path_matches(b, a, char_classes=False)
     if b_glob and not a_glob:
-        return scope_path_matches(a, b)
+        return scope_path_matches(a, b, char_classes=False)
     if a_glob and b_glob:
         # glob-vs-glob: 정적 디렉토리 prefix 가 nested/equal 이면 보수적으로 충돌 가정.
         pa, pb = _glob_dir_prefix(a), _glob_dir_prefix(b)

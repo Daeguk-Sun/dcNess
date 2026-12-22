@@ -93,14 +93,45 @@ class ParseContractTests(unittest.TestCase):
 
     def test_literal_routing_segments_and_root_files_are_valid_at_launch(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            for name in ("Dockerfile", "gradlew"):
-                (Path(directory) / name).touch()
             for path in ("app/[id]/page.tsx", "app/(group)/page.tsx", "routes/+page.svelte",
-                         "routes/$name.tsx", "Dockerfile", "gradlew"):
+                         "routes/$name.tsx"):
                 for bullet in (f"- {path}", f"- `{path}` (구현)"):
                     with self.subTest(bullet=bullet):
                         doc = write_task(Path(directory), "01-task.md", "depends_on: []", bullet)
                         self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {path})
+
+    def test_annotation_on_a_single_file_and_root_deletion_are_stable(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for note in ("중복 호출 금지", "I/O 처리", "GET/POST 처리"):
+                doc = write_task(root, "01-task.md", "depends_on: []", f"- qa/a.py ({note})")
+                self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {"qa/a.py"})
+            for name in ("Dockerfile", "gradlew"):
+                for spelling in (name, f"`{name}`", f"./{name}"):
+                    target = root / name
+                    target.touch()
+                    doc = write_task(root, "01-task.md", "depends_on: []", f"- {spelling} (삭제)")
+                    before = parse_impl_task(doc)
+                    target.unlink()
+                    after = parse_impl_task(doc)
+                    self.assertEqual(before, after)
+                    if spelling != name:
+                        self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {name})
+
+    def test_standalone_comment_keeps_following_paths_in_scope_and_conflict_checks(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            doc = write_task(Path(folder), "01-task.md", "depends_on: []",
+                             "- src/a/\n# 사유: 공통 기반\n- qa/ios/ (검증)")
+            for normalized in (False, True):
+                if normalized:
+                    normalize_scope_file(doc)
+                task = parse_impl_task(doc, check_scope=True)
+                self.assertEqual(task.scope_paths, {"src/a/", "qa/ios/"})
+                self.assertFalse(scopes_disjoint(task.scope_paths, {"qa/ios/test.swift"}))
+                self.assertIn("# 사유: 공통 기반", doc.read_text())
+            doc.write_text("### 수정 허용\n- src/a/\n# 주석\n- qa/b/ qa/c/\n")
+            with self.assertRaisesRegex(ValueError, "01-task.md:4"):
+                parse_impl_task(doc, check_scope=True)
 
     def test_unmarked_words_need_file_evidence_before_parallel_or_worker_start(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -198,6 +229,7 @@ class ScopeCollisionTests(unittest.TestCase):
     def test_scope_collision_matrix(self) -> None:
         cases = [
             ({"a.py"}, {"b.py"}, True),
+            ({"custom/[id]/page.tsx"}, {"custom/i/page.tsx"}, True),
             ({"a.py"}, {"a.py"}, False),
             ({"src/"}, {"src/a.py"}, False),
             ({"src/a/"}, {"src/b/"}, True),
