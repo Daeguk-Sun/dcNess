@@ -794,7 +794,11 @@ if block and "guard_base" in block:
             or any(e.get("agent") != agent or (e.get("mode") or "") != mode for e in (block, started))
             or block.get("provider") not in ("codex-headless", "claude-headless")):
         sys.exit("boundary repair requires the same active worker step")
-    print("repair:" + block["provider"] + ":" + block["guard_base"] + ":" + block["raw_log"])
+    from harness.session_state import worker_plan_snapshot
+    _, plan = worker_plan_snapshot(sid, rid)
+    if plan == block.get("denied_plan"):
+        plan = ""
+    print(":".join(("repair", block["provider"], block["guard_base"], plan, block["raw_log"])))
 elif not sys.argv[5] and sys.argv[6] != "1":
     print("active")
 elif last_started > last_terminal and started is not None:
@@ -843,7 +847,7 @@ PY
   )" || return $?
   case "$state" in
     repair:*)
-      IFS=: read -r _ RESUME_PROVIDER REPAIR_BASE REPAIR_LOG <<< "$state"
+      IFS=: read -r _ RESUME_PROVIDER REPAIR_BASE REPAIR_PLAN REPAIR_LOG <<< "$state"
       PROVIDER_PROVENANCE=explicit
       return 0
       ;;
@@ -922,6 +926,7 @@ report_untracked_remaining() {
 
 REPAIR_LOG=""
 REPAIR_BASE=""
+REPAIR_PLAN=""
 ensure_chain_step
 STEP_RC=$?
 if [ "$STEP_RC" -eq 10 ]; then
@@ -1126,17 +1131,19 @@ record_boundary_block() {
   local reason="$3"
   [ -n "$RESOLVED_SID" ] && [ -n "$RESOLVED_RID" ] || return 0
   PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
-    python3 - "$RESOLVED_SID" "$RESOLVED_RID" "$AGENT" "$MODE" "$stage" "$raw_log" "$reason" "$stage_initial_head" <<'PY' || exit 1
+    python3 - "$RESOLVED_SID" "$RESOLVED_RID" "$AGENT" "$MODE" "$stage" "$raw_log" "$reason" "$stage_initial_head" "$REPAIR_PLAN" <<'PY' || exit 1
 import sys
-from harness.session_state import transition
+from harness.session_state import transition, worker_plan_snapshot
 
 sid, rid, agent, mode, provider, raw_log, reason = sys.argv[1:8]
+_, current_plan = worker_plan_snapshot(sid, rid)
 transition(
     sid,
     "run_blocked",
     run_id=rid,
     category="worker_boundary",
     guard_base=sys.argv[8],
+    denied_plan=current_plan if current_plan != sys.argv[9] else "",
     agent=agent,
     mode=mode or None,
     provider=provider,
@@ -1213,7 +1220,8 @@ run_headless_stage() {
     } >> "$log"
 
     : > "$STAGE_CONCLUSION_FILE"
-    DCNESS_BOUNDARY_RECHECK="$REPAIR_LOG" DCNESS_MUTATION_BASE_HEAD="$stage_initial_head" \
+    DCNESS_REPAIR_PLAN="$REPAIR_PLAN" DCNESS_BOUNDARY_RECHECK="$REPAIR_LOG" \
+      DCNESS_MUTATION_BASE_HEAD="$stage_initial_head" \
       DCNESS_RECOVERY_OWNER=implementation-chain \
       DCNESS_PHASE_EVIDENCE_REQUIRED="$phase_evidence_required" \
       DCNESS_PROVIDER_FAILURE_FILE="$failure_file" \

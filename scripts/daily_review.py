@@ -220,6 +220,7 @@ def collect_run(log, session, seen, out, private):
                 if isinstance(value, str):
                     private.update(private_block_values(value))
     evidence = worker_block_evidence(events)
+    validation_blocked = False
     for index, row in enumerate(events):
         if row.get("event") == "run_finished":
             break
@@ -241,6 +242,8 @@ def collect_run(log, session, seen, out, private):
                 and parse_report(report.decode(), agent="build-worker").conclusion == "VALIDATION_BLOCKED"
             ):
                 evidence.append("구현 작업자가 검증을 실행하지 못했습니다.")
+                validation_blocked = True
+                private.add(out / name)
             continue
         lines = [
             s.strip()
@@ -265,6 +268,8 @@ def collect_run(log, session, seen, out, private):
             # violations are in the worker log, not just the last attempt.
             # A successful retry can leave no block event in the ledger.
             private.update(worker_log_violations(target))
+            if validation_blocked:
+                private.add(target)
     conversation(session, events, out)
     return key, evidence
 
@@ -321,6 +326,22 @@ def title_key(title):
     return digest(re.sub(r"\W+", "", title.casefold()).encode())
 
 
+def reject_worker_quotes(answer, private):
+    # Also catch a full log message embedded in prose, without matching isolated CLI tokens.
+    template = (ROOT / "skills/to-issue/templates/issue-brief.md").read_text().casefold()
+    lines = {s.strip().lstrip("- >").strip('`"') for s in answer.splitlines()}
+    lines.discard("")
+    lines = {line for line in lines if line not in template}
+    text = "\n".join(lines)
+    for path in private:
+        if isinstance(path, Path):
+            with path.open(errors="replace") as stream:
+                for raw in stream:
+                    line = raw.strip().casefold()
+                    if line in lines or (" " in line and line in text and line not in template):
+                        raise ValueError("검증 중단 원문이 포함돼 게시하지 않았습니다.")
+
+
 def proposal(answer, sources, projects, private):
     title, sep, body = answer.partition("\n")
     body = body.strip()
@@ -332,7 +353,8 @@ def proposal(answer, sources, projects, private):
     prose = RUN.sub(" ", folded)
     # A filename or reason can itself contain a whole run ID. Compare
     # those values against the original text, including the ID.
-    if any(value in (folded if RUN.search(value) else prose) for value in private):
+    reject_worker_quotes(folded, private)
+    if any(value in (folded if RUN.search(value) else prose) for value in private if isinstance(value, str)):
         raise ValueError("차단 기록 원문이 포함돼 게시하지 않았습니다.")
     if PRIVATE.search(answer) or any(
         len(p.name) >= 3 and p.name.casefold() in folded

@@ -472,9 +472,17 @@ paths |= git_paths("diff", "--no-renames", "--name-only", "--diff-filter=ACMRTD"
 paths |= git_paths("diff", "--no-renames", "--cached", "--name-only", "--diff-filter=ACMRTD")
 if guard_base_head:
     paths |= git_paths("diff", "--no-renames", "--name-only", "--diff-filter=ACMRTD", f"{guard_base_head}..HEAD")
-elif os.environ.get("DCNESS_BOUNDARY_RECHECK"):
-    # No original HEAD: the entire index is new, including the first commit.
+else:
+    # An unborn starting HEAD means every indexed file is new, even after a retry.
     paths |= git_paths("ls-files", "--cached")
+    if subprocess.run(["git", "rev-parse", "--verify", "--quiet", "HEAD"], stdout=subprocess.DEVNULL).returncode == 0:
+        paths |= git_paths("ls-tree", "-r", "--name-only", "HEAD")
+if sid and rid and os.environ.get("DCNESS_REPAIR_PLAN"):
+    from harness.session_state import worker_plan_snapshot
+
+    plan, stamp = worker_plan_snapshot(sid, rid)
+    if stamp == os.environ["DCNESS_REPAIR_PLAN"]:
+        paths.discard(plan)
 # Untracked, unstaged, uncommitted files never enter the project history, and
 # build tools (compiler daemons, caches) create them without the worker. Only
 # untracked files that take effect without a commit (outside the project root

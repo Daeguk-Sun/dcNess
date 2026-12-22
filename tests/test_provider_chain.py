@@ -2017,6 +2017,12 @@ class ImplementationChainTests(unittest.TestCase):
             self.assertIn("RECOVERY", result.stderr)
 
     def test_empty_prose_after_mutation_continues_same_provider(self) -> None:
+        self._empty_retry(protected=False)
+
+    def test_empty_prose_recovery_still_checks_first_commit(self) -> None:
+        self._empty_retry(protected=True)
+
+    def _empty_retry(self, protected):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             project = tmp / "project"
@@ -2055,8 +2061,18 @@ class ImplementationChainTests(unittest.TestCase):
                 mkdir -p src
                 if [ "$count" -eq 1 ]; then
                   printf 'partial\\n' > src/empty-recovery.py
+                  if [ "$PROTECTED" = 1 ]; then
+                    git add src/empty-recovery.py
+                    git -c user.name=test -c user.email=t@example.org commit -qm first
+                  fi
                   : > "$out"
                   exit 0
+                fi
+                if [ "$PROTECTED" = 1 ]; then
+                  mkdir -p hooks
+                  echo protected > hooks/catastrophic-gate.sh
+                  git add hooks
+                  git -c user.name=test -c user.email=t@example.org commit -qm forbidden
                 fi
                 printf 'finished\\n' >> src/empty-recovery.py
                 printf 'Recovered worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
@@ -2065,7 +2081,7 @@ class ImplementationChainTests(unittest.TestCase):
             helper = tmp / "dcness-helper"
             _write_helper(helper, helper_args, prose_capture)
 
-            env = os.environ.copy()
+            env = dict(os.environ, PROTECTED=str(int(protected)))
             env.update(
                 {
                     "CALL_COUNT": str(call_count),
@@ -2096,6 +2112,12 @@ class ImplementationChainTests(unittest.TestCase):
                 text=True,
             )
 
+            if protected:
+                self.assertEqual(subprocess.run(["git", "log", "--format=%s"], cwd=project,
+                                               capture_output=True, text=True).stdout, "forbidden\nfirst\n")
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("hooks/catastrophic-gate.sh", result.stderr)
+                return
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(call_count.read_text(encoding="utf-8"), "2")
             self.assertEqual(
@@ -2105,6 +2127,10 @@ class ImplementationChainTests(unittest.TestCase):
             self.assertIn("category=empty_output", result.stderr)
 
     def test_boundary_returns_to_main_before_repair_and_rechecks(self) -> None:
+        self._repair_boundary(tracked=False)
+        self._repair_boundary(tracked=True)
+
+    def _repair_boundary(self, tracked):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             project = tmp / "project"
@@ -2115,6 +2141,10 @@ class ImplementationChainTests(unittest.TestCase):
             plan.parent.mkdir(parents=True)
             plan.write_text("### 수정 허용\n- src/generated.py\n")
             (project / "docs/api.md").write_text("before")
+            if tracked:
+                subprocess.run(["git", "add", "docs/api.md", "docs/epics/task/plan.md"], cwd=project, check=True)
+                subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
+                                "commit", "-qm", "plan"], cwd=project, check=True)
             sid = "sid-chain-review"
             rid = "run-baddc0de"
             state_base = project / ".claude" / "harness-state"
@@ -2171,6 +2201,7 @@ class ImplementationChainTests(unittest.TestCase):
                   git -c user.name=test -c user.email=t@example.org commit -qm docs
                 else
                   rm -f hooks/*.sh
+                  if [ "$EDIT_PLAN" = 1 ]; then echo "- docs/extra.md" >>docs/epics/task/plan.md; fi
                 fi
                 printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                 """,
@@ -2238,6 +2269,8 @@ class ImplementationChainTests(unittest.TestCase):
             self.assertIsInstance(marker, dict)
             self.assertEqual(marker.get("category"), "worker_boundary")
 
+            self.assertEqual(subprocess.run(["git", "log", "-1", "--format=%s"], cwd=project,
+                                           capture_output=True, text=True).stdout, "docs\n")
             # The main agent requests a repair. Removing the accidental file
             # must not hide the committed edit that still needs a plan change.
             retry = subprocess.run(result.args, capture_output=True, env=env, text=True)
@@ -2246,6 +2279,12 @@ class ImplementationChainTests(unittest.TestCase):
             self.assertFalse((project / "hooks/catastrophic-gate.sh").exists())
             self.assertFalse(helper_args.exists())
             plan.write_text("### 수정 허용\n- src/generated.py\n- docs/api.md\n")
+            if tracked:
+                tamper = subprocess.run(result.args, env=dict(env, EDIT_PLAN="1"), capture_output=True, text=True)
+                self.assertEqual(tamper.returncode, 1, tamper.stderr)
+                self.assertIn("docs/epics/task/plan.md", tamper.stderr)
+                self.assertFalse(helper_args.exists())
+                plan.write_text("### 수정 허용\n- src/generated.py\n- docs/api.md\n")
             fixed = subprocess.run(result.args, capture_output=True, env=env, text=True)
             self.assertEqual(fixed.returncode, 0, fixed.stderr)
             self.assertEqual((project / "src/generated.py").read_text(), "preserved\n")

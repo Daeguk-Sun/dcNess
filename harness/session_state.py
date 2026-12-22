@@ -1390,6 +1390,27 @@ def _run_design_doc_path(
         return None
 
 
+def worker_plan_snapshot(session_id: str, run_id: str) -> tuple[str, str]:
+    """Identify only the active plan, including staged and committed changes."""
+    import hashlib
+
+    doc = _run_design_doc_path(session_id, run_id)
+    root = Path.cwd().resolve()
+    if not doc or not doc.is_file() or doc.resolve() != doc or not doc.is_relative_to(root):
+        return "", ""
+    name = doc.relative_to(root).as_posix()
+    stamp = hashlib.sha256(doc.read_bytes())
+    stamp.update(f"{name}:{doc.stat().st_mode}".encode())
+    for args in (("ls-files", "--stage"), ("ls-tree", "HEAD")):
+        proc = subprocess.run(  # nosec B603 B607 - fixed read-only Git queries
+            ["git", "--literal-pathspecs", *args, "--", name], capture_output=True, timeout=10
+        )
+        if proc.returncode:
+            return "", ""
+        stamp.update(proc.stdout)
+    return name, stamp.hexdigest()
+
+
 def impl_scope_paths_for_run(
     session_id: str,
     run_id: str,

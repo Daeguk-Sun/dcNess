@@ -153,6 +153,28 @@ class DailyReviewTest(unittest.TestCase):
         self.go()
         self.assertEqual(self.publish.call_count, 2)
 
+    def test_validation_report_and_log_cannot_be_quoted(self):
+        report = self.run / 'build-worker.md'
+        report.write_text('고객사 가상상사 정산번호 A218\n결론: VALIDATION_BLOCKED\n')
+        logs = self.run / 'headless-logs'
+        logs.mkdir()
+        (logs / 'worker.log').write_text('2\n## Issue Brief\n**Acceptance criteria:**\n담당자 가상대리 요청번호 AX712\n')
+        worker = dict(agent="build-worker", provider="claude-headless", prose_file=str(report))
+        self.events[1:-1] = [
+            dict(worker, event="step_completed", sha256=daily.digest(report.read_bytes())),
+            dict(worker, event="blocked", category="headless_validation_blocked"),
+        ]
+        self.save()
+        for line in ('고객사 가상상사 정산번호 A218', '담당자 가상대리 요청번호 AX712',
+                     '검증 기록에 담당자 가상대리 요청번호 AX712 문구가 있습니다.'):
+            self.model.return_value = self.draft + '\n- ' + line
+            with self.assertRaises(ValueError):
+                self.go()
+        self.publish.assert_not_called()
+        self.model.return_value = self.draft
+        self.go()
+        self.publish.assert_called_once()
+
     def test_issue_context_is_available_on_demand_in_one_analysis(self):
         self.issues.return_value = [dict(number=17, state='CLOSED', title='[bug] 범위 오류',
                                          body='괄호 설명이 붙은 경로를 놓침')]
