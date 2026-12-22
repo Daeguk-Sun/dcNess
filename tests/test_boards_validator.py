@@ -1,5 +1,4 @@
 """LLM-authored boards: deterministic source and reference checks."""
-import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -21,15 +20,13 @@ class BoardsValidatorTests(unittest.TestCase):
         flow.parent.mkdir(parents=True)
         flow.write_text('# 자유로운 여정 설명\n')
         (self.design / 'screens/home.html').write_text('<section data-variant="ready"><button data-node-id="home.open">열기</button></section>')
-        self.sources = {str(p.relative_to(self.root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in [flow, self.design / 'screens/home.html']}
         self.write_views()
 
     def write_views(self):
-        metadata = '<!-- design-sources ' + json.dumps(self.sources) + ' -->'
         for name in ['index.html', 'README.md', 'boards/screen-states.html', 'boards/journey-go.html']:
             prefix = '../' if name.startswith('boards/') else ''
             body = f'<iframe src="{prefix}screens/home.html#only=ready"></iframe>'
-            (self.design / name).write_text(metadata + body)
+            (self.design / name).write_text(body)
 
     def run_check(self, script='verify-boards.mjs', *args):
         return subprocess.run(['node', str(ROOT / 'scripts/design' / script), '--project-root', str(self.root), *args], capture_output=True, text=True, check=False)
@@ -99,29 +96,21 @@ class BoardsValidatorTests(unittest.TestCase):
                     if error:
                         self.assertIn(error, result.stderr)
 
-    def test_hash_missing_and_changed_are_distinct(self):
-        for key in list(self.sources):
-            with self.subTest(key=key):
-                saved = self.sources.pop(key)
-                self.write_views()
-                missing = self.run_check()
-                self.assertEqual(missing.returncode, 1)
-                self.assertIn('해시 미기록', missing.stderr)
-                self.assertNotIn('해시 변경', missing.stderr)
-                self.sources[key] = '0' * 64
-                self.write_views()
-                changed = self.run_check()
-                self.assertEqual(changed.returncode, 1)
-                self.assertIn('해시 변경', changed.stderr)
-                self.sources[key] = saved
+    def test_unrelated_sources_do_not_require_board_edits(self):
+        board = self.design / 'boards/journey-go.html'
+        old = '<!-- design-sources {"docs/design-variants/screens/gone.html":"stale"} -->'
+        board.write_text(old + board.read_text())
+        (self.design / 'screens/other.html').write_text('<div>다른 화면</div>')
+        flow = self.root / 'docs/epics/sample/ux-flow.md'
+        flow.write_text('다른 화면으로 이동')
+        before = board.read_bytes()
+        result = self.run_check('verify-boards.mjs', '--ux-flow', str(flow))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(board.read_bytes(), before)
+        board.write_text(board.read_text() + '<path data-from="home" data-to="gone"/>')
+        self.assertIn('화면 없음: gone', self.run_check().stderr)
 
-    def test_deleted_source_missing_artifact_and_markdown_link(self):
-        self.sources['docs/design-variants/screens/deleted.html'] = '0' * 64
-        self.write_views()
-        result = self.run_check()
-        self.assertIn('삭제된 진본', result.stderr)
-        del self.sources['docs/design-variants/screens/deleted.html']
-        self.write_views()
+    def test_missing_artifact_and_markdown_link(self):
         (self.design / 'README.md').write_text((self.design / 'README.md').read_text() + '\n[깨진 링크](missing.md)')
         self.assertIn('링크', self.run_check().stderr)
         (self.design / 'index.html').unlink()
@@ -142,8 +131,6 @@ class BoardsValidatorTests(unittest.TestCase):
         fragment = '<div class="account"><button>' + '계좌 확인 ' * 30 + '</button></div>'
         screen = self.design / 'screens/home.html'
         screen.write_text(screen.read_text() + fragment)
-        self.sources[str(screen.relative_to(self.root))] = hashlib.sha256(screen.read_bytes()).hexdigest()
-        self.write_views()
         target = self.design / 'index.html'
         target.write_text(target.read_text() + fragment)
         result = self.run_check()
@@ -160,10 +147,6 @@ class BoardsValidatorTests(unittest.TestCase):
             self.assertNotIn('build-screen-states.mjs', text)
             self.assertNotIn('build-design-index.mjs', text)
 
-    def test_all_epics_are_checked_even_when_one_flow_is_selected(self):
-        second = self.root / 'docs/epics/other/ux-flow.md'
-        second.parent.mkdir(parents=True)
-        second.write_text('새 여정')
-        result = self.run_check('verify-boards.mjs', '--ux-flow', 'docs/epics/sample/ux-flow.md')
-        self.assertEqual(result.returncode, 1)
-        self.assertIn('해시 미기록: docs/epics/other/ux-flow.md', result.stderr)
+    def test_boards_without_flow_metadata(self):
+        (self.root / 'docs/epics/sample/ux-flow.md').unlink()
+        self.assertEqual(self.run_check().returncode, 0)

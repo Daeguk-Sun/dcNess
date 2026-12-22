@@ -37,7 +37,7 @@ docs/design-variants/
 | `drafts/` | PICK 대기 후보 | designer |
 | `_lib/` | 서비스 공통 보드 엔진 | plugin 배포본 |
 
-보드와 진입점은 화면 사본이나 자체 계약을 소유하지 않는다. LLM이 작성한 산출물에는 진본 경로와 SHA-256 해시를 기록하고 검증기는 파일을 수정하지 않는다.
+보드와 진입점은 화면 사본이나 자체 계약을 소유하지 않는다. 검증기는 파일을 수정하지 않는다.
 
 ## 화면 확정본
 
@@ -182,20 +182,17 @@ LLM은 모든 관련 ux-flow의 화면 인벤토리·전이·여정과 확정 �
 
 2026-12-04 전환 결정: 보드·입구 페이지를 **LLM 작성 + 결정적 검증**으로 전환한다. 같은 날 사람이 확정 목업 기반 프로토타입의 LLM 작성 시연을 규칙 기반 생성기보다 높은 품질로 판정했고, 보드·입구 페이지도 같은 정규식 파서에 의존해 표시 결함이 반복될 수 있기 때문이다.
 
-메인은 확정 목업과 프로젝트의 모든 ux-flow를 읽어 `boards/journey-*.html`, `boards/screen-states.html`, `index.html`, `README.md`를 작성한다. 화면 그림은 확정 목업 iframe으로만 표시한다. 확정 목업 본문을 복사하지 않는다. 프로젝트 `CLAUDE.md`와 `docs/index.md`의 포인터도 메인이 갱신한다. 작성 → 아래 검증 → 실패 수정 → 재검증 순서를 따른다.
+메인은 확정 목업과 화면 흐름에 따라 `boards/journey-*.html`, `boards/screen-states.html`, `index.html`, `README.md`를 작성한다. 개정할 때는 변경된 요구사항과 보드·프로토타입의 실제 연결을 대조해 영향이 있는 부분만 고친다. 화면 그림은 확정 목업 iframe으로만 표시한다. 확정 목업 본문을 복사하지 않는다. 프로젝트 `CLAUDE.md`와 `docs/index.md`의 포인터도 메인이 갱신한다. 작성 → 아래 검증 → 실패 수정 → 재검증 순서를 따른다.
 
 ```bash
 node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-boards.mjs" --project-root .
 ```
 
-- `verify-boards.mjs`: 보드·입구의 화면 ID, 확정 목업 경로·변형, 로컬 링크 파일·HTML 앵커 실존, 진본 해시, 확정본 식별 속성을 검사한다. HTML의 `href`, `src`, `data-screen-src`와 README의 인라인 Markdown 링크를 검사한다. 앵커·`only` 변형 검사는 HTML 대상(`.html`, `.htm`)에만 적용한다. Markdown 대상(같은 README 안의 `#...` 포함)과 기타 파일은 파일 실존만 검사한다. Markdown 제목 앵커는 렌더러마다 생성 규칙이 달라 별도 cross-ref 게이트에서 검사한다. 외부 HTTP 링크는 네트워크 검사하지 않는다. Markdown 참조 링크 대신 인라인 링크를 쓴다.
+- `verify-boards.mjs`: 보드·입구의 화면 ID, 확정 목업 경로·변형, 로컬 링크 파일·HTML 앵커 실존, 확정본 식별 속성을 검사한다. HTML의 `href`, `src`, `data-screen-src`와 README의 인라인 Markdown 링크를 검사한다. 앵커·`only` 변형 검사는 HTML 대상(`.html`, `.htm`)에만 적용한다. Markdown 대상(같은 README 안의 `#...` 포함)과 기타 파일은 파일 실존만 검사한다. Markdown 제목 앵커는 렌더러마다 생성 규칙이 달라 별도 cross-ref 게이트에서 검사한다. 외부 HTTP 링크는 네트워크 검사하지 않는다. Markdown 참조 링크 대신 인라인 링크를 쓴다.
 - `verify-prototype.mjs`: [프로토타입 검증](#검증-명령과-출력)을 수행한다. 기존 동작은 유지한다.
 - `validation-common.mjs`: HTML 읽기·SHA-256·iframe 규칙·확정본 식별 속성 검사를 공유한다.
-- `ux-flow.mjs`: 보드 진본 해시 대상인 ux-flow 파일을 찾는다. 화면 흐름을 해석하지 않는다.
 
-각 보드와 두 입구 파일에 `<!-- design-sources {"프로젝트 루트 기준 진본 경로":"SHA-256 전체 64자리"} -->` 주석 하나를 둔다. 대상은 `docs/design-variants/screens/*.html` 전부와 `docs/epics/**/ux-flow.md` 전부다. `--ux-flow <경로>`로 외부 flow를 지정할 수 있고, 프로젝트 내부 flow 하나를 지정해도 전체 발견 목록을 검사한다. 예시의 경로·해시는 실제 파일로 채운다. 검증기는 해시를 자동 기록하지 않는다.
-
-해시 미기록은 변경 여부 확인 불가, 기록값 불일치는 변경으로 구분하며 보드 검사는 둘 다 실패시킨다. 변경된 진본 내용을 산출물에 반영한 후에만 해시를 갱신한다. 삭제된 진본 기록도 실패한다. stdout은 `errors`와 `checked` JSON, 오류가 있으면 stderr 설명과 종료코드 1, 없으면 0이다.
+stdout은 `errors`와 `checked` JSON, 오류가 있으면 stderr 설명과 종료코드 1, 없으면 0이다.
 
 보드 iframe은 `../screens/<screen-id>.html#only=<variant>`, 입구 iframe은 `screens/<screen-id>.html#only=<variant>`를 사용한다. `srcdoc`이나 src 없는 동적 화면은 허용하지 않는다. 화면 참조는 `data-screen-id`로 선언할 수 있다. 기존 canvas 엔진의 `.screen-node[data-node-id]`는 실존 화면 ID일 때만 보드 노드로 허용하고, `data-from`·`data-to`도 실존 화면을 가리켜야 한다. 앱의 `data-variant`·`data-node-id`가 있으면 실패한다. 확정 목업 마크업 복사 여부·스크립트로 그린 화면·여정 설명의 품질은 스크립트가 판정하지 않으므로 작성자가 확인해 보고하고, 사람이 브라우저로 검수한다.
 

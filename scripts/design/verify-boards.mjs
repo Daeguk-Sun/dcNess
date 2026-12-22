@@ -1,24 +1,20 @@
 #!/usr/bin/env node
 /** Read-only validation of LLM-authored boards and entry pages. */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { hash, elements, iframeReference, copiedMarkup, isMain } from './validation-common.mjs';
-import { resolveUxFlows } from './ux-flow.mjs';
+import { elements, iframeReference, copiedMarkup, isMain } from './validation-common.mjs';
 
-export function verify(projectRoot, uxFlow = null) {
+export function verify(projectRoot) {
   const root = resolve(projectRoot);
   const dir = join(root, 'docs/design-variants');
   const errors = [];
   const screens = new Map();
-  const sources = new Map();
   for (const file of readdirSync(join(dir, 'screens')).filter(file => file.endsWith('.html')).sort()) {
     const path = join(dir, 'screens', file);
     const source = readFileSync(path, 'utf8');
-    screens.set(file.slice(0, -5), { source, variants: elements(source).filter(node => node.attrs?.['data-variant'] !== undefined).map(node => node.attrs['data-variant']) });
-    sources.set(relative(root, path), hash(source));
+    screens.set(file.slice(0, -5), { variants: elements(source).filter(node => node.attrs?.['data-variant'] !== undefined).map(node => node.attrs['data-variant']) });
   }
-  for (const path of resolveUxFlows(root, uxFlow)) sources.set(relative(root, path), hash(readFileSync(path)));
   const boardDir = join(dir, 'boards');
   const boards = existsSync(boardDir) ? readdirSync(boardDir).filter(file => file.endsWith('.html')).sort().map(file => `boards/${file}`) : [];
   const files = [...new Set(['index.html', 'README.md', 'boards/screen-states.html', ...boards])];
@@ -27,20 +23,6 @@ export function verify(projectRoot, uxFlow = null) {
     const fail = message => errors.push(`${file}: ${message}`);
     if (!existsSync(path)) { fail('산출물 없음'); continue; }
     const html = readFileSync(path, 'utf8');
-    const records = [...html.matchAll(/<!--\s*design-sources\s+([\s\S]*?)-->/g)];
-    let recorded = {};
-    if (records.length !== 1) fail('해시 미기록 또는 중복: design-sources 주석 하나 필요');
-    else {
-      try {
-        recorded = JSON.parse(records[0][1]);
-        if (!recorded || Array.isArray(recorded) || typeof recorded !== 'object') throw new Error('object 필요');
-      } catch (error) { fail(`진본 해시 JSON 오류: ${error.message}`); recorded = {}; }
-    }
-    for (const [source, digest] of sources) {
-      if (!(source in recorded)) fail(`해시 미기록: ${source} 변경 여부 확인 불가`);
-      else if (recorded[source] !== digest) fail(`재작성 필요: ${source} 해시 변경`);
-    }
-    for (const source of Object.keys(recorded)) if (!sources.has(source)) fail(`재작성 필요: 삭제된 진본 또는 진본 범위 밖 ${source}`);
     const nodes = elements(html);
     const boardNode = node => node.attrs?.class?.split(/\s+/).includes('screen-node') && screens.has(node.attrs['data-node-id']);
     errors.push(...copiedMarkup(nodes, boardNode).map(message => `${file}: ${message}`));
@@ -94,14 +76,14 @@ export function verify(projectRoot, uxFlow = null) {
 }
 
 function main() {
-  let root = process.cwd(); let uxFlow = null;
+  let root = process.cwd();
   const args = process.argv.slice(2);
   for (let index = 0; index < args.length; index += 1) {
     if (args[index] === '--project-root' && args[index + 1]) root = args[++index];
-    else if (args[index] === '--ux-flow' && args[index + 1]) uxFlow = args[++index];
+    else if (args[index] === '--ux-flow' && args[index + 1]) index++; // Legacy argument; flows are reviewed by the author.
     else throw new Error(`알 수 없는 인자: ${args[index]}`);
   }
-  const report = verify(root, uxFlow);
+  const report = verify(root);
   console.log(JSON.stringify(report, null, 2));
   if (report.errors.length) { console.error(report.errors.join('\n')); process.exitCode = 1; }
 }

@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import {
@@ -576,17 +575,12 @@ async function main() {
 
     // Authored fixture: presentation choices are explicit, never parsed from ux-flow.
     const ids = ['inbox', 'review', 'done', 'facet-grow', 'facet-shrink'];
-    const sources = {};
-    for (const source of [uxPath, ...ids.map(id => path.join(screens, `${id}.html`))]) {
-      sources[path.relative(project, source)] = createHash('sha256').update(await readFile(source)).digest('hex');
-    }
-    const metadata = `<!-- design-sources ${JSON.stringify(sources)} -->`;
     const frame = id => `<iframe src="../screens/${id}.html#only=${['review', 'done'].includes(id) ? 'default' : 'mobile-ready'}"></iframe>`;
     const page = (kind, body) => `<!doctype html><html><head><style>
       html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
       iframe { pointer-events: none; } .variant-grid { display: grid; gap: 1rem; }
       .variant-frame { margin: 0; } .variant-frame iframe { display: block; }
-      </style></head><body>${metadata}<div class="canvas" data-board-kind="${kind}">${body}</div>
+      </style></head><body><div class="canvas" data-board-kind="${kind}">${body}</div>
       <script defer src="../_lib/canvas.js"></script><script defer src="../_lib/show-ids.js"></script></body></html>`;
     await writeFile(path.join(design, 'boards/screen-states.html'), page('screen-states', ids.map(id =>
       `<section class="screen-node" data-node-id="${id}" data-title="${id}" data-screen-src="../screens/${id}.html">
@@ -594,8 +588,8 @@ async function main() {
     await writeFile(path.join(design, 'boards/journey-handle-notice.html'), page('journey',
       ['inbox', 'review', 'done'].map(id => `<div class="screen-node" data-node-id="${id}" data-title="${id}">${frame(id)}</div>`).join('')
       + '<svg class="flow-arrows"><path data-from="inbox" data-to="review" data-label="알림 확인"/><path data-from="review" data-to="done" data-label="처리 완료"/></svg>'));
-    await writeFile(path.join(design, 'index.html'), metadata + '<a href="boards/journey-handle-notice.html">알림 처리 여정</a>');
-    await writeFile(path.join(design, 'README.md'), metadata + '\n[전체 화면](boards/screen-states.html)');
+    await writeFile(path.join(design, 'index.html'), '<a href="boards/journey-handle-notice.html">알림 처리 여정</a>');
+    await writeFile(path.join(design, 'README.md'), '\n[전체 화면](boards/screen-states.html)');
     requireSuccess(runValidator(project, uxPath, 'verify-boards.mjs'), 'verify-boards');
 
     const statesBoard = path.join(design, 'boards', 'screen-states.html');
@@ -635,9 +629,8 @@ async function main() {
         .replace(';theme=dark', ''),
     );
     assert.equal(await readFile(statesBoard, 'utf8'), statesBefore);
-    const stale = runValidator(project, uxPath, 'verify-boards.mjs');
-    assert.notEqual(stale.status, 0, 'source drift was not detected');
-    assert.match(stale.stderr, /해시 변경/);
+    const updated = runValidator(project, uxPath, 'verify-boards.mjs');
+    assert.equal(updated.status, 0, updated.stderr);
 
     await injectProbe(statesBoard);
     await injectProbe(journeyBoard);

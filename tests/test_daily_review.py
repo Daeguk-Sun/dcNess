@@ -90,10 +90,16 @@ class DailyReviewTest(unittest.TestCase):
         self.go()
         self.assertEqual(self.publish.call_count, 2)
 
-    def test_closed_issue_recovered_after_crash(self):
-        self.issues.return_value = [{"title": "[task] 반복 검증 개선", "number": 33, "body": ""}]
+    def test_same_title_as_open_issue_is_not_reposted(self):
+        self.issues.return_value = [{"title": "[task] 반복 검증 개선", "number": 33, "state": "OPEN", "body": ""}]
         self.go()
         self.publish.assert_not_called()
+
+    def test_closed_title_can_recur_on_new_evidence(self):
+        self.issues.return_value = [dict(title="[task] 반복 검증 개선", number=33, state="CLOSED")]
+        self.go()
+        self.go()
+        self.publish.assert_called_once()
 
     def test_no_candidate_is_valid_but_invalid_output_retries(self):
         self.model.side_effect = ["", daily.NONE]
@@ -113,6 +119,53 @@ class DailyReviewTest(unittest.TestCase):
                  blocked_provider="codex-headless", blocked_raw_log="/private/log",
                  blocked_reason="secretproject", reason="sensitive decision"),
         ]
+
+    def test_worker_validation_block_needs_matching_evidence(self):
+        work = self.run / 'build-worker.md'
+        row = dict(event='step_completed', agent='build-worker', mode=None,
+                   provider='codex-headless', prose_file=str(work))
+        blocked = dict(row, event='blocked', category='headless_validation_blocked')
+        for conclusion, change in [
+            ('VALIDATION_BLOCKED', dict(provider='claude-headless')),
+            ('VALIDATION_BLOCKED', dict(mode='OTHER')),
+            ('VALIDATION_BLOCKED', dict(prose_file='other.md')),
+            ('VALIDATION_BLOCKED', dict(agent='impl-validator')),
+            ('TESTS_FAIL', {}), ('PASS', {}), ('VALIDATION_BLOCKED', None),
+        ]:
+            with self.subTest(conclusion=conclusion, change=change):
+                work.write_text(f'결론: VALIDATION_BLOCKED\n결론: {conclusion}\n')
+                row['sha256'] = daily.digest(work.read_bytes())
+                self.events[1:-1] = [row, dict(blocked, **change)] if change is not None else [row]
+                self.save()
+                with self.assertRaises(ValueError):
+                    self.go()
+        self.events[1:-1] = [row, blocked]
+        self.save()
+        work.write_text('다른 내용')
+        with self.assertRaises(ValueError):
+            self.go()
+        work.write_text('결론: VALIDATION_BLOCKED\n결론: VALIDATION_BLOCKED\n')
+        self.publish.assert_not_called()
+        daily.run(self.registry, self.state, preview=True)
+        self.assertIn('검증을 실행하지 못했습니다', self.publish.call_args.args[1])
+        self.assertFalse((self.state / 'processed.json').exists())
+        self.go()
+        self.go()
+        self.assertEqual(self.publish.call_count, 2)
+
+    def test_issue_context_is_available_on_demand_in_one_analysis(self):
+        self.issues.return_value = [dict(number=17, state='CLOSED', title='[bug] 범위 오류',
+                                         body='괄호 설명이 붙은 경로를 놓침')]
+
+        def compare(folder, titles):
+            self.assertIn('괄호 설명이 붙은 경로를 놓침', (folder / 'issues/17.md').read_text())
+            self.assertIn('#17 CLOSED [bug] 범위 오류', titles)
+            return daily.NONE
+
+        self.model.side_effect = compare
+        self.go()
+        self.model.assert_called_once()
+        self.publish.assert_not_called()
 
     def test_pre_review_block_is_evidence_without_exposing_ledger_values(self):
         self.events[1:-1] = self.worker_events()
@@ -314,7 +367,7 @@ class DailyReviewTest(unittest.TestCase):
         _, body, preview = self.publish.call_args.args
         self.assertTrue(preview)
         self.assertIn("MUST FIX: 2", body)
-        self.issues.return_value = [{"title": "renamed", "body": body}]
+        self.issues.return_value = [{"title": "renamed", "body": body, "number": 13, "state": "CLOSED"}]
         self.go()
         self.go()
         self.model.assert_called_once()
@@ -350,7 +403,7 @@ class DailyReviewTest(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             self.go()
         _, body, _ = self.publish.call_args.args
-        self.issues.return_value = [{"title": "renamed", "body": body}]
+        self.issues.return_value = [{"title": "renamed", "body": body, "number": 13, "state": "CLOSED"}]
         shutil.copytree(self.run, self.run.with_name("run-98765432"))
 
         def check(folder, titles):

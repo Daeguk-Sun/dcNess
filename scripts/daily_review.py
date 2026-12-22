@@ -20,6 +20,8 @@ if __package__:
 else:
     from loop_diagnose import DEFAULT_PROJECTS_FILE, _load_projects, _parse_ts
 
+from harness.report_conclusion import parse_report
+
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "Daeguk-Sun/dcNess"
 STATE = DEFAULT_PROJECTS_FILE.parent / "daily-review"
@@ -62,7 +64,7 @@ def issues():
                 "--limit",
                 "300",
                 "--json",
-                "number,title,body",
+                "number,state,title,body",
             ]
         )
     )
@@ -218,7 +220,9 @@ def collect_run(log, session, seen, out, private):
                 if isinstance(value, str):
                     private.update(private_block_values(value))
     evidence = worker_block_evidence(events)
-    for row in events:
+    for index, row in enumerate(events):
+        if row.get("event") == "run_finished":
+            break
         if row.get("event") != "step_completed":
             continue
         name = Path(row["prose_file"]).name
@@ -226,6 +230,18 @@ def collect_run(log, session, seen, out, private):
         report = (out / name).read_bytes()
         if digest(report) != row["sha256"]:
             raise ValueError(f"{run.name} 원문이 기록과 다릅니다.")
+        if row.get("agent") == "build-worker":
+            # session_state writes the block immediately after its completed receipt.
+            block = events[index + 1]
+            if (
+                block.get("event") == "blocked"
+                and block.get("category") == "headless_validation_blocked"
+                and row.get("provider") in ("codex-headless", "claude-headless")
+                and all(row.get(k) == block.get(k) for k in ("agent", "mode", "provider", "prose_file"))
+                and parse_report(report.decode(), agent="build-worker").conclusion == "VALIDATION_BLOCKED"
+            ):
+                evidence.append("구현 작업자가 검증을 실행하지 못했습니다.")
+            continue
         lines = [
             s.strip()
             for s in report.decode().splitlines()
@@ -251,6 +267,21 @@ def collect_run(log, session, seen, out, private):
             private.update(worker_log_violations(target))
     conversation(session, events, out)
     return key, evidence
+
+
+def issue_context(folder, history, previous):
+    """Make issue bodies searchable without putting them all in the prompt."""
+    archive = folder / "issues"
+    archive.mkdir()
+    titles = set(previous)
+    index = []
+    for issue in history:
+        number = int(issue["number"])
+        title = issue["title"]
+        titles.discard(title)
+        index.append(f"#{number} {issue['state']} {title}")
+        (archive / f"{number}.md").write_text(issue.get("body") or "")
+    return index + sorted(titles)
 
 
 def analyze(folder, titles):
@@ -382,18 +413,19 @@ def run(registry, state, preview=False):
             return "새로 완료된 실행이 없습니다."
         if history is None:
             history = issues()
-        titles = set(prior["titles"]) | {i["title"] for i in history}
         marker = "<!-- dcness-daily:" + digest("".join(sorted(inputs)).encode()) + " -->"
         # A previous publication may have succeeded before the local state was saved.
         posted = next((i for i in history if marker in (i.get("body") or "")), None)
         if posted:
             prior["titles"].append(posted["title"])
-        answer = NONE if posted else analyze(Path(tmp), sorted(titles))
+        answer = NONE if posted else analyze(Path(tmp), issue_context(Path(tmp), history, prior["titles"]))
         result = f"{len(inputs)}건 분석. 새 후보가 없습니다."
         if not answer or answer.splitlines()[-1].strip() != NONE:
             title, body = proposal(answer, inputs, projects, private)
-            key = title_key(title)
-            if key not in {title_key(t) for t in titles}:
+            # Closed issues may recur. The batch marker still protects retries.
+            titles = set(prior["titles"]) - {i["title"] for i in history}
+            titles.update(i["title"] for i in history if i["state"] == "OPEN")
+            if title_key(title) not in {title_key(t) for t in titles}:
                 if not preview:
                     save(pending, {"marker": marker, "inputs": list(inputs), "title": title})
                 result = publish(title, body + "\n\n" + marker, preview)

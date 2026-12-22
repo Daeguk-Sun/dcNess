@@ -2104,24 +2104,25 @@ class ImplementationChainTests(unittest.TestCase):
             )
             self.assertIn("category=empty_output", result.stderr)
 
-    def test_boundary_recovery_exhaustion_blocks_run_durably(self) -> None:
+    def test_boundary_returns_to_main_before_repair_and_rechecks(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             project = tmp / "project"
             project.mkdir()
             subprocess.run(["git", "init", "-q"], cwd=project, check=True)
 
-            sid = "sid-chain-exhausted"
+            plan = project / "docs/epics/task/plan.md"
+            plan.parent.mkdir(parents=True)
+            plan.write_text("### 수정 허용\n- src/generated.py\n")
+            (project / "docs/api.md").write_text("before")
+            sid = "sid-chain-review"
             rid = "run-baddc0de"
             state_base = project / ".claude" / "harness-state"
-            transition(
-                sid,
-                "run_started",
-                run_id=rid,
-                base_dir=state_base,
-                entry_point="impl",
-                lane="lite",
-            )
+            from unittest.mock import patch
+
+            with patch.object(Path, "cwd", return_value=project):
+                transition(sid, "run_started", run_id=rid, base_dir=state_base,
+                           entry_point="impl", lane="lite", design_doc=str(plan))
             transition(
                 sid,
                 "step_started",
@@ -2160,9 +2161,17 @@ class ImplementationChainTests(unittest.TestCase):
                 count="$(cat "$CALL_COUNT" 2>/dev/null || printf 0)"
                 count=$((count + 1))
                 printf '%s' "$count" > "$CALL_COUNT"
-                mkdir -p hooks src
-                printf 'attempt %s\\n' "$count" > hooks/catastrophic-gate.sh
-                printf 'partial %s\\n' "$count" > src/generated.py
+                if [ "$count" = 1 ]; then
+                  mkdir -p hooks src
+                  echo should-remove > hooks/catastrophic-gate.sh
+                  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo remove > "hooks/z$i.sh"; done
+                  echo preserved > src/generated.py
+                  echo needed > docs/api.md
+                  git add docs/api.md
+                  git -c user.name=test -c user.email=t@example.org commit -qm docs
+                else
+                  rm -f hooks/*.sh
+                fi
                 printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                 """,
             )
@@ -2201,10 +2210,10 @@ class ImplementationChainTests(unittest.TestCase):
             )
 
             self.assertEqual(result.returncode, 1)
-            self.assertEqual(call_count.read_text(encoding="utf-8"), "2")
+            self.assertEqual(call_count.read_text(encoding="utf-8"), "1")
             self.assertIn("category=boundary_violation", result.stderr)
-            self.assertIn("attempts=1/1", result.stderr)
-            self.assertIn("dcness-helper accept-boundary-block --reason", result.stderr)
+            self.assertIn("hooks/catastrophic-gate.sh", result.stderr)
+            self.assertTrue((project / "src/generated.py").exists())
             self.assertFalse(helper_args.exists())
 
             events = ledger.read_events(sid, rid, base_dir=state_base)
@@ -2219,7 +2228,7 @@ class ImplementationChainTests(unittest.TestCase):
             self.assertEqual(blocked_events[0].get("provider"), "codex-headless")
             self.assertEqual(
                 blocked_events[0].get("reason"),
-                "mutation-time boundary recovery exhausted",
+                "mutation-time boundary requires main review",
             )
 
             from harness.session_state import read_live
@@ -2228,6 +2237,22 @@ class ImplementationChainTests(unittest.TestCase):
             marker = live["active_runs"][rid].get("blocked")
             self.assertIsInstance(marker, dict)
             self.assertEqual(marker.get("category"), "worker_boundary")
+
+            # The main agent requests a repair. Removing the accidental file
+            # must not hide the committed edit that still needs a plan change.
+            retry = subprocess.run(result.args, capture_output=True, env=env, text=True)
+            self.assertEqual(retry.returncode, 1, retry.stderr)
+            self.assertIn("docs/api.md", retry.stderr)
+            self.assertFalse((project / "hooks/catastrophic-gate.sh").exists())
+            self.assertFalse(helper_args.exists())
+            plan.write_text("### 수정 허용\n- src/generated.py\n- docs/api.md\n")
+            fixed = subprocess.run(result.args, capture_output=True, env=env, text=True)
+            self.assertEqual(fixed.returncode, 0, fixed.stderr)
+            self.assertEqual((project / "src/generated.py").read_text(), "preserved\n")
+            self.assertEqual((project / "docs/api.md").read_text(), "needed\n")
+            self.assertNotIn("blocked", read_live(sid, base_dir=state_base)["active_runs"][rid])
+            events = ledger.read_events(sid, rid, base_dir=state_base)
+            self.assertEqual(events[-1]["event"], "boundary_block_resolved")
 
     def test_permission_required_boundary_stops_without_blind_recovery(self) -> None:
         with tempfile.TemporaryDirectory() as td:

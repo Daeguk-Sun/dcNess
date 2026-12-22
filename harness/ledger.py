@@ -80,6 +80,7 @@ EVENT_TYPES = frozenset(
         "run_finished",
         "acceptance_required_marked",
         "boundary_block_accepted",
+        "boundary_block_resolved",
     }
 )
 
@@ -93,6 +94,7 @@ LIFECYCLE_EVENT_TYPES = frozenset(
         "run_finished",
         "acceptance_required_marked",
         "boundary_block_accepted",
+        "boundary_block_resolved",
     }
 )
 
