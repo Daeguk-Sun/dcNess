@@ -314,62 +314,52 @@ def _normalize_path(token: str) -> str:
     return t
 
 
-def _parse_scope(text: str) -> tuple[frozenset[str], bool]:
-    """`### 수정 허용` 섹션을 파일 경로 집합으로. (paths, ambiguous) 반환.
-
-    엄격 규칙(정책 §3 "자유 서술 금지"): bullet 내용이 **단일 path-like 토큰**일
-    때만 경로로 인정. 빈 bullet / 다중 토큰 / 산문 → ambiguous=True (직렬 강등).
-    섹션/경로 부재도 ambiguous.
-    """
-    lines = text.splitlines()
-    start = None
-    for i, line in enumerate(lines):
-        if re.match(r"^###\s+수정\s*허용\s*$", line.strip()):
-            start = i
-            break
-    if start is None:
-        return frozenset(), True  # 섹션 부재 → 미상
-
-    paths: list[str] = []
-    has_nonpath = False
-    for j in range(start + 1, len(lines)):
-        s = lines[j].strip()
-        if re.match(r"^#{2,4}\s", s):
-            break  # 다음 헤더
-        if s == "":
-            continue
-        if s.startswith(">"):  # blockquote 안내문 무시
-            continue
-        if not s.startswith("-"):
-            # bullet 아닌 자유서술 prose → 정규화 안 됨 → 미상(직렬) (#636 codex F7)
-            has_nonpath = True
-            continue
-        # inline 주석 strip — depends_on 파싱과 일관 (`- src/a.py  # 핸들러` 허용).
-        token = _strip_inline_comment(s[1:]).strip()
-        if token.startswith("`") and token.endswith("`") and len(token) >= 2:
-            token = token[1:-1].strip()
-        parts = token.split()
-        if len(parts) == 1 and _is_path_like(parts[0]):
-            paths.append(_normalize_path(parts[0]))
-        else:
-            has_nonpath = True  # 빈/산문/다중토큰 bullet
-
-    if not paths:
-        return frozenset(), True
-    return frozenset(paths), has_nonpath
-
-
-def _clean_scope_bullet_path(stripped_line: str) -> Optional[str]:
-    """Return path when one bullet already satisfies the parser contract."""
-    if not stripped_line.startswith("-"):
+def _scope_bullet_path(line: str, *, allow_note: bool = True) -> Optional[str]:
+    """Only an explicit path, optionally followed by one explanatory note."""
+    if not line.startswith("-"):
         return None
-    token = _strip_inline_comment(stripped_line[1:]).strip()
-    if token.startswith("`") and token.endswith("`") and len(token) >= 2:
-        token = token[1:-1].strip()
-    parts = token.split()
-    if len(parts) == 1 and _is_path_like(parts[0]):
-        return _normalize_path(parts[0])
-    return None
+    item = re.split(r"\s+#", line[1:], maxsplit=1)[0].strip()
+    match = re.fullmatch(r"(`[^`]+`|[^\s`()]+)(?:\s+\(([^()]+)\))?", item)
+    if not match:
+        return None
+    path, note = match.groups()
+    # A second path may be an alternative or an exclusion. Never drop it.
+    if note and (not allow_note or re.search(r"[/\\*]|\.(?!\d+\b)[\w-]+", note)):
+        return None
+    token = _normalize_path(path.strip("`"))
+    if not _is_path_like(token) or ".." in Path(token).parts:
+        return None
+    return token
+
+
+def _parse_scope(text: str, *, check_doc: Optional[Path] = None) -> tuple[frozenset[str], bool]:
+    """Planning falls back to serial. At launch, identify unreadable scope entries."""
+    paths: set[str] = set()
+    heading = 0
+    ambiguous = False
+    for number, line in enumerate(text.splitlines(), 1):
+        item = line.strip()
+        if not heading:
+            if re.fullmatch(r"###\s+수정\s*허용", item):
+                heading = number
+            continue
+        if re.match(r"^#{2,4}\s", item):
+            break
+        if not item or item.startswith(">"):
+            continue
+        path = _scope_bullet_path(item)
+        if path:
+            paths.add(path)
+        elif check_doc is not None:
+            raise ValueError(
+                f"{check_doc}:{number} 수정 허용 경로를 확인할 수 없습니다. "
+                "계획서에 경로를 한 줄에 하나씩 적고 설명은 # 뒤로 옮기세요."
+            )
+        else:
+            ambiguous = True
+    if check_doc is not None and heading and not paths:
+        raise ValueError(f"{check_doc}:{heading} 수정 허용 목록이 비어 있습니다.")
+    return frozenset(paths), ambiguous or not paths
 
 
 def _single_path_candidate(raw_bullet: str) -> Optional[str]:
@@ -379,19 +369,11 @@ def _single_path_candidate(raw_bullet: str) -> Optional[str]:
     `**합성**: src/synth.py` or `src/synth.py (TTS)`.
     Bullets with zero or multiple path candidates stay unresolved.
     """
-    token = _strip_inline_comment(raw_bullet).strip()
-    if not token or token == "-":  # nosec B105
-        return None
-    token = token.replace("**", "").replace("__", "").replace("`", "")
-    token = re.sub(r"\([^)]*\)", " ", token)
-    token = token.replace(",", " ")
-    candidates: list[str] = []
-    for part in token.split():
-        cand = part.strip().strip(":;,.[]{}")
-        if _is_path_like(cand):
-            candidates.append(_normalize_path(cand))
-    unique = list(dict.fromkeys(candidates))
-    return unique[0] if len(unique) == 1 else None
+    # Only the design-time normalizer may remove a leading label. It must
+    # never extract a path from arbitrary prose or rewrite the path itself.
+    item = re.sub(r"^\s*(?:\*\*)?[\w -]+(?:\*\*)?:\s+", "", raw_bullet, count=1)
+    item = re.sub(r"^\s*\*\*([^*]+)\*\*(?=\s|$)", r"\1", item)
+    return _scope_bullet_path("- " + item.strip())
 
 
 def normalize_scope_text(text: str) -> tuple[str, list[dict]]:
@@ -416,7 +398,7 @@ def normalize_scope_text(text: str) -> tuple[str, list[dict]]:
             continue
         if not stripped.startswith("-"):
             continue
-        if _clean_scope_bullet_path(stripped) is not None:
+        if _scope_bullet_path(stripped, allow_note=False) is not None:
             continue
         candidate = _single_path_candidate(stripped[1:])
         if not candidate:
@@ -463,13 +445,13 @@ def normalize_scope_paths(raw_paths: list[str]) -> dict:
     }
 
 
-def parse_impl_task(path: str | Path) -> ImplTask:
+def parse_impl_task(path: str | Path, *, check_scope: bool = False) -> ImplTask:
     """impl task 파일을 ImplTask 로 파싱."""
     p = Path(path)
     text = p.read_text(encoding="utf-8")
     fm_lines = _extract_frontmatter_lines(text)
     depends_on = _parse_depends_on(fm_lines)
-    scope_paths, scope_ambiguous = _parse_scope(text)
+    scope_paths, scope_ambiguous = _parse_scope(text, check_doc=p if check_scope else None)
     force_serial = (
         _parse_parallel_marker(fm_lines)
         or _scope_inherent_high_risk(scope_paths)

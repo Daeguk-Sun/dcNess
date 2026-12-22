@@ -702,6 +702,38 @@ class ClaudeHeadlessWrapperTests(unittest.TestCase):
             self.assertEqual(len(logs), 1)
             self.assertIn("Claude worker prose", logs[0].read_text(encoding="utf-8"))
 
+    def test_active_worker_rechecks_edited_scope_before_provider_start(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            project = Path(td).resolve()
+            subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+            task = project / "docs/epics/demo/impl/task.md"
+            task.parent.mkdir(parents=True)
+            task.write_text("### 수정 허용\n- src/ok.py\n")
+            sid, rid = "sid-resume", "run-c0ffee00"
+            state_base = project / ".claude" / "harness-state"
+            from unittest.mock import patch
+            with patch.object(Path, "cwd", return_value=project):
+                transition(sid, "run_started", run_id=rid, base_dir=state_base,
+                           entry_point="impl", design_doc=str(task))
+            transition(sid, "step_started", run_id=rid, base_dir=state_base,
+                       agent="build-worker", mode=None)
+            task.write_text("### 수정 허용\n- src/a.py src/b.py\n")
+            env = dict(os.environ, DCNESS_RUN_ID=rid, DCNESS_SESSION_ID=sid,
+                       PATH=f"{project}:/usr/bin:/bin:/usr/sbin:/sbin")
+            for worker, name in ((CODEX_WORKER, "codex"), (CLAUDE_WORKER, "claude")):
+                with self.subTest(provider=name):
+                    stub = project / name
+                    stub.write_text("#!/bin/sh\ntouch invoked\nexit 1\n")
+                    stub.chmod(0o755)
+                    result = subprocess.run(
+                        [str(worker), "build-worker", "--prompt-file", str(task),
+                         "--project-root", str(project)], env=env,
+                        capture_output=True, text=True, timeout=20,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("task.md:2", result.stderr)
+                    self.assertFalse((project / "invoked").exists())
+
     def test_worker_boundary_checks_committed_diff(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)

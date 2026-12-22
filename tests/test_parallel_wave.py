@@ -77,6 +77,31 @@ class ParseContractTests(unittest.TestCase):
                     self.assertEqual(parsed.scope_paths, frozenset(paths))
                     self.assertEqual(parsed.scope_ambiguous, ambiguous)
 
+    def test_scope_annotations_preserve_only_the_explicit_path(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for path in ("qa/ios/", "shared/schemas/app.db/1.json", "src/a__b.py"):
+                for suffix in ("", "  # note", " (설명. 버전 1.2 유지)", " (note) # more"):
+                    with self.subTest(path=path, suffix=suffix):
+                        bullet = f"- `{path}`{suffix}"
+                        doc = write_task(root, "01-task.md", "depends_on: []", bullet)
+                        task = parse_impl_task(doc)
+                        self.assertEqual(task.scope_paths, {path})
+                        self.assertFalse(task.scope_ambiguous)
+                        self.assertIn(bullet, doc.read_text())
+
+    def test_conflicting_or_partial_paths_stay_unresolved(self) -> None:
+        for line in (
+            "- src/a.py (src/b.py)", "- src/a.py (또는 `src/b.py`)",
+            "- src/a.py src/b.py", "- src/a.py (설명) src/b.py",
+            "- .//src/", "- src/a.py (.env)", "- `src/a`, `src/b` (설명)",
+            "- src/a.py (미완성", "- src/a.py(설명)", "- src/a.py (../other/)",
+        ):
+            with self.subTest(line=line), tempfile.TemporaryDirectory() as directory:
+                doc = write_task(Path(directory), "01-task.md", "depends_on: []", line)
+                self.assertTrue(parse_impl_task(doc).scope_ambiguous)
+                self.assertEqual(normalize_scope_text(doc.read_text())[1], [])
+
     def test_explicit_and_inherent_high_risk_force_serial(self) -> None:
         scopes = (
             "- migrations/001.py",

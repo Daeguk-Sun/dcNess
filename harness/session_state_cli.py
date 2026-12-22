@@ -600,11 +600,20 @@ def _cli_begin_step(args: Any) -> int:
         from harness.ledger import candidate_identity
         candidate = candidate_identity(Path.cwd())
     try:
+        chain_state_arg = getattr(args, "chain_state", "")
+        chain_state = (
+            str(Path(chain_state_arg).resolve()) if chain_state_arg else None
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"[begin-step] FAIL — {exc}", file=sys.stderr)
+        return 1
+    try:
         gate_message = evaluate_order_gate_for_step(
             sid,
             rid,
             agent,
             mode,
+            chain_state=chain_state,
             candidate_head=candidate.get("candidate_head"),
             candidate_tree=candidate.get("candidate_tree"),
             candidate_root=candidate.get("candidate_root"),
@@ -620,10 +629,6 @@ def _cli_begin_step(args: Any) -> int:
         print(gate_message, file=sys.stderr)
         return 1
     try:
-        chain_state_arg = getattr(args, "chain_state", "")
-        chain_state = (
-            str(Path(chain_state_arg).resolve()) if chain_state_arg else None
-        )
         transition(
             sid, "step_started", run_id=rid, agent=agent, mode=mode,
             chain_state=chain_state, **candidate

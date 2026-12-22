@@ -239,6 +239,20 @@ class ImplLoopLaunchTests(unittest.TestCase):
         self.provider_count = base / "provider-count.txt"
         return result
 
+    def test_unreadable_scope_stops_before_worker_and_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            primary, worktree = self._fixture(base)
+            task = worktree / "docs/epics/epic-1/impl/01-fast.md"
+            text = task.read_text().replace("## 수정 허용", "### 수정 허용")
+            task.write_text(text + "- src/first.py src/second.py\n")
+            result = self._launch(primary=primary, project=worktree, base=base)
+            self.assertNotEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"{task.name}:{len(text.splitlines()) + 1}", result.stderr)
+            self.assertIn("수정 허용", result.stderr)
+            self.assertFalse(self.provider_count.exists())
+            self.assertFalse(self.provider_started.exists())
+
     def test_one_call_initializes_in_worktree_and_starts_step_before_provider(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)

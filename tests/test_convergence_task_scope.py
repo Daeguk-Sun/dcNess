@@ -51,6 +51,16 @@ class ConvergenceTaskScopeTests(unittest.TestCase):
         with mock.patch("harness.session_state._slot_for_run", return_value=slot):
             return impl_scope_paths_for_run("sid", "run-1")
 
+    def test_only_check_other_task_scopes_when_their_grants_apply(self) -> None:
+        from harness.session_state import worker_scope_error
+
+        self.first.write_text("### 수정 허용\n- src/a.py src/b.py\n")
+        slot = {"design_doc": str(self.last)}
+        step = {"agent": "build-worker", "chain_state": str(self.state_path)}
+        self.assertIsNone(worker_scope_error(slot, step))
+        step["mode"] = "JOURNEY_CONVERGENCE"
+        self.assertIn("01-login.md:2", worker_scope_error(slot, step) or "")
+
     def test_convergence_step_opens_every_chain_task_grant(self) -> None:
         scope = self._scope(mode="JOURNEY_CONVERGENCE", design_doc=self.last)
 
