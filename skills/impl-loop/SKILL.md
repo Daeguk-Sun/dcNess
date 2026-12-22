@@ -84,7 +84,7 @@ feature worktree 상태를 이미 확정했으면 이 snapshot을 다시 `ls`/`f
 3. AC가 없거나 검증 주체가 없으면 close 때 현행 typed AC로 갱신한다. 의미를 임의 추론해 체크하거나 재분류하지 않는다.
 4. task가 이미 머지됐는지만 `git log --grep <task-slug>`로 확인한다.
 
-전체 repo scan, generated TDD 설치 health, provider preview, branch naming SSOT, 후기 validator/Cartography/close 문서는 worker 전에 읽지 않는다.
+전체 repo scan, provider preview, branch naming SSOT, 후기 validator/Cartography/close 문서는 worker 전에 읽지 않는다.
 
 ### 2. worktree가 첫 mutation보다 먼저
 
@@ -228,9 +228,9 @@ SUMMARY
 
 합의한 결과와 허용 범위 안에서는 [메인이 구현·검증 방법과 복구를 결정한다](impl-loop-routing.md#메인의-판단). 제품 의미·새 권한·hard boundary·데이터 파괴·merge 승인만 묻는다. 복구 한도를 소진하면 중단하고 보고한다. 진행 중 들어온 새 수정 지시는 [`/impl` 작업 중 새 수정 지시](../impl/impl-routing.md#작업-중-새-수정-지시) 기준으로 묻지 않고 범위를 판단한다.
 
-- hard boundary 자동 확대, `tdd-exempt`, provider 간 dirty diff 인계 금지
+- hard boundary 자동 확대, provider 간 dirty diff 인계 금지
 - build-worker의 push/PR/merge/issue mutation 금지
-- TDD와 mutation-time boundary guard 유지
+- 테스트 가능한 변경은 구현 전에 테스트를 작성해 의도한 이유로 실패했는지 확인한 뒤에만 구현한다. 같은 테스트가 통과해야 작업을 완료한다. 수정 권한 검사는 유지한다.
 - 새 side script보다 기존 chain/runner 확장 우선
 - 대체한 helper·분기·문서·테스트는 함께 삭제하고 옛 호출을 `rg`로 확인
 

@@ -284,9 +284,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
             step_at = datetime.fromisoformat(events[1]["ts"])
             self.assertLessEqual(step_at, provider_at)
             prompt = self.prompt_capture.read_text(encoding="utf-8")
-            self.assertIn("----- BEGIN PROJECT TDD CONTRACT -----", prompt)
-            self.assertIn("app/src/main", prompt)
-            self.assertIn("matching test", prompt)
+            self.assertNotIn("PROJECT TDD CONTRACT", prompt)
             self.assertIn(
                 f"canonical run directory: {run_dirs[0].resolve()}",
                 prompt,

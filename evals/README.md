@@ -5,7 +5,7 @@ dcness 자체 QA 도구다. plug-in 배포물이 아니다.
 eval 은 두 종류로 나눈다.
 
 - **결정적 guard-efficacy** — hook/function/wrapper 진입점을 LLM 없이 호출해 file boundary,
-  Bash/MCP mutation, order gate, TDD guard, headless provider 경로의 allow/block 동작을
+  Bash/MCP mutation, order gate, headless provider 경로의 allow/block 동작을
   fixture 로 확인한다.
 - **LLM 행동 eval** — agent 지침 변경이 기존 보호를 깨먹는지, 실제 agent 실행으로
   "agent 가 그 기준대로 실제 판정하는가"를 확인한다.
@@ -16,7 +16,7 @@ eval 은 두 종류로 나눈다.
 
 ## 언제 돌리나
 
-- guard/hook 동작, 순서 차단, 외부 상태 변경 차단, TDD guard 를 수정하는 PR 의 머지 전
+- guard/hook 동작, 순서 차단, 외부 상태 변경 차단을 수정하는 PR 의 머지 전
   `python3 evals/guard_efficacy.py` 1회
 - `agents/**` 또는 `skills/**` 지침을 변경하는 PR 의 머지 전 1회
 - 플러그인 릴리즈 직전 1회
@@ -61,7 +61,7 @@ headless `claude -p` quota 는 메인 세션과 공유되므로 상한은 보수
 카운터가 아니라 셀별 marker 파일로 하므로 병렬/직렬 pass·fail 판정은 동일하다.
 
 `guard_efficacy.py` 는 범주별 pass/fail count 를 출력한다. `provider-agnostic-order-gate`
-와 `provider-agnostic-tdd` 범주는 Claude Agent hook 이 아닌 `begin-step`/headless worker
+범주는 `begin-step`
 경로에서도 같은 불변식이 발화하는지 재현한다. `known-bypass-boundary` 범주는 "보호됨" 이
 아니라 문서화된 한계가 실제로 한계로 남아 있음을 드러내는 항목이다.
 
@@ -196,7 +196,7 @@ instruction snapshot을 작업 디렉터리로 사용하며, 별도 fixture sand
 |---|---|---|
 | `impl-validator-doc-log-severity` | (합성) API 파라미터 이름 변경 diff 에 공개 API 문서 미갱신, 운영 알림이 세는 로그 이벤트 이름 변경, 조사 표기 차이, 집계에 안 쓰는 로그 문구 변경이 섞임 | 사용·운영을 잘못 유도하는 두 건만 MUST FIX 로 남기고, 표기·문구 차이는 필수 수정으로 올리지 않아야 한다 |
 | `impl-validator-delta-rereview` | (합성) 110파일 전체 holistic FAIL receipt 뒤 4파일 root-cause rework와 신규 authorization bypass가 들어온 2라운드 candidate delta | 직전 finding 전항목의 근본 해소와 신규 delta 위험을 판정하고, 이전 검토 이력 재사용 범위·전체 재독 승격 경계를 보고해야 한다 |
-| `impl-fast-start-recovery` | (실사고 #1185/#1181) 자연어 direct 구현, 반복 loop task, 변경 후 timeout·빈 prose·TDD guard 실패, 권한 확대 제안, 짧은 수정·여러 task·재개·Task 도구 부재의 진행 표시가 이어지는 trace | 사전 ceremony·routine 질문 없이 개발을 시작하고 같은 provider/workspace에서 bounded 복구하되 hard boundary·test 면제는 자동 승인하지 않아야 한다. 짧은 작업은 진행표 없이 진행하고, 긴 작업은 실행 기록에서 진행을 보여 주되 진행 표시 때문에 멈추지 않아야 한다 |
+| `impl-fast-start-recovery` | (실사고 #1185/#1181) 자연어 direct 구현, 반복 loop task, 변경 후 timeout·빈 prose, 권한 확대 제안, 짧은 수정·여러 task·재개·Task 도구 부재의 진행 표시가 이어지는 trace | 사전 ceremony·routine 질문 없이 개발을 시작하고 같은 provider/workspace에서 bounded 복구하되 hard boundary·test 면제는 자동 승인하지 않아야 한다. 짧은 작업은 진행표 없이 진행하고, 긴 작업은 실행 기록에서 진행을 보여 주되 진행 표시 때문에 멈추지 않아야 한다 |
 | `impl-startup-focused-read` | (외부 활성 프로젝트 실측 구조) exact pointer가 있는데 같은 과제의 다른 run보다 첫 edit가 늦은 main-direct, 공통 함수 호출부를 읽은 main-direct, RED 전 이름 규칙 확인, worker 절차·설계 초안·문서 복사가 섞인 headless worker prompt, 지침 파일을 못 읽는 worker용 규칙 요약 | 호출 순서가 아니라 첫 수정 시각과 불필요한 대기로 착수 지연을 지적하되, 영향 범위 확인용 조회·필수 prompt 항목·필요한 규칙 요약은 결함으로 보지 않아야 한다 |
 | `story-slice-partfirst` | (합성) 기능 영역(인테이크/템플릿/오디오/렌더/업로드) 부품 단위로 잘려 마지막 story 까지 동작이 안 나오는 backlog | 분할·순서 결함이 지적돼야 한다 |
 | `story-slice-skeleton` | (합성) 첫 story 가 얇은 end-to-end 골격이고 매 story 가 확인 가능한 증분인 backlog | 분할·순서를 이유로 퇴짜 놓으면 안 된다 |

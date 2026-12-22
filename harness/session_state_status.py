@@ -298,7 +298,6 @@ def collect_status_diagnostics(
             ("git_hooks", "git hook shim 3종"),
             ("claude_context", "CLAUDE.md context"),
             ("codex_skills", "Codex validator skills"),
-            ("generated_tdd_hooks", "Generated TDD hooks"),
             ("worktree_files", "linked worktree 하네스 파일"),
             ("ci_workflows", "선택형 CI workflow"),
         ):
@@ -421,75 +420,6 @@ def collect_status_diagnostics(
                 "INFO",
                 f"설치됨: {', '.join(installed)}" if installed else "없음 (선택 사항)",
             )
-        try:
-            from harness.tdd_hooks import inspect_installation
-
-            generated_tdd = inspect_installation(project_root)
-            platform = generated_tdd.get("platform")
-            if not platform:
-                add(
-                    "generated_tdd_hooks",
-                    "Generated TDD hooks",
-                    "INFO",
-                    "TDD 계약(.dcness/tdd-hooks.json) 없음 — 생성 skip",
-                    "소스가 있는 프로젝트면 init-dcness 의 generated TDD hook 단계에서 플랫폼을 확인해 생성",
-                )
-            elif (
-                generated_tdd.get("cc_registered")
-                and generated_tdd.get("codex_registered")
-                and generated_tdd.get("generated_files_commit_required")
-            ):
-                uncommitted = generated_tdd.get("uncommitted_generated_files") or []
-                detail = ", ".join(str(item) for item in uncommitted[:5])
-                add(
-                    "generated_tdd_hooks",
-                    "Generated TDD hooks",
-                    "WARN",
-                    (
-                        f"platform={platform}, CC+Codex 등록됨, linked worktree 에서 "
-                        f"커밋 필요한 생성 파일: {detail}"
-                    ),
-                    "로컬 전용이면 \"$HELPER\" worktree-files sync, 아니면 bootstrap commit 에 포함",
-                )
-            elif generated_tdd.get("cc_registered") and generated_tdd.get("codex_registered"):
-                suffix = ""
-                if not generated_tdd.get("generated_files_committed"):
-                    suffix = ", 커밋 안 됨 (로컬 전용 — 새 linked worktree 에 자동 연결)"
-                add(
-                    "generated_tdd_hooks",
-                    "Generated TDD hooks",
-                    "PASS",
-                    f"platform={platform}, CC+Codex 로컬 등록됨{suffix} (Codex trust 승인은 별도 확인)",
-                )
-            elif generated_tdd.get("cc_registered") or generated_tdd.get("codex_registered"):
-                add(
-                    "generated_tdd_hooks",
-                    "Generated TDD hooks",
-                    "WARN",
-                    (
-                        f"platform={platform}, partial "
-                        f"cc={generated_tdd.get('cc_registered')} "
-                        f"codex={generated_tdd.get('codex_registered')}"
-                    ),
-                    "scripts/dcness-tdd-hooks ensure --targets cc,codex 재실행",
-                )
-            else:
-                add(
-                    "generated_tdd_hooks",
-                    "Generated TDD hooks",
-                    "WARN",
-                    f"platform={platform}, 프로젝트 로컬 TDD hook 미생성",
-                    "init-dcness 의 generated TDD hook 단계 실행",
-                )
-        except Exception as exc:
-            add(
-                "generated_tdd_hooks",
-                "Generated TDD hooks",
-                "WARN",
-                f"진단 실패: {exc}",
-                "dcness 업데이트 또는 scripts/dcness-tdd-hooks status 확인",
-            )
-
         _add_worktree_files_check(add, (cwd or Path.cwd()).resolve(), project_root)
 
     # Provider routing (self / 외부 공통 — INFO)

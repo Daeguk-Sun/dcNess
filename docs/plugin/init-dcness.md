@@ -31,7 +31,6 @@ core activation 완료 기준이다. 아래 항목이 끝나고 `dcness-helper s
 | runtime state ignore | `.gitignore` 의 `.claude/harness-state/` | `/init-dcness` append | 항상 | 없을 때만 추가 | X |
 | project context seed/migration | `CLAUDE.md` | `scripts/dcness-context-docs` / `harness/context_docs.py` | 항상 | 부재 시 생성. 기존 파일은 cold-start 앵커만 없을 때 append | X |
 | file boundary override suggestion | `.dcness/boundary.json` 후보만 | `dcness-helper boundary-suggestions` / `harness/boundary_suggestions.py` | 항상 | read-only. 사람 승인 전 작성 없음 | X |
-| generated TDD hook 제안/생성 | `.dcness/tdd-hooks.json`, `.claude/settings.json`, `.claude/hooks/dcness-tdd-guard.sh`, `.codex/hooks.json`, `.codex/hooks/dcness-tdd-guard.sh` | `scripts/dcness-tdd-hooks` | 사용자에게 확인한 플랫폼 또는 사람 승인된 project-local 계약 + 사용자 승인 시 | self-test 통과 후보만 등록. CC 검증 후 Codex 생성 | X |
 | Codex validator skills | `$CODEX_HOME/skills/dcness-*` | `codex/skills/dcness-*` | 항상 | always-overwrite. Validator wrapper 는 활성 plugin 원본을 우선 주입하고 이 복사본은 native Codex skill 등록과 fallback 용도 | X |
 | Codex provider routing 상태 확인 | `~/.claude/plugins/data/dcness-dcness/routing.json` | `dcness-helper routing status` | 항상 확인 | read-only | X |
 | CC hooks | Claude Code plugin hook registry | `hooks/hooks.json` | 활성 프로젝트 새 세션 | 사용자 repo 쓰기 없음 | X |
@@ -70,9 +69,7 @@ design preview 후보는 `docs/design-variants/drafts/`, 확정본은 `screens/`
 
 파일 경계 override 제안은 `dcness-helper boundary-suggestions` 로 처리한다. 코어 `ALLOW_MATRIX` 가 커버하지 않는 비표준 소스 디렉터리가 있을 때만 `.dcness/boundary.json` 의 implementation add 후보를 출력하며, 표준 레이아웃·빈 프로젝트·이미 override 로 커버된 프로젝트는 no-op 이다. 이 helper 는 read-only 이므로 실제 boundary 파일 작성은 사람 승인 뒤 메인이 수행한다.
 
-Generated TDD hook 은 `scripts/dcness-tdd-hooks` 로 처리한다. dcNess 소유 영역은 **TDD 계약**과 **self-test** 이며, self-test fixture 는 `무-test 구현 파일 → deny`, `매칭 test 있음 → allow`, `test 파일 자체 → allow` 를 검증한다. helper 는 `python`, `web`, `go`, `android`, `ios` 프리셋으로 기본 project-local config 를 만들 수 있고, 프리셋 미지원 플랫폼은 사람 승인된 `.dcness/tdd-hooks.json` 계약을 우선 사용한다. helper 는 파일 구성으로 플랫폼과 소스 경로를 추측하지 않는다. 계약이 없으면 `/init-dcness` 가 사용자에게 플랫폼과 소스 경로를 물어 확인한 값을 `ensure --platform <값> --source-roots <경로,경로>` 로 넘긴다. `--source-roots` 는 필수이고 실재하는 디렉터리만 받는다. 기존 계약의 `platform`·`source_roots` 와 다른 값을 넘기면 계약을 덮어쓰지 않고 실패한다. 모든 계약은 `source_roots`, `impl_exts` 가 필요하고, custom 플랫폼은 `test_candidate_templates` 도 필요하다. 선택 `test_file_globs` 로 test 파일 자체 allow 규칙을 보강한다. `/init-dcness` 에서 생성할 때는 CC hook 후보를 먼저 self-test 하고 통과해야 `.claude/settings.json` 에 등록한다. 그 다음 Codex hook 후보를 같은 계약으로 self-test 하고 `.codex/hooks.json` 에 등록한다. 빈 프로젝트·계약과 `--platform` 이 모두 없는 호출·생성 실패는 no-op 으로 안전 통과한다.
-
-생성 파일(`.dcness/tdd-hooks.json`, `.claude/settings.json`, `.claude/hooks/dcness-tdd-guard.sh`, `.codex/hooks.json`, `.codex/hooks/dcness-tdd-guard.sh`)은 자동 workflow PR 에 섞지 않는다. 이 파일들은 커밋하거나 로컬 전용(`.git/info/exclude`)으로 둔다. 로컬 전용이면 새 linked worktree 가 main worktree 원본 링크로 받는다(`git worktree add` 는 post-checkout, `EnterWorktree` 는 PostToolUse hook, worktree 에서 시작한 세션은 SessionStart hook — 규칙은 [`hooks.md#worktree-filessh`](hooks.md#worktree-filessh)). `/init-dcness` 는 이미 있는 linked worktree 도 `dcness-helper worktree-files sync --all` 로 맞춘다. `scripts/dcness-tdd-hooks status` 와 `ensure` 는 생성 파일이 커밋되지 않았으면 `commit-advisory`, linked worktree 에서 커밋되지도 연결되지도 않았으면 `commit-required` 를 출력한다. 이 설치 health는 `/init-dcness`/`status`가 소유하며 일반 구현 착수 앞에서 반복하지 않는다.
+이전 버전이 설치한 파일명 검사 훅은 업데이트 후 세션을 시작할 때 로컬 전용 설치본에서 정리합니다. Git에 저장한 설치본은 해당 작업 폴더에서 `/init-dcness`를 다시 실행하면 정리합니다. 다른 훅과 권한 설정은 유지하고 직접 수정한 스크립트나 별도 공유 설정은 보존합니다.
 
 `docs/index.md` 의 epic/module 표와 기존 `docs/index.md` 의 진행 상태 섹션 보강은 사용자 repo 에 복사하지 않는 plugin script (`$PLUGIN_ROOT/scripts/aggregate_index_map.mjs`, `$PLUGIN_ROOT/scripts/ensure_docs_index_next_section.mjs`) 로 처리한다. 전역 architecture 인간용 요약은 필요할 때 `$PLUGIN_ROOT/scripts/aggregate_architecture_map.mjs` 로 `.dcness-work/reports/architecture-map.md` 에 온디맨드 생성한다. `/design` 산출물 구조 감사와 design-variants 검증기도 plugin script (`$PLUGIN_ROOT/scripts/check_design_artifact_structure.mjs`, `$PLUGIN_ROOT/scripts/design/`) 로 처리한다. 활성 프로젝트 작업 중에는 이 스크립트를 현재 프로젝트 루트에서 실행한다. 단 `doc-sync.yml` 을 설치하면 PR CI 가 쓸 사본이 `.github/ci-checks/` 로 함께 복사된다 ([CI Workflow Snippets](#ci-workflow-snippets)).
 
@@ -131,10 +128,7 @@ config 형식 검증과 runtime provider fallback은 다른 계약이다. `headl
   - 갱신: plug-in 을 업데이트하면 함께 갱신된다. 프로젝트로 복사하는 파일이 없다.
   - 제거: 프로젝트 루트에 `.no-dcness-guard` 파일을 두면 file-guard 전체와 함께 꺼진다. 프로젝트를 비활성화해도 꺼진다. 이 검사만 따로 끄는 설정은 없다.
   - 상세 범위와 한계는 [`hooks.md#file-guardsh`](hooks.md#file-guardsh) 가 SSOT.
-- `tdd-guard.sh`: generated project-local hook 이 있으면 그 hook 을 먼저 실행하고, 없으면 TS/JS 구현 파일 및 Bash write target 수정 직전 매칭 test 존재를 중앙 fallback 으로 확인한다. 상세 범위와 한계는 [`hooks.md#tdd-guardsh`](hooks.md#tdd-guardsh) 가 SSOT.
 - `post-agent-clear.sh`, `subagent-stop-clear.sh`: 에이전트 실행 결과 기록.
-
-과거 TDD 관련 CI/commit-msg 방식의 폐기 이력은 release note 기록이며, `/init-dcness` 실행 절차가 아니다. 현행 TDD Guard 계약은 [`hooks.md#tdd-guardsh`](hooks.md#tdd-guardsh) 와 `scripts/dcness-tdd-hooks` self-test 만 따른다.
 
 ## CI Workflow Snippets
 
@@ -181,7 +175,7 @@ config 형식 검증과 runtime provider fallback은 다른 계약이다. `headl
 - 템플릿: 프로젝트 플랫폼의 `templates/github-workflows/lint-build-test/<platform>.yml`. 현재 [`android.yml`](../../templates/github-workflows/lint-build-test/android.yml) 만 있다.
 - 복사 스크립트: 없음. 사용자 repo 의 빌드 도구만 실행하며 하네스 이름이 들어가지 않아 중립 명명 설치에도 그대로 포함된다.
 - 역할: `main` 대상 `pull_request` 에서 lint → 빌드 → 단위 테스트를 순서대로 실행하고, 하나라도 실패하면 PR 검사가 실패한다. Android 기본 명령은 `./gradlew :app:lintDebug`, `./gradlew :app:assembleDebug`, `./gradlew :app:testDebugUnitTest` 이며 `actions/setup-java`(temurin 17, Gradle cache)로 JDK 와 Gradle 캐시를 준비한다.
-- 플랫폼 결정 규칙: `--platform` 명시값 → TDD 계약(`.dcness/tdd-hooks.json`)의 `platform` 순서로 정한다. 파일 구성으로 추측하지 않는다. 계약이 없으면 `/init-dcness` 가 사용자에게 확인한 값을 `--platform` 으로 넘긴다.
+- 플랫폼은 `--platform`으로 지정합니다. 생략하면 이전 설치 설정(`.dcness/tdd-hooks.json`)의 `platform` 값만 참고하며 파일 구성으로 추측하지 않습니다.
 - skip 동작: 플랫폼이 지정되지 않았거나, 그 플랫폼 template 이 없거나, Android 인데 `gradlew` 또는 `app/build.gradle(.kts)` 가 없으면 파일을 쓰지 않고 `skip lint-build-test: <이유>` 를 출력한다.
 - 수정: 명령은 설치 후 프로젝트 모듈 구성에 맞게 고쳐도 된다. 재실행은 template 으로 덮어쓰므로 명령을 고친 프로젝트는 재실행 때 이 workflow 를 선택에서 뺀다.
 - 로컬 실행 (`--local lint-build-test`)
@@ -246,14 +240,13 @@ node "$PLUGIN_ROOT/scripts/github_project_lifecycle.mjs" bootstrap \
 | Provider routing preset/custom 변경 | 예 | 기존 활성 프로젝트도 plugin 공용 local data 를 갱신해야 한다. 추천 preset 은 `dcness-helper routing enable-role-split-routing` 뒤 `dcness-helper routing doctor` 로 적용·검증하고, custom은 [Provider Routing](#provider-routing)의 현행 값만 사용한다. Native Codex skill 등록/fallback 용 `$CODEX_HOME/skills` 도 최신화된다. |
 | Project lifecycle 좌표 저장/변경 | 예 | repo variables 와 선택형 workflow 를 갱신해야 한다. |
 | docs/design + docs/design-variants seed 추가 | 예 | 부재한 엔진 4파일·빈 변형 전수 보드·ignore만 사용자 repo에 생성된다. 저니 보드와 두 진입점은 프로젝트 진본에서 생성한다. |
-| TDD Guard 정책 갱신 | 아니오 | 중앙 fallback 과 self-test 본체는 plug-in update 로 갱신된다. project-local generated hook 설치 제안은 `/init-dcness`/`status`가 소유한다. |
 
 ## Auto PR Scope
 
 `/init-dcness` 의 자동 commit + PR 단계는 이번 run 이 쓰거나 지운 `.github/workflows/*.yml`, `.github/ci-checks/**` 검사 스크립트, `.dcness/lint-build-test.sh` 만 대상으로 한다.
 
 - 포함: `git-naming-validation.yml`, `pr-body-validation.yml`, `doc-path-integrity.yml`, `doc-sync.yml`, `lint-build-test.yml`, `github-project-lifecycle.yml`, 이 workflow 들이 실행하는 `.github/ci-checks/**` 사본, lint-build-test 로컬 실행 스크립트 `.dcness/lint-build-test.sh`
-- 제외: `.git/hooks/*` (git 내부 파일), generated TDD hook bootstrap(`.dcness/tdd-hooks.json`, `.claude/**`, `.codex/**` — 자동 workflow PR 제외. linked worktree/headless 재사용이 필요하면 별도 bootstrap commit 대상), `~/.claude/**`, `$CODEX_HOME/**`, `.gitignore` runtime/volatile ignore, `docs/*` seed, `docs/design-variants/*` seed, 자동 CC hook 설명
+- 제외: `.git/hooks/*` (git 내부 파일), `~/.claude/**`, `$CODEX_HOME/**`, `.gitignore` runtime/volatile ignore, `docs/*` seed, `docs/design-variants/*` seed, 자동 CC hook 설명
 - 선행 조건: GitHub remote 존재, 현재 branch `main`, `gh auth status` 통과. 조건이 안 맞으면 branch/commit/push 를 시작하지 않고 skip 안내만 출력한다.
 
 seed 문서는 사용자 프로젝트 내용물이므로 사용자가 별도 작업 PR 에 포함할지 직접 판단한다.
@@ -263,7 +256,7 @@ seed 문서는 사용자 프로젝트 내용물이므로 사용자가 별도 작
 비활성화는 별도 command 가 아니라 `/init-dcness` 스킬이 겸한다("dcness 꺼줘" 류 발화). 실행 절차와 잔존물 정리 목록은 [`commands/init-dcness.md`](../../commands/init-dcness.md#비활성화) 의 비활성화 섹션이 runbook 진본이다.
 
 - `dcness-helper disable` 은 whitelist 에서 현재 main repo 항목만 제거한다. plug-in 중앙 hook 은 매 호출 `is-active` 판정이므로 즉시 pass-through 된다 (`DCNESS_FORCE_ENABLE=1` 프로세스 제외).
-- project-local 설치물(CLAUDE.md 의 dcNess 안내, git hook shim 4종, generated TDD hook, CI workflow 템플릿과 `.github/ci-checks/` 검사 스크립트 사본, `.dcness/lint-build-test.sh`)은 whitelist 와 무관하게 잔존한다. 완전 제거는 runbook 의 dcNess 소유물 한정 항목별 정리를 따른다.
+- project-local 설치물(CLAUDE.md 의 dcNess 안내, git hook shim 4종, CI workflow 템플릿과 `.github/ci-checks/` 검사 스크립트 사본, `.dcness/lint-build-test.sh`)은 whitelist 와 무관하게 잔존한다. 완전 제거는 runbook 의 dcNess 소유물 한정 항목별 정리를 따른다.
 
 ## References
 

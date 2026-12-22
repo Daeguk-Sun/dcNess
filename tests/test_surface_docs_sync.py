@@ -733,7 +733,7 @@ class SurfaceDocsSyncTests(unittest.TestCase):
                 msg=f"init-dcness.md 에 자동 hook 상세/히스토리 '{stale}' 잔존 (#690)",
             )
         self.assertIn("이미 자동 적용되는 것", self.init_doc)
-        self.assertIn("../docs/plugin/hooks.md#tdd-guardsh", self.init_doc)
+        self.assertNotIn("hooks.md#tdd-guardsh", self.init_doc)
         self.assertIn("docs/plugin/init-dcness.md", self.init_doc)
 
     def test_init_reference_owns_bootstrap_inventory_and_workflow_templates(self) -> None:
@@ -746,7 +746,7 @@ class SurfaceDocsSyncTests(unittest.TestCase):
         self.assertIn("## CI Workflow Snippets", self.init_reference)
         self.assertIn("workflow template inventory", self.init_reference)
         self.assertIn("## Re-run Matrix", self.init_reference)
-        self.assertIn("hooks.md#tdd-guardsh", self.init_reference)
+        self.assertNotIn("hooks.md#tdd-guardsh", self.init_reference)
         for workflow in (
             "git-naming-validation.yml",
             "pr-body-validation.yml",
@@ -934,15 +934,6 @@ class SurfaceDocsSyncTests(unittest.TestCase):
         )
         self.assertIn("check_github_mcp_mutation", self.hooks_doc)
         self.assertIn("per-agent `tools:` 권한", self.hooks_doc)
-
-    def test_hooks_doc_tdd_guard_scope_is_accurate(self) -> None:
-        """#681/#786 — tdd-guard 문서가 존재-검사·entry-file·Bash write target 정책을 명시한다."""
-        self.assertIn("test 의 존재만 검사하고, test 를 실행하지는 않는다", self.hooks_doc)
-        self.assertIn("registerRootComponent(", self.hooks_doc)
-        self.assertIn("Bash write target 정책", self.hooks_doc)
-        self.assertIn("TDD GUARD[Bash]", self.hooks_doc)
-        self.assertIn("contest.ts", self.hooks_doc)
-        self.assertIn("tdd-exempt: <사유>", self.hooks_doc)
 
     def test_backpressure_loop_is_first_class_across_stages(self) -> None:
         """#702 — 단계 간 되돌림(backpressure) 원리가 분기 규칙 SSOT 에 일급으로 명시된다."""

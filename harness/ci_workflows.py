@@ -8,13 +8,12 @@ workflow template 과 그 workflow 가 실행하는 검사 스크립트를 사�
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Sequence
-
-from harness.tdd_hooks import resolve_platform
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE_DIR = "templates/github-workflows"
@@ -117,12 +116,17 @@ def _android_skip_reason(root: Path) -> Optional[str]:
 
 def _lint_build_test_platform(root: Path, platform: Optional[str]) -> tuple[Optional[str], str]:
     spec = CHECKS["lint-build-test"]
-    resolved = platform or resolve_platform(root)
+    # Preserve the CI platform selected during older installations.
+    resolved = platform
     if not resolved:
-        return None, (
-            "플랫폼 미지정 — --platform 으로 지정하거나 TDD 계약"
-            "(.dcness/tdd-hooks.json)을 먼저 생성"
-        )
+        try:
+            data = json.loads((root / ".dcness/tdd-hooks.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        if isinstance(data, dict) and isinstance(data.get("platform"), str):
+            resolved = data["platform"]
+    if not resolved:
+        return None, "플랫폼 미지정 — --platform 으로 지정"
     template = spec.platform_templates.get(resolved)
     if template is None:
         supported = ", ".join(sorted(spec.platform_templates))

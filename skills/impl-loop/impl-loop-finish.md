@@ -148,6 +148,8 @@ local-only/ignored Root는 code PR에 강제 포함하지 않고 canonical local
 
 ## fail-fast validation sequence와 product acceptance
 
+테스트 가능한 변경은 작업별 구현 전 실패와 구현 후 통과 기록을 `impl-validator`에 전달한다.
+
 Cartography sync와 commit이 끝난 clean tracked tree에서 HEAD와 `HEAD^{tree}`를 candidate identity로 고정한다. 이 고정은 현재 run이 `--acceptance-required`로 열려 있을 때만 일어나므로, 리뷰·검수 step을 열기 전에 그 표시가 있는지 확인한다. 표시가 없으면 `begin-step`이 경고를 내고 candidate를 마감 candidate로 고정하지 않는다. **표시 없는 run은 종료 게이트의 마감 진단 대상이 아니므로 이 경고가 유일한 신호다** — 무시하고 진행하면 마감 판정이 candidate 대조 없이 지나간다. 경고를 보면 그 자리에서 `begin-run` 또는 `next-task`를 `--acceptance-required`로 다시 열고 리뷰·검수 step을 연다. 먼저 mode 없는 `impl-validator` step을 열고 holistic review를 완료한다. validator가 terminal `PASS`가 아니면 product-acceptance를 시작하지 않고 finding을 same implementation owner에게 돌린다. PASS일 때만 같은 HEAD/tree에서 `product-acceptance:{STORY_ACCEPTANCE|EPIC_ACCEPTANCE}` step을 열어 sealed Journey를 실행한다. 두 Agent는 한 세션에서 동시에 호출하지 않는다. 값싼 read-only review를 비싼 device/Journey 검수보다 앞세워 초회 FAIL 때 acceptance 실행과 token을 버리지 않는 fail-fast 계약이다.
 
 implementation chain 이 연 run 은 메인 매핑이 없으므로 훅이 foreground Agent 결과를 그 run 에 기록하지 않는다. foreground `impl-validator`·`product-acceptance` 는 메인이 `DCNESS_RUN_ID=<rid> begin-step <agent> [mode]` → Agent 호출 → Agent 결과 원문을 요약 없이 파일로 저장 → `DCNESS_RUN_ID=<rid> end-step <agent> [mode] --prose-file <파일>` 순서로 기록한다. 기록하지 않은 결과는 마감 근거가 아니다. 기준은 [`loop-procedure.md`](../../docs/plugin/loop-procedure.md)의 "표준 1 step 시퀀스" 절이다.

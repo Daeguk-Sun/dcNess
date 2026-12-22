@@ -45,7 +45,6 @@ OUTPUT_ESTIMATE_BASIS = "utf8_bytes/4_lower_bound"
 KNOWN_GUARDS = (
     "catastrophic-gate",
     "file-guard",
-    "tdd-guard",
     "git-commit-msg",
     "git-pre-push",
     "git-pre-commit",
@@ -816,7 +815,7 @@ def render_action_brief(payload: dict[str, Any]) -> str:
             f"- 반복 근거: {candidate['detail']}",
             f"- 기대 효과: {expected}",
             (
-                "- 안전 경계: 작업 순서·파일 경계·외부 상태 변경·TDD 보호는 "
+                "- 안전 경계: 작업 순서·파일 경계·외부 상태 변경 보호는 "
                 "live run에서 그대로 유지하고 격리 fixture만 비교"
             ),
             "- 예상 LLM trial: 2회(동일 task baseline 1회 + 경량 variant 1회; 애매하면 최대 4회)",

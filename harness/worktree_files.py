@@ -1,8 +1,7 @@
 """로컬 전용 하네스 파일을 linked worktree 에 연결한다.
 
 하네스 파일을 커밋하지 않고 `.git/info/exclude` 등으로 로컬 전용으로 두는 프로젝트는
-새 linked worktree 에 그 파일이 체크아웃되지 않는다. 그러면 worktree 세션에서 생성형
-TDD guard hook 이 "파일 없음" 으로 실패하고 계약·경계 검사가 빠진다.
+새 linked worktree 에 그 파일이 체크아웃되지 않아 프로젝트 지침과 권한 설정이 빠질 수 있다.
 
 이 모듈은 main worktree 의 원본 파일을 worktree 의 같은 경로에 심볼릭 링크로 건다.
 원본이 하나라 worktree 끼리 내용이 갈라지지 않는다. 프로젝트 설정
@@ -22,6 +21,7 @@ worktree 에서 시작한 세션의 SessionStart hook, `dcness-helper worktree-f
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -36,10 +36,7 @@ DEFAULT_LINKS: tuple[str, ...] = (
     "CLAUDE.md",
     "AGENTS.md",
     ".claude/settings.json",
-    ".claude/hooks/dcness-tdd-guard.sh",
     ".codex/hooks.json",
-    ".codex/hooks/dcness-tdd-guard.sh",
-    ".dcness/tdd-hooks.json",
     ".dcness/boundary.json",
     "docs/index.md",
 )
@@ -116,10 +113,88 @@ def _is_ignored(worktree: Path, rel: str) -> bool:
     return _git(worktree, "check-ignore", "-q", "--no-index", "--", rel).returncode == 0
 
 
+# Only delete byte-identical copies of the two scripts shipped by the old installer.
+_RETIRED_SCRIPTS = {
+    ".claude/settings.json": "5880a37924ec570307c299ce3d1f44c68b89b81966202a5012b04a71304bd1c8",
+    ".codex/hooks.json": "513fbea021d1d1d6c2cf35a75f891a2c066b7cbc537837ea6ea67033e09b7811",
+}
+
+
+def _unregister(settings: Path, command: str, raw: bytes) -> bool:
+    from harness.session_state import atomic_write
+
+    data = json.loads(raw)
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    entries = hooks.get("PreToolUse") if isinstance(hooks, dict) else None
+    if not isinstance(entries, list):
+        return False
+    changed = False
+    for entry in entries.copy():
+        actions = entry.get("hooks") if isinstance(entry, dict) else None
+        if not isinstance(actions, list):
+            continue
+        keep = [a for a in actions if not (
+            isinstance(a, dict) and a.get("type") == "command" and a.get("command") == command
+        )]
+        if len(keep) != len(actions):
+            changed = True
+            if keep:
+                entry["hooks"] = keep
+            else:
+                entries.remove(entry)
+    if changed:
+        if settings.read_bytes() != raw:
+            raise OSError("settings changed during update")
+        body = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+        atomic_write(settings, body.encode(), mode=settings.stat().st_mode & 0o777)
+    return changed and "dcness-tdd-guard.sh" not in json.dumps(data)
+
+
+def _retire_file_guard(
+    root: Path, result: SyncResult, main: Optional[Path] = None, *, update: bool = False,
+) -> None:
+    for rel, digest in _RETIRED_SCRIPTS.items():
+        settings = root / rel
+        script = settings.parent / "hooks/dcness-tdd-guard.sh"
+        try:
+            if settings.parent.is_symlink() or script.parent.is_symlink():
+                continue
+            if settings.is_symlink():
+                if not main or settings.readlink() != main / rel:
+                    if script.is_file():
+                        result.errors.append(f"{rel}: 공유 설정과 기존 훅을 보존했습니다.")
+                    continue
+                raw = b""
+            else:
+                raw = settings.read_bytes() if settings.is_file() else b""
+            registered = b"dcness-tdd-guard.sh" in raw
+            if not registered and not script.is_file() and not script.is_symlink():
+                continue
+            if not update:
+                tracked = _git(root, "ls-files", "--", rel, str(script.relative_to(root)))
+                if tracked.returncode or tracked.stdout:
+                    continue
+            if registered:
+                command = f'bash "$(git rev-parse --show-toplevel 2>/dev/null || pwd)/{script.relative_to(root)}"'
+                if not _unregister(settings, command, raw):
+                    continue
+            if script.is_symlink():
+                if main and script.readlink() == main / script.relative_to(root) and not script.exists():
+                    script.unlink()
+            elif script.is_file() and hashlib.sha256(script.read_bytes()).hexdigest() == digest:
+                script.unlink()
+        except (OSError, ValueError) as exc:
+            result.errors.append(f"{rel}: {exc}")
+
+
 def _plan(worktree: Path, *, apply: bool) -> SyncResult:
     top = _toplevel(worktree) or worktree.resolve()
     result = SyncResult(worktree=top)
     main = main_worktree(top)
+    if apply:
+        if main is not None:
+            _retire_file_guard(main, result)
+        _retire_file_guard(top, result, main)
     if main is None:
         return result
     result.linked_worktree = True
@@ -155,7 +230,7 @@ def _plan(worktree: Path, *, apply: bool) -> SyncResult:
 
 
 def sync(worktree: Path) -> SyncResult:
-    """linked worktree 에 빠진 로컬 전용 하네스 파일을 연결한다. main worktree 는 no-op."""
+    """이전 파일 검사 훅을 정리하고 linked worktree 에 로컬 전용 파일을 연결한다."""
     return _plan(worktree, apply=True)
 
 
@@ -194,7 +269,14 @@ def linked_worktrees(project: Path) -> list[Path]:
 
 
 def sync_all(project: Path) -> list[SyncResult]:
-    return [sync(path) for path in linked_worktrees(project)]
+    # /init-dcness updates tracked settings only in the checkout the caller chose.
+    target = _toplevel(project) or project.resolve()
+    update = SyncResult(worktree=target)
+    _retire_file_guard(target, update, main_worktree(target), update=True)
+    results = [sync(path) for path in linked_worktrees(target)]
+    if update.errors:
+        results.append(update)
+    return results
 
 
 def _report(result: SyncResult) -> list[str]:

@@ -15,7 +15,7 @@ dcNess 의 강제 영역은 두 가지뿐이다.
 
 | Layer | 실행 주체 | 발화 시점 | 주 역할 | 대표 차단 |
 |---|---|---|---|---|
-| **1. runtime hooks/helpers** | Claude Code plug-in hook + dcness helper/wrapper | Claude 가 tool 을 쓰기 전/후, helper step 시작, headless worker 종료, sub-agent 종료, 메인 응답 종료 | 작업 순서, 파일 경계, TDD, run state 보존 | 잘못된 agent 순서, out-of-bound file write, test 없는 TS/JS 구현 |
+| **1. runtime hooks/helpers** | Claude Code plug-in hook + dcness helper/wrapper | Claude 가 tool 을 쓰기 전/후, helper step 시작, headless worker 종료, sub-agent 종료, 메인 응답 종료 | 작업 순서, 파일 경계, run state 보존 | 잘못된 agent 순서, out-of-bound file write |
 | **2. git hooks** | local git | commit / checkout / push lifecycle | 로컬 git 조작 조기 차단 | 커밋 제목 위반, main 직접 push, 브랜치명 위반 |
 | **3. CI/CD workflows** | GitHub Actions | PR / issue / merge event | 로컬 우회와 원격 상태 drift 검증 | PR 제목/body 위반, 문서 경로 위반, Project lifecycle drift |
 
@@ -31,7 +31,6 @@ dcNess 의 강제 영역은 두 가지뿐이다.
 | `catastrophic-gate.sh` | `PreToolUse / Agent` | sub-agent 호출 직전 | 작업 순서 보호 + 진행 순서 검사 | O |
 | `subagent-start-lifecycle.sh` | `SubagentStart` | 실제 sub-agent spawn 직후 | Agent step 시작 + 동적 context 주입 | X |
 | `file-guard.sh` | `PreToolUse / Edit|Write|NotebookEdit|Read|Bash|mcp__.*` | file/bash/MCP tool 호출 직전 | agent 별 파일 경계 + 외부 변경 차단 목록 검사 + 메인의 PR 본문·제목 사전 검사 + 로컬 lint-build-test 우회 차단 | O |
-| `tdd-guard.sh` | `PreToolUse / Edit|Write|NotebookEdit|Bash` | 파일 수정 직전 | project-local generated TDD hook 우선 실행, 없으면 TS/JS fallback 으로 매칭 test 존재 확인 | O |
 | `worktree-files.sh` | `PostToolUse / EnterWorktree` | `EnterWorktree` 성공 직후 | 커밋하지 않은 하네스 파일을 새 worktree 에 main worktree 원본 링크로 연결 | X |
 | `post-agent-clear.sh` | `PostToolUse / Agent` | Agent tool 성공 결과 직후 | completed foreground prose + receipt 기록, 비동기 실행은 step 유지 | X |
 | `post-agent-failure.sh` | `PostToolUseFailure / Agent` | Agent tool 실패 직후 | step abort + 복구 진단 | X |
@@ -59,7 +58,7 @@ Guard hit 관측성: 정책 위반을 실제로 차단한 경우는 `<project>/.
 
 dcNess hook 은 보안 sandbox 가 아니다. file boundary 와 외부 상태 변경 denylist 의 목적은 활성화된 개발 프로젝트에서 agent 가 실수로 순서·역할·외부 상태 경계를 넘는 일을 줄이는 것이다. 신뢰하지 않는 코드를 OS 수준으로 격리하거나, shell/runtime 의 모든 우회 형태를 완전 차단하는 보안 장치로 해석하면 안 된다.
 
-구체적으로, `file-guard.sh` 는 payload 에 드러난 `agent_type`, file path, Bash write target, 알려진 `gh`/GitHub MCP mutation 패턴을 검사한다. sub-agent 권한은 각 tool payload의 `agent_type`으로만 귀속하며, 동시 호출에서 서로 덮어쓸 수 있는 공유 `live.active_agent`를 폴백으로 사용하지 않는다. `agent_type`이 없는 payload는 메인 호출로 취급한다. 새 CLI subcommand, shell command substitution, 런타임 안에서 생성되는 두 번째 명령, 권한 있는 외부 프로세스처럼 payload 정적 검사에 드러나지 않는 경로는 차단 대상이 아닐 수 있다. `tdd-guard.sh` 도 test 존재와 생성형 hook 계약을 확인하지만 test 품질이나 실제 green 상태를 보장하지 않는다.
+구체적으로, `file-guard.sh` 는 payload 에 드러난 `agent_type`, file path, Bash write target, 알려진 `gh`/GitHub MCP mutation 패턴을 검사한다. sub-agent 권한은 각 tool payload의 `agent_type`으로만 귀속하며, 동시 호출에서 서로 덮어쓸 수 있는 공유 `live.active_agent`를 폴백으로 사용하지 않는다. `agent_type`이 없는 payload는 메인 호출로 취급한다. 새 CLI subcommand, shell command substitution, 런타임 안에서 생성되는 두 번째 명령, 권한 있는 외부 프로세스처럼 payload 정적 검사에 드러나지 않는 경로는 차단 대상이 아닐 수 있다.
 
 이 한계 때문에 dcNess 는 hook 자체 오류나 판정 불가를 과차단하지 않고 fail-open 으로 기록한다. 활성 프로젝트에서 payload 파싱 실패, session id 부재, state read/write 오류, handler 비정상 종료 때문에 검사를 평가하지 못하고 allow 한 경우는 `<project>/.claude/harness-state/fail-open-events.jsonl` 에 남고, `dcness-helper status` 의 `hook fail-open 진단` 항목이 최근 24시간 count 와 reason category 를 `WARN` 으로 보여준다.
 
@@ -79,7 +78,7 @@ dcNess hook 은 보안 sandbox 가 아니다. file boundary 와 외부 상태 �
 - `## 머지된 설계의 제품 동작 정정` 블록으로 main 에 머지된 설계의 제품 동작을 사용자가 정정할 때(skill 밖 대화 중 직접 수정 포함) 따를 순서를 안내함. 고치기 전에 그 동작이 적힌 설계 문서(PRD, stories, 화면 흐름, 확정 목업, 결정 문서, 전역·epic architecture, impl 문서)를 모두 찾아 수정 대상 목록을 먼저 보여 주고, 고친 뒤 옛 표현 잔존과 일괄 바꾸기의 다른 의미 오변경을 점검하며, 범위가 크면 `/design <epic-path> --revise` 로 설계 검증을 다시 받는 선택지를 제시함. 머지 뒤 정정에는 설계 검증이 다시 실행되지 않아 영향 문서 누락을 아무도 지적하지 않는 빈틈을 메운다. 재실행은 사용자가 정하며 hook 이 검사하거나 차단하지 않는다
 - `## 에이전트가 할 수 있는 검증` 블록으로 `/impl`·`/impl-loop` 를 거치지 않는 일반 세션에도 에이전트가 실행할 수 있는 확인은 직접 검증하고, 선호도·제품 정책·운영 승인·사용자가 맡거나 미룬 검수만 사용자에게 남기도록 안내함. 막혔을 때 보고할 내용과 미실행 검증을 통과로 기록하지 않는다는 기준도 담는다. 상세 기준은 [`issue-lifecycle.md` 에이전트 검증과 사용자 결정 구분](issue-lifecycle.md#에이전트-검증과-사용자-결정-구분)이며 hook 이 검사하거나 차단하지 않는다
 - 프로젝트 상태나 다음 작업 질문에는 `docs/index.md` 와 `## 진행 상태 · 다음 작업` 섹션이 실제로 있을 때만 해당 포인터를 안내하고, 파일/섹션이 없으면 `/next-work` issue/label 조회와 `/init-dcness` 보강 경로를 안내함
-- linked worktree 에서 시작한 세션이면 커밋하지 않은 하네스 파일을 main worktree 원본 링크로 연결 ([worktree-files.sh](#worktree-filessh)와 같은 동작). main worktree 에서는 아무것도 하지 않음
+- linked worktree 에서 시작한 세션이면 커밋하지 않은 하네스 파일을 main worktree 원본 링크로 연결 ([worktree-files.sh](#worktree-filessh)와 같은 동작). 이전 파일명 검사 훅은 [설치 방식에 따라 정리](init-dcness.md)함
 - 이전 작업 폴더 정리: `pr-finalize.sh --sweep` 으로 머지가 끝나고 미커밋 변경이 없는 linked worktree 를 묻지 않고 정리하고(로컬 브랜치는 남김), 정리 결과와 미커밋 변경으로 보존한 폴더(위치·파일 수, 같은 상태는 한 번만)를 `additionalContext` 로 알린다. 미머지·잠금·최근 활동이 있는 폴더는 그대로 둔다. GitHub 를 조회하지 않고, hook 제한 시간 안에 끝내려고 2초에서 끊는다. 판정 기준 = [`loop-procedure.md` 머지 후 작업 폴더 정리](loop-procedure.md#머지-후-작업-폴더-정리)
 - 설치된 plug-in 버전과 `main` 의 최신 버전을 비교(하루 1회 캐시)해 더 높은 버전이 있을 때만 `claude plugin update` 알림을 함께 inject — 외부 활성 프로젝트가 옛 plug-in 버전 운영 룰에 묶이는 drift 회피
 
@@ -91,7 +90,7 @@ dcNess hook 은 보안 sandbox 가 아니다. file boundary 와 외부 상태 �
 
 **시점**: 메인 Claude 가 `Agent` tool 로 sub-agent 를 호출하기 직전, 그리고 `dcness-helper begin-step` 이 headless/modeful step 시작을 기록하기 직전. Claude Agent provider 는 전자를 타고, Codex/headless provider 는 후자를 탄다.
 
-**역할**: 작업 순서와 호출 적합성만 검사한다. 모든 matching PreToolUse hook은 병렬 평가되므로 이 시점에는 `step_started`/`active_agent`를 확정하지 않고, `tool_use_id` correlation intent만 runtime state에 둔다. sibling hook deny 뒤 실제 spawn이 없으면 ledger lifecycle event도 없다. build-worker 설계 산출물 사전 조건과 impl-validator step 순서를 provider와 무관하게 같은 판정 함수로 검사한다. repo scan이나 generated TDD 설치 health 같은 advisory preflight는 여기서 실행하지 않는다.
+**역할**: 작업 순서와 호출 적합성만 검사한다. 모든 matching PreToolUse hook은 병렬 평가되므로 이 시점에는 `step_started`/`active_agent`를 확정하지 않고, `tool_use_id` correlation intent만 runtime state에 둔다. sibling hook deny 뒤 실제 spawn이 없으면 ledger lifecycle event도 없다. build-worker 설계 산출물 사전 조건과 impl-validator step 순서를 provider와 무관하게 같은 판정 함수로 검사한다. repo scan 같은 advisory preflight는 여기서 실행하지 않는다.
 
 PASS prose 판정은 `end-step` 저장 규칙과 같은 파일명을 본다. 즉 `<agent>.md`, 재호출 occurrence 인 `<agent>-1.md`, mode-suffix 인 `<agent>-MODE.md`, mode 재호출인 `<agent>-MODE-1.md` 안의 `PASS` 모두 같은 agent 의 완료 증거로 인정한다.
 
@@ -221,56 +220,6 @@ PR/repo 외부 상태 변경 (`gh pr ...` / `merge_pull_request` / `push_files` 
 
 **차단**: 경계 위반 시 `exit 2` + stderr. `.no-dcness-guard` marker 는 file-guard 만 임시 우회한다.
 
-### tdd-guard.sh
-
-**시점**: `Edit`, `Write`, `NotebookEdit` 로 파일을 수정하기 직전. `Bash` 는 명시적 write target 추출 직후, 각 target 에 같은 검사를 적용한다. Codex/headless 구현 worker 는 Codex 성공 종료 후 `end-step` 저장 전에 변경 파일 목록에 같은 검사를 적용한다.
-
-**우선순위**: 프로젝트에 generated TDD hook 이 있으면 project-local hook 이 TDD 판단을 소유한다. Interactive Claude Code 경로에서 `.claude/settings.json` 이 generated hook 을 등록한 상태라면 중앙 plug-in `tdd-guard.sh` 는 중복 판단을 피하고 즉시 allow 한다. Headless worker 와 synthetic 검사 경로는 `DCNESS_HEADLESS_TDD_CHECK=1` 로 중앙 hook 을 호출해 `.claude/hooks/dcness-tdd-guard.sh` 에 위임한다. generated hook 이 없을 때만 중앙 TS/JS fallback 이 돈다.
-
-**TDD 계약 + self-test**: 계약은 생성물과 독립이다. `scripts/dcness-tdd-hooks self-test` 는 fixture 로 `무-test 구현 파일 → deny`, `매칭 test 있음 → allow`, `test 파일 자체 → allow` 를 재현한다. `/init-dcness` 의 `scripts/dcness-tdd-hooks ensure --targets cc,codex` 는 이 계약 self-test 를 먼저 실행하고, 통과한 후보만 hook 으로 등록한다.
-
-**프로젝트 로컬 계약**: `.dcness/tdd-hooks.json` 이 있으면 helper 는 코어 프리셋보다 이 파일을 우선한다. 모든 계약은 `source_roots`, `impl_exts` 가 필요하고, custom 플랫폼은 `test_candidate_templates` 도 필요하다. `test_file_globs` 는 test 파일 자체를 구현 파일로 오인하지 않게 하는 선택 필드다. template placeholder 는 `{parent}`, `{stem}`, `{base}`, `{ext}`, `{path}`, `{path_no_ext}`, `{filename}` 을 지원한다. 기존 파일이 깨진 JSON 이거나 필수 필드가 없으면 덮어쓰지 않고 등록을 중단한다.
-
-**지원 플랫폼**: helper 는 `python`, `web`, `go`, `android`, `ios` 프리셋으로 기본 project-local config 를 만들 수 있다. 새 플랫폼은 코어 프리셋을 추가하지 않아도 프로젝트 에이전트나 사람이 위 형식의 `.dcness/tdd-hooks.json` 을 승인·커밋하면 같은 self-test/등록 경로를 쓴다. helper 는 파일 구성으로 플랫폼과 소스 경로를 추측하지 않는다. `/init-dcness` 가 사용자에게 확인한 프리셋 이름과 소스 경로를 `ensure --platform <값> --source-roots <경로,경로>` 로 넘기고, 생성된 계약의 `platform`·`source_roots` 가 이후 기준이 된다. `--source-roots` 는 프로젝트 안에 실재하는 디렉터리만 받으며 저장소 전체는 `.` 로 명시한다. 계약과 `--platform` 이 모두 없으면 생성 skip 이며 안전 no-op 이다. 중앙 fallback 은 TS/JS (`*.ts`, `*.tsx`, `*.js`, `*.jsx`)만 검사한다. 그 외 확장자는 generated hook 이 없으면 silent skip 이다.
-
-**기본 테스트 위치**: 프리셋은 구현 파일 `<dir>/<name>.<ext>` 에 대해 아래 위치 중 하나에 테스트 파일이 있으면 통과시킨다. 프로젝트의 테스트 위치가 이와 다르면 `ensure --platform` 대신 `test_candidate_templates` 를 넣은 계약을 직접 작성한다.
-
-| 프리셋 | 인정하는 테스트 위치 |
-|---|---|
-| `python` | `<dir>/test_<name>.py`, `<dir>/<name>_test.py`, `<dir>/tests/test_<name>.py`, `tests/test_<name>.py`, `tests/<name>_test.py` |
-| `web` | `<dir>/<name>.test.<ext>`, `<dir>/<name>.spec.<ext>`, `<dir>/__tests__/<name>.test.<ext>`, `src/__tests__/<name>.test.<ext>` (`<ext>` 는 `ts`·`tsx`·`js`·`jsx`) |
-| `go` | `<dir>/<name>_test.go` |
-| `android` | 구현 파일 경로의 `main` 디렉터리를 `test` 로 바꾼 위치의 `<name>Test.<ext>` (경로에 `main` 이 없으면 `app/src/test/java/<name>Test.<ext>`), `<dir>/<name>Test.<ext>` |
-| `ios` | `Tests/<name>Tests.swift`, `<dir>/<name>Tests.swift` |
-
-**생성/등록 순서**: CC hook 이 먼저다. `.claude/hooks/dcness-tdd-guard.sh` 후보가 self-test 를 통과해야 `.claude/settings.json` PreToolUse(`Edit|Write|NotebookEdit|Bash`) 에 등록된다. Codex hook 은 그 다음 같은 패턴으로 `.codex/hooks/dcness-tdd-guard.sh` 와 `.codex/hooks.json` PreToolUse(`Edit|Write|apply_patch`) 에 등록된다. 기존 `.claude/settings.json` 또는 `.codex/hooks.json` 이 깨진 JSON 이면 등록을 거부하고 파일을 덮어쓰지 않는다. Codex 쪽은 CLI 의 사용자 신뢰 승인(`~/.codex/config.toml` trusted hash 흐름)이 추가로 필요할 수 있으므로, `registered` 는 project-local 파일 등록 상태이지 사용자 trust 승인 완료를 뜻하지 않는다.
-
-**Git 도달성**: 생성 파일(`.dcness/tdd-hooks.json`, `.claude/settings.json`, `.claude/hooks/dcness-tdd-guard.sh`, `.codex/hooks.json`, `.codex/hooks/dcness-tdd-guard.sh`)은 커밋하거나 로컬 전용으로 둔다. 로컬 전용이면 새 linked worktree 가 main worktree 원본 링크로 받는다 ([worktree-files.sh](#worktree-filessh)). 자동 workflow PR 대상은 아니다. `scripts/dcness-tdd-hooks status` 는 생성 파일이 커밋되지 않았으면 `commit-advisory`, linked worktree 에서 생성 파일이 커밋되지도 연결되지도 않았으면 `commit-required` 로 표시한다. `dcness-helper status` 는 `commit-required` 인 경우만 WARN 으로 표시한다.
-
-**공존 규칙**: generated hook 이 interactive CC project hook 으로 등록되어 있으면 중앙 hook 은 중복 실행하지 않는다. Headless/synthetic 경로는 중앙 hook 이 generated hook 에 위임한 뒤 종료한다. 따라서 TS/JS 프로젝트에서도 중앙 fallback 과 project-local hook 이 같은 파일을 이중 deny 하지 않는다. generated hook 이 실패하거나 self-test 를 통과하지 못한 후보는 등록되지 않으며, 미설정·생성 실패 시 no-op 으로 안전 통과한다.
-
-**중앙 fallback 역할**: generated hook 이 없는 프로젝트에서는 TS/JS 구현 파일에 대응하는 test/spec 파일이 *존재하는지* 확인한다. 없으면 구현 파일 작성을 막는다. **test 의 존재만 검사하고, test 를 실행하지는 않는다** — green/red 판정이 아니라 "작성 전 test 가 먼저 있는가" 강제다.
-
-**파일 단위 override marker**: 테스트가 구조적으로 불필요한 파일은 파일 내용 또는 이번 `Write` / `Edit` / `apply_patch` payload 에 `tdd-exempt: <사유>` 를 남기면 해당 파일의 test 부재 차단만 통과한다. 콜론 뒤 사유는 같은 줄에 최소 1단어 이상 있어야 하며, 빈 `tdd-exempt:` 는 통과하지 않는다. 주석 형태를 권장한다. 마커는 코드에 커밋되므로 `rg "tdd-exempt:"` 로 사용 빈도를 확인하고 impl-validator 가 남용 여부를 검토할 수 있다.
-
-**skip 대상**:
-
-- test/spec 파일 자체 — basename 의 `.test.` / `.spec.` 접미 컨벤션 (`foo.test.ts`, `bar.spec.tsx`)
-- 표준 test 디렉터리 마디 — `__tests__/`, `__test__/`, `__mocks__/`, `test/`, `tests/`, `spec/`, `specs/`, `e2e/`
-- 설정, markdown, yaml, env, css, 타입 선언
-- Next.js 특수 파일 (`layout`, `page`, `loading`, `error`, `not-found`, `globals.css`)
-- entry-file 예외 — path heuristic (`*/App.{ts,tsx,js,jsx}`, `*/_layout.*`, `*/apps/*/index.*`, `*/src/main.*`) + 내용 시그니처 (`registerRootComponent(`, `AppRegistry.registerComponent(`)
-- `templates/`, `docs/design-variants/`
-- TS/JS 외 언어
-
-> basename 에 우연히 `test`/`spec` 이 든 **구현 파일** (`contest.ts`, `spectrum.ts`, `latest.ts`) 은 skip 하지 않는다 — TDD 강제 대상이다 (#681). skip 은 `.test.`/`.spec.` 접미와 슬래시로 구분된 표준 test 디렉터리 마디에만 적용된다.
-
-**매칭 위치**: 같은 디렉터리, 같은 디렉터리의 `__tests__`, 부모/조부모 `__tests__`, monorepo `src_root/__tests__`, 프로젝트 root `src/__tests__`.
-
-**Bash write target 정책**: `Bash` payload 는 [`harness.agent_boundary.extract_bash_paths`](../../harness/agent_boundary.py) 가 추출하는 명시적 write target 에 한해 검사한다. 예: redirect(`>`, `>>`), `tee`, in-place edit(`sed/perl/awk -i`), `cp`/`mv`/`rm` target, python heredoc·`-c` 스크립트의 `open(<경로>, 'w'/'a')`·`Path(<경로>).write_text`/`write_bytes` 대상. 경로가 python 변수나 쉘 변수(`T=src/a.ts; sed -i .. "$T"`)이면 같은 명령 안의 대입값으로 푼다. python 변수는 쓰기 호출 지점에 실제로 도달하는 대입 하나로 푼다(같은 블록에서 가장 가까운 앞선 단순 대입, 또는 호출을 감싼 반복문의 변수). 그 사이에 조건문·반복문 안의 재대입이 있으면 실행 지점의 값을 모르므로 미확정으로 남긴다. generator 표현식 `( ... for x in ...)` 본문은 소비 시점에 실행되므로, generator 자신의 반복 변수가 아닌 바깥 이름은 미확정으로 남긴다(생성 시점에 계산되는 첫 반복 대상은 예외). 리터럴 목록을 도는 반복문 변수(`for p in ['src/a.ts', 'src/b.ts']`)는 반복마다 원소 하나씩을 대입해 각각의 대상으로 풀고, 확정된 값끼리의 문자열 결합(`root + 'a.ts'`)과 f-string(`f'{root}/a.ts'`)도 푼다. import 한 다른 라이브러리의 `open`(예: `Image.open(f)`)은 쓰기가 아니므로 대상에서 뺀다. 쉘 변수는 실행이 확정된 단순 대입만 쓰고, 조건부·재대입·인용 보호(`'$T'`)처럼 값을 확정할 수 없으면 `$T` 원형을 남긴다. 임시 디렉터리(`/tmp` 등)에 쓰는 python 과 읽기 전용 `open` 은 대상이 아니다. 대상을 끝내 확정할 수 없는 python 쓰기는 추측하지 않고 `bash_python_target_unresolved` fail-open event 로 기록한다(생성형 project-local TDD hook 과 file-guard 도 같다). 추출된 target 이 TS/JS 구현 파일이면 직접 `Edit`/`Write`/`NotebookEdit` 와 동일한 skip 규칙 및 6-tier matching-test 존재 검사를 탄다. write target 이 없거나 TS/JS 구현 파일이 아니면 silent skip 한다.
-
-**Headless worker 정책**: [`scripts/dcness-codex-worker`](../../scripts/dcness-codex-worker) 와 [`scripts/dcness-claude-worker`](../../scripts/dcness-claude-worker) 의 post-run mutation guard는 file-boundary 검사 후 changed path(`git diff`/staged diff/base..HEAD diff) 중 삭제가 아닌 파일을 synthetic `Edit` payload 로 `tdd-guard.sh` 에 다시 넣는 순서다. Codex sandbox permission 분류와의 순서는 아래 승인 복구 계약을 따른다. 중앙 `tdd-guard.sh` 가 generated hook 을 위임하므로 headless worker 도 non-TS/JS 플랫폼에서 같은 project-local **TDD 계약**을 재사용한다. 단, 이 재사용은 generated hook 파일들이 Git 에 커밋되어 해당 worktree 에 존재할 때만 성립한다. `exit 2` 는 step 성공 종료를 차단하고 위반 파일 목록을 출력한다. guard 자체 오류는 `headless-tdd-guard` fail-open event 로 기록하고 작업을 과차단하지 않는다.
-
 **Codex build-worker Gradle 데몬**: wrapper 는 Codex 실행 환경의 `GRADLE_OPTS` 에 `-Dorg.gradle.daemon=false` 를 덧붙인다(기존 값은 보존). sandbox 안에서 뜬 Gradle 데몬은 sandbox 의 제한된 권한을 유지한 채 worker 종료 뒤에도 남는다. 이후 호스트의 gradle 이 그 데몬에 다시 붙으면 `Operation not permitted` 로 빌드를 시작하지 못한다. 대가로 worker 안의 Gradle 호출마다 JVM 기동 시간이 더해진다. 이 변경 전에 남은 데몬은 호스트에서 `./gradlew --stop` 으로 정리한다.
 
 ### Codex 작업자 권한
@@ -302,15 +251,13 @@ PR/repo 외부 상태 변경 (`gh pr ...` / `merge_pull_request` / `push_files` 
 - 승인 후 자동 재시도는 최대 1회다. 같은 sandbox 거부가 반복되면 추가 root/network 확대 없이 중단한다. malformed settings는 덮어쓰지 않으며, 사용자 거부·안전한 root 추론 실패와 함께 `VALIDATION_BLOCKED` 상태를 유지한다. 거부된 권한을 호스트나 다른 provider로 우회하지 않는다.
 - 이 계약은 Codex 설정 키를 사용하는 `codex-headless` build-worker 전용이다. `claude-headless` worker는 Claude Code의 `--permission-mode acceptEdits` 경로이며 Codex sandbox 설정을 소비하지 않으므로 동일 env를 적용하지 않는다. 다른 provider로의 자동 확장은 범위 밖이다.
 
-**차단**: test 부재 시 `exit 2` + 한국어 안내. Bash write target 차단 메시지는 `TDD GUARD[Bash]` 로 시작해 어떤 target 이 matching-test enforcement 에 실패했는지 함께 표시한다. Headless worker 차단 메시지는 `[dcness-codex-worker] BLOCKED: TDD GUARD ...` 또는 `[dcness-claude-worker] BLOCKED: TDD GUARD ...` 로 시작하고 위반 파일 목록을 포함한다.
-
 ### worktree-files.sh
 
 **시점**: `EnterWorktree` tool 성공 직후. `EnterWorktree` 는 git `post-checkout` hook 을 실행하지 않으므로 이 hook 이 대신한다.
 
-**역할**: [`harness/worktree_files.py`](../../harness/worktree_files.py) 가 hook 입력의 `tool_response.worktreePath` 로 새 worktree 를 찾아, 커밋하지 않은 하네스 파일을 main worktree 원본에 심볼릭 링크로 건다. 하네스 파일을 로컬 전용(`.git/info/exclude`)으로 두는 프로젝트에서 worktree 세션의 생성형 TDD hook·경계 계약·프로젝트 지침이 빠지지 않게 하기 위함이다.
+**역할**: [`harness/worktree_files.py`](../../harness/worktree_files.py) 가 hook 입력의 `tool_response.worktreePath` 로 새 worktree 를 찾아, 커밋하지 않은 하네스 파일을 main worktree 원본에 심볼릭 링크로 건다. 하네스 파일을 로컬 전용(`.git/info/exclude`)으로 두는 프로젝트에서 worktree 세션의 경계 계약·프로젝트 지침이 빠지지 않게 하기 위함이다.
 
-- 기본 대상: `CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`, `.claude/hooks/dcness-tdd-guard.sh`, `.codex/hooks.json`, `.codex/hooks/dcness-tdd-guard.sh`, `.dcness/tdd-hooks.json`, `.dcness/boundary.json`, `docs/index.md`
+- 기본 대상: `CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`, `.codex/hooks.json`, `.dcness/boundary.json`, `docs/index.md`
 - 프로젝트 추가 대상: main worktree 의 `.dcness/worktree-files.json` — `{"link": ["app/qa/.env"], "copy": ["local.properties"]}`. `copy` 는 worktree 마다 값이 달라질 수 있는 파일용
 - 건너뜀: 원본 없음, 원본이 커밋됨(checkout 이 이미 제공), worktree 에 실제 파일이 이미 있음(보존), worktree 에서 git 무시 대상이 아님(링크하면 미추적 파일이 되어 커밋될 수 있음)
 - 공유하지 않음: `.dcness-work/` 등 branch 별 실행 상태, `.claude/settings.local.json`(Claude Code 가 worktree 에서도 main checkout 루트의 파일을 읽음)
@@ -368,7 +315,7 @@ PR/repo 외부 상태 변경 (`gh pr ...` / `merge_pull_request` / `push_files` 
 | `.git/hooks/post-checkout` | `scripts/hooks/post-checkout` | branch checkout/switch 직후 | 브랜치명 위반 경고 + rename 안내 + 새 linked worktree 에 로컬 전용 하네스 파일 연결 | X |
 | `.git/hooks/pre-push` | `scripts/hooks/pre-push` | push 직전 | main 직접 push 차단 + 브랜치명 검증 + 로컬 lint-build-test 실행 | O |
 
-`pre-commit` 은 외부 활성 프로젝트에도 배포되며 그 역할은 main 직접 commit 차단 전용이다. 단위 테스트는 커밋 전에 실행하지 않는다. TDD 강제는 git hook 이 아니라 Layer 1 의 `tdd-guard.sh` 가 구현 파일 작성 전에 수행한다.
+`pre-commit` 은 외부 활성 프로젝트에도 배포되며 그 역할은 main 직접 commit 차단 전용이다. 단위 테스트는 커밋 전에 실행하지 않는다.
 git hook 차단도 같은 receipt 체계를 쓰되, 기록은 `is-active` 또는 dcness self repo 판정 통과 뒤에만 수행한다. 비활성 외부 프로젝트에서 남아 있는 git hook 이 차단하더라도 `guard-telemetry.jsonl` 을 만들지 않는다. dcness self repo 는 plugin hook 전체를 active 로 만들지 않고, self 작업 중 발생한 `pre-commit` / `commit-msg` / `pre-push` 차단 신호만 git hook shim 기록 지점에서 보존한다. `DCNESS_SESSION_ID` / `DCNESS_RUN_ID` 가 있는 headless worker 컨텍스트에서는 active run 로그에 귀속하고, 없으면 프로젝트 로그에 fallback 한다. `commit-msg` 차단은 `guard=git-commit-msg`, `pre-push` 차단은 `guard=git-pre-push`, `pre-commit` 차단은 `guard=git-pre-commit` 으로 기록한다.
 
 ### .git/hooks/pre-commit
@@ -489,7 +436,7 @@ git hook 차단도 같은 receipt 체계를 쓰되, 기록은 `is-active` 또는
 
 ### .github/workflows/lint-build-test.yml
 
-**설치**: `/init-dcness` 의 선택형 CI workflow 질문에서 프로젝트 플랫폼(TDD 계약의 `platform` 또는 사용자에게 확인한 값)에 template 이 있으면 추천 ON 으로 생성한다. 현재 template 은 Android 만 있으며, 플랫폼 미지정·template 없음·Android 모듈 구성 불일치면 설치를 건너뛰고 이유를 출력한다.
+**설치**: `/init-dcness` 의 선택형 CI workflow 질문에서 프로젝트 플랫폼(`--platform` 또는 기존 설치 설정)에 template 이 있으면 추천 ON 으로 생성한다. 현재 template 은 Android 만 있으며, 플랫폼 미지정·template 없음·Android 모듈 구성 불일치면 설치를 건너뛰고 이유를 출력한다.
 
 **시점**: `main` 대상 PR 이 열리거나 동기화될 때.
 
@@ -544,10 +491,9 @@ hook 또는 workflow 를 추가/삭제/이름 변경할 때 이 문서가 빠지
 |---|---|---|
 | 미활성 프로젝트 | 전체 CC hook | `is-active` 게이트에서 즉시 no-op |
 | `.no-dcness-guard` cwd marker | file-guard | file boundary / 외부 변경 차단 목록 / PR 본문·제목 사전 검사 / 로컬 lint-build-test 우회 차단 임시 우회 |
-| `tdd-exempt: <사유>` 파일 marker | tdd-guard | 해당 파일의 test 부재 차단만 사유와 함께 override |
 | `DCNESS_INFRA=1`, `~/.claude/.dcness-infra`, dcNess self repo marker | file-guard | dcNess 자체 작업에서 infra path 보호와 PR 본문·제목 사전 검사 해제 |
 
-catastrophic-gate 에는 marker override 가 없다. `tdd-exempt: <사유>` 는 tdd-guard 의 test 부재 차단에만 적용되며, file-guard / catastrophic-gate / git hook 을 우회하지 않는다. git hook 의 `--no-verify` 우회는 가능하지만 dcNess 절차상 금지다. 로컬 lint-build-test 를 설치한 프로젝트에서는 file-guard 가 Claude 의 `git push --no-verify` 를 막는다. CI/CD workflow 는 GitHub 에 올라온 PR/issue 이벤트에서 다시 검증한다.
+catastrophic-gate 에는 marker override 가 없다. git hook 의 `--no-verify` 우회는 가능하지만 dcNess 절차상 금지다. 로컬 lint-build-test 를 설치한 프로젝트에서는 file-guard 가 Claude 의 `git push --no-verify` 를 막는다. CI/CD workflow 는 GitHub 에 올라온 PR/issue 이벤트에서 다시 검증한다.
 
 ## 참조
 

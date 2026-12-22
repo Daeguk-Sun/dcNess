@@ -17,10 +17,10 @@ description: 현재 프로젝트를 dcNess plugin 활성 대상으로 등록하�
 
 ## 실행 원칙
 
-본 문서는 사용자가 지금 선택하거나 실행해야 하는 bootstrap 절차만 다룬다. hook 정책, TDD Guard skip 룰, workflow template inventory, 배경 히스토리는 reference 로 내린다.
+본 문서는 사용자가 지금 선택하거나 실행해야 하는 bootstrap 절차만 다룬다. hook 정책, workflow template inventory, 배경 히스토리는 reference 로 내린다.
 
 - 상세 bootstrap inventory / workflow template inventory: [`docs/plugin/init-dcness.md`](../docs/plugin/init-dcness.md)
-- hook 정책 SSOT: [`docs/plugin/hooks.md`](../docs/plugin/hooks.md), TDD Guard: [`hooks.md#tdd-guardsh`](../docs/plugin/hooks.md#tdd-guardsh)
+- hook 정책 SSOT: [`docs/plugin/hooks.md`](../docs/plugin/hooks.md)
 - git / PR naming SSOT: [`docs/plugin/git-spec.md`](../docs/plugin/git-spec.md)
 - Project lifecycle SSOT: [`docs/plugin/github-project.md`](../docs/plugin/github-project.md)
 
@@ -33,7 +33,6 @@ description: 현재 프로젝트를 dcNess plugin 활성 대상으로 등록하�
 - `docs/*`, `docs/design-variants/*`: 부재 시만 seed. 단 기존 `docs/index.md` 의 `## 진행 상태 · 다음 작업` 섹션은 없을 때만 append.
 - Codex validator skills: `$CODEX_HOME/skills/dcness-*` always-overwrite. Validator wrapper 는 활성 plugin 원본을 우선 주입하고, 이 복사본은 native Codex skill 등록과 fallback 용도다.
 - Codex provider routing: core 에서는 상태만 확인하고, 선택형 확장에서 추천 role-split preset 또는 custom provider 조합을 갱신.
-- TDD Guard: dcNess 가 **TDD 계약 + self-test** 를 소유한다. 프로젝트가 비어 있지 않으면 사용자에게 확인한 플랫폼 또는 사람 승인된 `.dcness/tdd-hooks.json` 계약(`source_roots`, `impl_exts`, custom 플랫폼의 `test_candidate_templates`, 선택 `test_file_globs`)을 기준으로 project-local CC/Codex hook 생성을 제안하고, 생성 후보는 self-test 통과 전에는 등록하지 않는다. 생성 훅이 없으면 중앙 plug-in hook 이 안전 fallback 으로 동작한다.
 
 ## 공통 변수
 이후 절차에서 반복 사용한다.
@@ -49,7 +48,7 @@ CONTEXT_DOCS="$PLUGIN_ROOT/scripts/dcness-context-docs"
 
 ## Core Activation
 
-core activation 의 성공 기준은 whitelist, Read 권한, git hook shim, runtime ignore, Codex validator skills, `CLAUDE.md` 감사, provider routing, 파일 경계 후보, Generated TDD hook 상태, `dcness-helper status` FAIL 0 까지다. 선택형 확장은 core activation 성공 조건이 아니다. CI workflow, project docs seed, design seed, GitHub Project lifecycle, workflow 변경 PR 은 INFO/WARN 으로 남아도 core 성공 메시지를 흐리지 않는다.
+core activation 의 성공 기준은 whitelist, Read 권한, git hook shim, runtime ignore, Codex validator skills, `CLAUDE.md` 감사, provider routing, 파일 경계 후보, `dcness-helper status` FAIL 0 까지다. 선택형 확장은 core activation 성공 조건이 아니다. CI workflow, project docs seed, design seed, GitHub Project lifecycle, workflow 변경 PR 은 INFO/WARN 으로 남아도 core 성공 메시지를 흐리지 않는다.
 
 ### Core Step 1 - 상태 진단
 
@@ -67,7 +66,6 @@ core activation 의 성공 기준은 whitelist, Read 권한, git hook shim, runt
 - `Codex validator skills` FAIL → Core Step 5 재실행.
 - `CLAUDE.md` 부재 또는 cold-start 앵커 부재 → Core Step 6.
 - `Provider routing` 은 INFO 로 상태만 확인한다. 추천 role-split preset 은 선택형 확장에서만 적용하고, custom 선택 때 기존 all-codex/Claude-only 조합을 명시 변경한다.
-- `Generated TDD hooks` 는 INFO/WARN 이다. TDD 계약이 없으면 INFO 로 표시한다. 빈 프로젝트는 skip 하고, 미생성 non-empty 프로젝트는 아래 Core Step 7.5 의 역제안으로 처리한다.
 - `선택형 CI workflow` 는 INFO 다. core activation 성공/실패 판정에 넣지 않는다.
 - 실제 제품 확인은 활성화 시점에 묻지 않는다. Epic 종료 확인은 Epic의 모든 Story가 통합된 뒤에 선정하는 대표 사용자 흐름으로 하며, 빈 프로젝트에는 아직 실행 가능한 Epic 이 없다. 이것은 결함이 아니라 정상 상태이므로 대표 흐름이나 제품 확인 설정을 만들라고 요구하지 않고 "아직 실행 가능한 Epic 이 없다" 로만 알린다. 첫 Epic 의 Story 가 모두 통합되면 `/impl-loop` 마감과 `/acceptance epic` 이 그 자리에서 대표 흐름을 정해 알리고, 마감 절차의 조건에 따라 필요할 때 사용자 승인을 받는다 ([`impl-loop-finish.md` 대표 사용자 흐름과 Epic 결과 요약](../skills/impl-loop/impl-loop-finish.md#대표-사용자-흐름과-epic-결과-요약)).
 
@@ -158,19 +156,6 @@ Core activation 은 routing 을 쓰지 않고 상태만 보여준다. 추천 bun
 
 비표준 소스 디렉터리 후보가 출력되면 사용자에게 보여주고 사람 승인 뒤에만 `.dcness/boundary.json` 을 작성한다. 표준 레이아웃 또는 빈 프로젝트는 no-op 이며, 이 step 은 파일을 쓰지 않는다.
 
-### Core Step 7.5 - generated TDD hook 역제안
-
-`"$PLUGIN_ROOT/scripts/dcness-tdd-hooks" status --project-root "$PROJECT_ROOT"` 로 상태를 본다. 출력의 `platform` 은 `.dcness/tdd-hooks.json` 계약에 적힌 값이다. dcNess 는 파일 구성으로 플랫폼을 추측하지 않는다.
-
-- 계약이 있는데 hook 이 없으면 사용자 승인 뒤 `ensure --targets cc,codex` 를 실행한다.
-- 계약이 없으면(`platform=not_configured`) 사용자에게 플랫폼과 소스 경로(구현 파일이 있는 디렉터리 전부, 모듈이 여럿이면 모듈마다)를 묻는다. 소스가 아직 없는 빈 프로젝트는 묻지 않고 no-op 으로 skip 하며, 사용자가 생성을 원하지 않아도 skip 한다. 확인한 플랫폼은 [선택형 CI workflow](#선택형-ci-workflow) 의 `lint-build-test` 설치에도 쓴다. 빌드 설정 파일과 소스 디렉터리에서 읽은 판단과 근거를 질문에 함께 제시한다. 후보가 둘 이상이거나 근거가 약하면 하나로 정하지 말고 그대로 묻는다.
-- 확인한 값이 preset(`python`, `web`, `go`, `android`, `ios`)이면 [기본 테스트 위치](../docs/plugin/hooks.md#tdd-guardsh)가 프로젝트와 맞는지도 함께 확인한 뒤 `ensure --platform <값> --source-roots <경로,경로> --targets cc,codex` 를 실행한다. `--source-roots` 는 필수이며 저장소 전체는 `.` 로 명시한다. preset 에 없는 플랫폼이거나 기본 테스트 위치가 프로젝트와 다르면 사용자 승인 뒤 `.dcness/tdd-hooks.json` 계약(`test_candidate_templates` 포함)을 작성하고 `ensure --targets cc,codex` 를 실행한다.
-- 기존 계약의 `platform` 또는 `source_roots` 가 실제 프로젝트와 다르면 그 사실을 사용자에게 알린다. `ensure` 는 기존 계약과 다른 `--platform`·`--source-roots` 값을 받으면 계약을 덮어쓰지 않고 실패하므로, 사용자 승인 뒤 계약 파일을 고치거나 지우고 다시 실행한다.
-
-순서는 고정: **TDD 계약 + self-test** → **CC hook self-test/등록** → **Codex hook self-test/등록**. 빈 프로젝트/계약과 `--platform` 이 모두 없는 호출/설정 생성 실패는 no-op 이며, 기존 config 가 깨졌거나 필수 필드가 없으면 덮어쓰지 않는다. 상세는 [`docs/plugin/init-dcness.md`](../docs/plugin/init-dcness.md) 와 [`hooks.md#tdd-guardsh`](../docs/plugin/hooks.md#tdd-guardsh) 를 따른다.
-
-생성 파일(`.dcness/tdd-hooks.json`, `.claude/settings.json`, `.claude/hooks/dcness-tdd-guard.sh`, `.codex/hooks.json`, `.codex/hooks/dcness-tdd-guard.sh`)은 커밋해도 되고 로컬 전용(`.git/info/exclude`)으로 둬도 된다. `commit-advisory` 는 커밋되지 않았다는 안내이며, 로컬 전용이면 새 linked worktree 가 main worktree 원본 링크로 받는다(`git worktree add` 는 post-checkout, `EnterWorktree` 는 PostToolUse hook, worktree 에서 시작한 세션은 SessionStart hook). `commit-required` 는 현재 linked worktree 에 생성 파일이 빠졌다는 뜻이므로 커밋하거나 `"$HELPER" worktree-files sync` 를 안내한다. 이 파일들은 자동 workflow PR 대상이 아니다.
-
 ### Core Step 8 - 완료 선언
 
 core 작업 뒤 `status` 를 재실행한다. FAIL 이 0 이면 INFO·NA 행과 선택 WARN 이 남아도 즉시 완료를 먼저 출력한다.
@@ -184,7 +169,7 @@ core 작업 뒤 `status` 를 재실행한다. FAIL 이 0 이면 INFO·NA 행과 
 - 프로젝트: <main repo root>
 - whitelist: ~/.claude/plugins/data/dcness-dcness/projects.json
 
-자동 적용: SessionStart / PreToolUse / PostToolUse / SubagentStop hook + TDD Guard.
+자동 적용: SessionStart / PreToolUse / PostToolUse / SubagentStop hook.
 5분 온보딩 (5분 독해 상한):
 - 강제/자율 경계: 코드로 막는 것은 작업 순서, 접근 영역, git main 직접 commit/push 다. prose/handoff/도구 선택은 agent 자율이다. 포인터: docs/plugin/hooks.md#catastrophic-gatesh
 - 첫 작업 진입점: 구현·수정·버그픽스는 /impl 로 시작한다. 새 제품 합의는 /spec -> /design -> /impl -> /acceptance 흐름이다. 포인터: docs/plugin/workflow-router.md#구현-경로-표
@@ -229,7 +214,7 @@ core activation 완료 뒤에만 진행한다. 기본 경로에서 선택형 항
 ### 추천 bundle 산출 기준
 
 - GitHub remote 가 있고 `.github/workflows/` 설치가 가능하면 `git-naming-validation.yml`, `pr-body-validation.yml`, `doc-path-integrity.yml`, `doc-sync.yml` 추천 ON.
-- 같은 조건에서 프로젝트 플랫폼에 lint-build-test template 이 있으면 `lint-build-test.yml` 추천 ON. 플랫폼은 TDD 계약(`.dcness/tdd-hooks.json` 의 `platform`)을 쓰고, 계약이 없으면 Core Step 7.5 에서 사용자에게 확인한 값을 `--platform` 으로 넘긴다. 파일 구성으로 추측하지 않는다. 현재 template 은 `android` 만 있다. 플랫폼 미지정, template 없음, Android 인데 `gradlew` 또는 `app/build.gradle(.kts)` 부재면 설치를 건너뛰고 이유를 출력한다. 중립 명명 설치는 기본 OFF 이며, 하네스를 비공개로 두고 공개 저장소에 산출물만 올리는 프로젝트는 custom 에서 켠다. lint-build-test 를 설치할 때 `gh repo view --json visibility --jq .visibility` 로 저장소 공개 여부를 확인한다. `PRIVATE` 또는 `INTERNAL` 이면 로컬 실행을 추천 ON 하고 `CI_LOCAL="lint-build-test"` 로 설치한다. GitHub Actions 는 공개 저장소의 표준 실행 환경만 무료이고, 비공개 저장소는 요금제 포함 사용량을 넘으면 과금되기 때문이다. 로컬 실행은 workflow 대신 `.dcness/lint-build-test.sh` 를 설치하고 git pre-push hook 이 push 직전에 실행한다. `PUBLIC` 이면 기존대로 workflow 를 설치한다. `gh` 미설치·미인증·조회 실패로 공개 여부를 모르면 추측하지 않고 사용자에게 묻는다. 나머지 가벼운 검사 workflow 4개는 공개 여부와 무관하게 GitHub 에 설치한다. 전환 시 기존 파일 처리와 Claude 의 우회 차단은 [`docs/plugin/init-dcness.md#lint-build-testyml`](../docs/plugin/init-dcness.md#lint-build-testyml) 을 따른다.
+- 같은 조건에서 프로젝트 플랫폼에 lint-build-test template 이 있으면 `lint-build-test.yml` 추천 ON. 확인한 플랫폼은 `--platform`으로 넘긴다. 파일 구성으로 추측하지 않는다. 현재 template 은 `android` 만 있다. 플랫폼 미지정, template 없음, Android 인데 `gradlew` 또는 `app/build.gradle(.kts)` 부재면 설치를 건너뛰고 이유를 출력한다. 중립 명명 설치는 기본 OFF 이며, 하네스를 비공개로 두고 공개 저장소에 산출물만 올리는 프로젝트는 custom 에서 켠다. lint-build-test 를 설치할 때 `gh repo view --json visibility --jq .visibility` 로 저장소 공개 여부를 확인한다. `PRIVATE` 또는 `INTERNAL` 이면 로컬 실행을 추천 ON 하고 `CI_LOCAL="lint-build-test"` 로 설치한다. GitHub Actions 는 공개 저장소의 표준 실행 환경만 무료이고, 비공개 저장소는 요금제 포함 사용량을 넘으면 과금되기 때문이다. 로컬 실행은 workflow 대신 `.dcness/lint-build-test.sh` 를 설치하고 git pre-push hook 이 push 직전에 실행한다. `PUBLIC` 이면 기존대로 workflow 를 설치한다. `gh` 미설치·미인증·조회 실패로 공개 여부를 모르면 추측하지 않고 사용자에게 묻는다. 나머지 가벼운 검사 workflow 4개는 공개 여부와 무관하게 GitHub 에 설치한다. 전환 시 기존 파일 처리와 Claude 의 우회 차단은 [`docs/plugin/init-dcness.md#lint-build-testyml`](../docs/plugin/init-dcness.md#lint-build-testyml) 을 따른다.
 - 루트 `architecture.md` 가 있고 `docs/architecture.md` 가 없으면 `docs/architecture.md` 는 추천 OFF. 메시지에 `root architecture.md 감지로 docs/architecture.md skip` 을 남긴다.
 - `docs/index.md`, `docs/prd.md`, `docs/conventions.md`, `docs/decisions/` 는 부재 시 추천 ON. 기존 `docs/index.md` 에 진행 상태 섹션이 없으면 보강 ON.
 - 루트 `architecture.md` 가 없고 `docs/architecture.md` 도 없으면 `docs/architecture.md` 추천 ON.
@@ -270,7 +255,7 @@ record_dcness_workflow_change() {
 
 CI_CHECKS="git-naming-validation,pr-body-validation,doc-path-integrity,doc-sync,lint-build-test"
 CI_NEUTRAL_FLAG=""   # 중립 명명 설치를 켜면 CI_NEUTRAL_FLAG="--neutral-naming"
-CI_PLATFORM=""       # TDD 계약이 없으면 사용자에게 확인한 플랫폼 (예: CI_PLATFORM="android")
+CI_PLATFORM=""       # 확인한 플랫폼 (예: CI_PLATFORM="android")
 CI_WRITTEN="$("$PLUGIN_ROOT/scripts/dcness-ci-workflows" install --project-root "$PROJECT_ROOT" --checks "$CI_CHECKS" ${CI_NEUTRAL_FLAG:+"$CI_NEUTRAL_FLAG"} ${CI_PLATFORM:+--platform "$CI_PLATFORM"} ${CI_LOCAL:+--local "$CI_LOCAL"})"
 while IFS= read -r f; do
   [ -n "$f" ] && record_dcness_workflow_change "$f"
@@ -328,7 +313,7 @@ done
 
 #### workflow 변경 PR
 
-자동 PR 대상은 `/init-dcness` 가 이번 run 에 배포·삭제한 `.github/workflows/*.yml`, `.github/ci-checks/**` 검사 스크립트, `.dcness/lint-build-test.sh` 변경만이다. 로컬 검사 스크립트는 협업자도 같은 검사를 받도록 commit 한다. Generated TDD hook 은 사용자 repo 의 `.dcness/`, `.claude/`, `.codex/` 에 project-local 파일을 쓸 수 있지만 activation bootstrap 산출물이라 자동 workflow PR 대상은 아니다. 새 linked worktree/headless worker 도 같은 TDD 계약을 쓰려면 이 생성 파일들은 별도 bootstrap commit 에 포함돼야 한다. 설치 health 확인은 `/init-dcness`/`status`가 소유하며 일반 구현 착수에 선행하지 않는다. docs/design seed 는 사용자 콘텐츠라 자동 infra PR 에 섞지 않는다.
+자동 PR 대상은 `/init-dcness` 가 이번 run 에 배포·삭제한 `.github/workflows/*.yml`, `.github/ci-checks/**` 검사 스크립트, `.dcness/lint-build-test.sh` 변경만이다. 로컬 검사 스크립트는 협업자도 같은 검사를 받도록 commit 한다. docs/design seed 는 사용자 콘텐츠라 자동 infra PR 에 섞지 않는다.
 
 ```bash
 cd "$PROJECT_ROOT"
@@ -417,7 +402,7 @@ fi
 
 custom 은 기존 세부 기능을 유지하되 이미 결정 가능한 항목은 질문하지 않는다.
 
-- CI workflow: GitHub remote 가 없거나 `.github/workflows/` 를 쓸 수 없으면 묻지 않고 skip 이유를 남긴다. 가능하면 `git-naming-validation.yml`, `pr-body-validation.yml`, `doc-path-integrity.yml`, `doc-sync.yml`, `lint-build-test.yml`, `github-project-lifecycle.yml` 을 각각 선택하고 선택한 이름만 `CI_CHECKS` 에 넣는다. 중립 명명 설치 여부도 여기서 고른다. TDD 계약이 없는 프로젝트는 사용자에게 확인한 플랫폼을 `lint-build-test` 에 `--platform <name>` 으로 명시해 설치한다. lint-build-test 실행 위치(GitHub workflow / push 직전 로컬)도 여기서 고르며, 비공개 저장소는 로컬을 추천한다.
+- CI workflow: GitHub remote 가 없거나 `.github/workflows/` 를 쓸 수 없으면 묻지 않고 skip 이유를 남긴다. 가능하면 `git-naming-validation.yml`, `pr-body-validation.yml`, `doc-path-integrity.yml`, `doc-sync.yml`, `lint-build-test.yml`, `github-project-lifecycle.yml` 을 각각 선택하고 선택한 이름만 `CI_CHECKS` 에 넣는다. 중립 명명 설치 여부도 여기서 고른다. 확인한 플랫폼을 `lint-build-test` 에 `--platform <name>` 으로 명시해 설치한다. lint-build-test 실행 위치(GitHub workflow / push 직전 로컬)도 여기서 고르며, 비공개 저장소는 로컬을 추천한다.
 - docs seed: 이미 존재하는 파일은 묻지 않는다. 단 기존 `docs/index.md` 에 진행 상태 섹션이 없으면 append 보강한다. 루트 `architecture.md` 가 있으면 `docs/architecture.md` 생성 질문을 생략하고 `root architecture.md 감지로 docs/architecture.md skip` 을 남긴다.
 - design seed: UI 프로젝트 여부가 불명확할 때만 묻는다. `docs/design.md` 는 부재 시 [`docs/plugin/design.md`](../docs/plugin/design.md) 기준 minimal template 생성 여부를 선택한다. `docs/design-variants/` 는 사용자가 명시 선택한 경우에만 설치한다. draft 는 `docs/design-variants/drafts/` 에 두고 gitignore 한다.
 - Provider routing: 추천 role-split 으로 복귀하려면 `enable-role-split-routing` 을 선택한다. all-codex validation 을 원하면 `enable-codex-validation`, Claude 검증 복귀를 원하면 `disable-codex-validation` 을 명시 선택한다.
@@ -507,7 +492,7 @@ FAIL 이 0 이면 core activation 은 완료 상태다. INFO·NA 행과 선택 W
 
 whitelist 에서 현재 프로젝트 root 항목만 제거한다. plug-in 중앙 hook 은 매 호출 `is-active` 를 확인하므로 현재 세션에서도 즉시 pass-through 되고, SessionStart 가 이미 주입한 안내만 세션 재시작으로 사라진다. 단 `DCNESS_FORCE_ENABLE=1` 이 설정된 프로세스는 whitelist 와 무관하게 활성이 유지되므로, 설정돼 있으면 해제한 뒤 Claude Code 를 재시작해야 비활성이 완성된다. 상위 디렉토리의 활성 항목으로 상속 활성된 중첩 repo 도 현재 root 항목 제거만으로는 꺼지지 않는다 — 실행 후 `"$HELPER" status` 로 비활성을 확인한다. 중첩 repo 만 선별해서 끄는 것은 미지원이며, 상위 repo 에서 disable 을 실행하면 상위와 그 하위 전체가 함께 비활성화된다는 영향 범위를 사용자에게 안내한 뒤 진행한다.
 
-나머지 설치물은 whitelist 와 무관하게 남아 계속 동작하므로 완전 제거를 원하면 dcNess 가 설치한 파일만 항목별로 정리한다 — `CLAUDE.md` 의 dcNess 안내(기존 파일에 append 한 경우 `## dcNess Cold Start` 섹션 삭제, seed 가 파일을 새로 생성한 경우 Architecture·Workflow 섹션의 dcNess/워크플로 안내 줄까지 정리), dcNess shim 4종 `pre-commit`·`commit-msg`·`post-checkout`·`pre-push`(파일 삭제 — `git rev-parse --path-format=absolute --git-path hooks` 가 해석한 경로와 `.git/hooks` 양쪽에서 dcNess shim 인지 확인 후 삭제: linked worktree 는 common dir, `core.hooksPath` 구성은 두 위치에 사본이 있을 수 있음), generated TDD hook(`.claude/settings.json` / `.codex/hooks.json` 의 `dcness-tdd-guard.sh` 등록 제거 + `.claude/hooks/dcness-tdd-guard.sh` · `.codex/hooks/dcness-tdd-guard.sh` · `.dcness/tdd-hooks.json` 파일 삭제), 설치한 dcNess workflow 템플릿 `git-naming-validation.yml`·`pr-body-validation.yml`·`doc-path-integrity.yml`·`doc-sync.yml`·`lint-build-test.yml`·`github-project-lifecycle.yml` 과 검사 스크립트 사본 `.github/ci-checks/`(remote 에서 PR 차단 지속 — PR 로 삭제). 프로젝트 자체 소유 hook/workflow 는 삭제 대상이 아니다. 재활성화는 core activation 재실행이다.
+나머지 설치물은 whitelist 와 무관하게 남아 계속 동작하므로 완전 제거를 원하면 dcNess 가 설치한 파일만 항목별로 정리한다 — `CLAUDE.md` 의 dcNess 안내(기존 파일에 append 한 경우 `## dcNess Cold Start` 섹션 삭제, seed 가 파일을 새로 생성한 경우 Architecture·Workflow 섹션의 dcNess/워크플로 안내 줄까지 정리), dcNess shim 4종 `pre-commit`·`commit-msg`·`post-checkout`·`pre-push`(파일 삭제 — `git rev-parse --path-format=absolute --git-path hooks` 가 해석한 경로와 `.git/hooks` 양쪽에서 dcNess shim 인지 확인 후 삭제: linked worktree 는 common dir, `core.hooksPath` 구성은 두 위치에 사본이 있을 수 있음), 설치한 dcNess workflow 템플릿 `git-naming-validation.yml`·`pr-body-validation.yml`·`doc-path-integrity.yml`·`doc-sync.yml`·`lint-build-test.yml`·`github-project-lifecycle.yml` 과 검사 스크립트 사본 `.github/ci-checks/`(remote 에서 PR 차단 지속 — PR 로 삭제). 프로젝트 자체 소유 hook/workflow 는 삭제 대상이 아니다. 재활성화는 core activation 재실행이다.
 
 ## 참조
 

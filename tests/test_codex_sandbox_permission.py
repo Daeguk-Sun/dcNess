@@ -19,16 +19,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class CodexSandboxPermissionClassificationTests(unittest.TestCase):
-    def _assert_post_run_guard_preserves_permission_receipt(
-        self, guard_kind: str
-    ) -> None:
+    def test_boundary_guard_preserves_sandbox_permission_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             project = tmp / "project"
             project.mkdir()
             subprocess.run(["git", "init", "-q"], cwd=project, check=True)
 
-            sid = f"sid-{guard_kind}-permission"
+            sid = "sid-boundary-permission"
             rid = "run-c0de1180"
             state_base = project / ".claude" / "harness-state"
             transition(
@@ -72,17 +70,8 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
                       esac
                     done
                     cat >/dev/null
-                    case "$GUARD_KIND" in
-                      boundary)
-                        mkdir -p hooks
-                        printf 'outside boundary\\n' > hooks/catastrophic-gate.sh
-                        ;;
-                      tdd)
-                        mkdir -p src
-                        printf 'export const value = 1;\\n' > src/feature.ts
-                        git add src/feature.ts
-                        ;;
-                    esac
+                    mkdir -p hooks
+                    printf 'outside boundary\\n' > hooks/catastrophic-gate.sh
                     printf 'java.net.SocketException: Operation not permitted\\n' >&2
                     printf 'Validation could not run.\\n\\n결론: VALIDATION_BLOCKED\\nMUST FIX: 0\\n' > "$out"
                     """
@@ -103,7 +92,6 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
                     "DCNESS_FORCE_ENABLE": "1",
                     "DCNESS_RUN_ID": rid,
                     "DCNESS_SESSION_ID": sid,
-                    "GUARD_KIND": guard_kind,
                     "PATH": (
                         f"{bin_dir}{os.pathsep}/usr/bin:/bin:/usr/sbin:/sbin"
                     ),
@@ -128,12 +116,7 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
             )
 
             self.assertEqual(result.returncode, 1)
-            expected_guard = (
-                "changed files outside build-worker boundary"
-                if guard_kind == "boundary"
-                else "TDD GUARD failed"
-            )
-            self.assertIn(expected_guard, result.stderr)
+            self.assertIn("changed files outside build-worker boundary", result.stderr)
             self.assertIn("permission_required receipt", result.stderr)
 
             receipt_paths = list(
@@ -155,20 +138,13 @@ class CodexSandboxPermissionClassificationTests(unittest.TestCase):
                 == "codex_sandbox_permission_required"
             ]
             self.assertEqual(len(permission_events), 1)
-            if guard_kind == "boundary":
-                boundary_events = [
-                    event
-                    for event in events
-                    if event.get("event") == "blocked"
-                    and event.get("category") == "worker_boundary"
-                ]
-                self.assertEqual(len(boundary_events), 1)
-
-    def test_boundary_guard_preserves_sandbox_permission_receipt(self) -> None:
-        self._assert_post_run_guard_preserves_permission_receipt("boundary")
-
-    def test_tdd_guard_preserves_sandbox_permission_receipt(self) -> None:
-        self._assert_post_run_guard_preserves_permission_receipt("tdd")
+            boundary_events = [
+                event
+                for event in events
+                if event.get("event") == "blocked"
+                and event.get("category") == "worker_boundary"
+            ]
+            self.assertEqual(len(boundary_events), 1)
 
     def test_codex_worker_records_permission_receipt_and_ledger_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as td:

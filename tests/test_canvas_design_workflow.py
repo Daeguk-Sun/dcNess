@@ -79,9 +79,6 @@ class CanvasDesignWorkflowTests(unittest.TestCase):
         self.doc_path_integrity = (
             ROOT / "scripts" / "check_doc_path_integrity.mjs"
         ).read_text(encoding="utf-8")
-        self.tdd_guard = (ROOT / "hooks" / "tdd-guard.sh").read_text(
-            encoding="utf-8"
-        )
 
     def test_canvas_design_is_internal_skill_and_single_promotion_path(self) -> None:
         skill_path = ROOT / "skills" / "canvas-design" / "SKILL.md"
@@ -317,8 +314,6 @@ class CanvasDesignWorkflowTests(unittest.TestCase):
         self.assertNotIn("LEGACY_PATH_PREFIXES", self.doc_path_integrity)
         self.assertNotIn("\n  'design-variants/',", self.doc_path_integrity)
 
-        self.assertIn("*/docs/design-variants/*", self.tdd_guard)
-        self.assertNotIn("*/design-variants/*) allow", self.tdd_guard)
 
     def test_every_designer_entry_seeds_design_variants_first(self) -> None:
         for needle in (

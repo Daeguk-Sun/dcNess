@@ -26,8 +26,8 @@ helper, 배포용 wrapper를 고칠 때의 컴퍼스다.
   [dcness-claude-worker](dcness-claude-worker), [dcness-claude-validator](dcness-claude-validator):
   `/impl-loop` 구현 체인과 Claude headless 실행 wrapper.
 - [dcness-product-journey](dcness-product-journey), [dcness-review](dcness-review),
-  [dcness-tdd-hooks](dcness-tdd-hooks), [dcness-ci-workflows](dcness-ci-workflows):
-  journey 실행, run 복기, TDD guard 설치, CI workflow 설치 wrapper.
+  [dcness-ci-workflows](dcness-ci-workflows):
+  journey 실행, run 복기, CI workflow 설치 wrapper.
 - [design/](design/): LLM 작성 디자인 보드·프로토타입 검증 스크립트. 보드 진본 해시 대상 ux-flow 파일은 [design/ux-flow.mjs](design/ux-flow.mjs)가 찾는다.
 - [release_preflight.py](release_preflight.py), [release_artifact.py](release_artifact.py),
   [release_artifact.json](release_artifact.json), [sync_release.sh](sync_release.sh):

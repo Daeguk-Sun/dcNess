@@ -40,9 +40,7 @@ class GuardEfficacyEvalContractTests(unittest.TestCase):
             "mcp-mutation",
             "pr-precheck",
             "order-gate",
-            "tdd-guard",
             "provider-agnostic-order-gate",
-            "provider-agnostic-tdd",
             "known-bypass-boundary",
             "merge-close",
         ):
@@ -74,9 +72,6 @@ class GuardEfficacyEvalContractTests(unittest.TestCase):
             "begin_step_blocks_build_worker_without_design_artifact",
             "begin_step_allows_impl_validator_after_build_worker_output",
             "begin_step_allows_impl_validator_after_mode_pass",
-            "tdd_guard_blocks_impl_without_test",
-            "tdd_guard_blocks_bash_write_without_test",
-            "headless_tdd_blocks_worker_success_without_test",
         ):
             with self.subTest(case_id=case_id):
                 self.assertIn(case_id, case_ids)

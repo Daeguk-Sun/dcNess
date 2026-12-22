@@ -4,7 +4,7 @@
 
 ## 완료 증거
 
-- 테스트 가능한 변경은 RED→GREEN 실행 기록을 남긴다. docs-only·단순 설정은 TDD skip 사유를 남긴다.
+- 테스트 가능한 변경은 구현 전 실패와 구현 후 통과 기록을 impl-validator에 전달한다. docs-only·단순 설정은 TDD skip 사유를 남긴다.
 - 핵심 AC는 성격에 맞는 compile, 통합테스트, API/CLI smoke, 실제 앱 진입점 또는 UI 증거로 확인한다. mock-only green만으로 닫지 않는다.
 - 변경 파일이 scope와 hard boundary 안인지 확인한다.
 - 일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 대조할 때는 runtime entrypoint, capability/state owner, dependency edge, public surface, 상태 before/after, 관련 epic/decision 변화 여부를 Cartography impact 자유 prose로 정리한다. 대조한 결과 변경이 필요 없으면 해당 위치와 이유를 남깁니다.

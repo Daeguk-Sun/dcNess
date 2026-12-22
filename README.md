@@ -6,7 +6,7 @@
 
 dcNess는 Claude Code와 Codex를 제품 개발 루프로 묶는 agent workflow harness입니다.
 
-프롬프트로 "잘 지켜달라"고 부탁하는 대신 — hook, 역할 경계, 순서 게이트, TDD guard, 검증 가능한 작업 기록으로 설계 → 구현 → 검증 → 리뷰 흐름을 강제합니다.
+프롬프트로 "잘 지켜달라"고 부탁하는 대신 — hook, 역할 경계, 순서 게이트, 테스트 선작성, 검증 가능한 작업 기록으로 설계 → 구현 → 검증 → 리뷰 흐름을 강제합니다.
 
 dcNess는 Git, PR, CI 흐름 안에서 Claude Code와 Codex를 실제 제품 개발에 쓰려는 개발자를 위한 도구입니다.
 
@@ -16,12 +16,12 @@ dcNess는 Git, PR, CI 흐름 안에서 Claude Code와 Codex를 실제 제품 개
 
 | Claude Code 가 하려는 것 | dcNess 의 반응 |
 |---|---|
-| 테스트 없이 구현 코드부터 작성 | **TDD guard**: 매칭 test/spec 파일이 없으면 구현 파일 쓰기를 막는다 |
+| 테스트 없이 구현 코드부터 작성 | 구현 전에 테스트 실패를 확인하고, 리뷰에서 구현 전후의 실행 기록을 대조합니다. |
 | 검증을 건너뛰고 리뷰/PR 로 이동 | **순서 게이트(order gate)**: 앞 단계 완료 기록이 없으면 다음 agent 단계로 못 넘어간다 |
 | 맡은 범위 밖 파일 수정 | **역할 경계(role boundary)**: agent 별 write/read 허용 경계 밖이면 차단한다 |
 | `main` 에 바로 커밋·push | `branch → PR` 경로로만 통과 |
 
-여기서 hook은 Claude Code의 tool 호출 전후, git commit/push, CI event 같은 실행 지점에 붙는 작은 검사다. order gate는 현재 run의 단계 기록을 보고 "지금 이 agent가 호출될 차례인가"를 확인한다. TDD guard는 테스트를 실행하는 장치가 아니라, 구현 파일을 쓰기 전에 대응 test/spec 파일이 먼저 존재하는지를 확인하는 장치다.
+여기서 hook은 Claude Code의 tool 호출 전후, git commit/push, CI event 같은 실행 지점에 붙는 작은 검사다. order gate는 현재 run의 단계 기록을 보고 "지금 이 agent가 호출될 차례인가"를 확인한다.
 
 ## 어떻게 작동하나
 

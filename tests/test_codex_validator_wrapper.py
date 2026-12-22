@@ -1634,7 +1634,7 @@ class CodexWorkerWrapperTests(unittest.TestCase):
             self.assertIn("outside build-worker boundary", result.stderr)
             self.assertFalse(helper_args.exists())
 
-    def test_worker_success_blocks_ts_impl_without_matching_test(self) -> None:
+    def test_worker_does_not_block_based_on_test_filename(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             project = tmp / "project"
@@ -1718,10 +1718,9 @@ class CodexWorkerWrapperTests(unittest.TestCase):
                 text=True,
             )
 
-            self.assertEqual(result.returncode, 1)
-            self.assertIn("TDD GUARD", result.stderr)
-            self.assertIn("src/price.ts", result.stderr)
-            self.assertFalse(helper_args.exists())
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("TDD GUARD", result.stderr)
+            self.assertTrue(helper_args.exists())
 
     def test_worker_success_allows_ts_impl_with_matching_test(self) -> None:
         with tempfile.TemporaryDirectory() as td:

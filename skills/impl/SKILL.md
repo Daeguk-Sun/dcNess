@@ -76,7 +76,7 @@ Task tool이 없거나 호출이 실패하면 같은 3줄 완료/현재/예정 A
 - GitHub issue/PR이면 본문과 댓글을 한 번 읽고 target GitHub issue AC snapshot을 보관한다. AC가 없거나 검증 주체가 없으면 close 때 현행 typed AC로 갱신하며 의미를 임의 추론하지 않는다.
 - 파일/symbol이면 `rg`와 관련 부분만 읽는다.
 - 명시된 선행 PR이 있으면 merge 여부만 확인한다.
-- repo 전체 scan, branch naming 문서, 전체 SSOT, wiki/web, validator/provider, generated TDD 설치 상태는 읽지 않는다.
+- repo 전체 scan, branch naming 문서, 전체 SSOT, wiki/web, validator/provider는 읽지 않는다.
 - issue lifecycle state 변경은 기존 helper가 있으면 격리와 같은 첫 실행 묶음에서 처리한다. 그 helper 구현을 조사하지 않는다.
 
 첫 메시지는 다음 한 줄이면 충분하다.
@@ -125,7 +125,7 @@ design-doc 입력이면 `--design-doc <path>`만 추가한다. 대화형 호스�
 
 ### 4. RED → 구현 → GREEN
 
-- 테스트 가능한 변경은 실패 테스트를 먼저 작성하고 실제 RED를 확인한다.
+- 테스트 가능한 변경은 구현 전에 테스트를 먼저 작성하고 실행한다. 의도한 이유로 실패한 것을 확인한 뒤에만 구현하고, 같은 테스트가 통과하는지 확인한다.
 - docs-only·단순 설정처럼 테스트할 수 없으면 skip 사유를 한 줄 남긴다.
 - 선택한 소유자가 직접 구현한다. 구현 중 routine 선택을 질문으로 올리지 않는다.
 - 관련 lint/build/test/typecheck/compile을 실제 실행한다. 첫 실행부터 검사 명령·대상·종료 코드와 출력을 남겨, 결과를 확인하려고 다시 실행하지 않는다. 검사가 실패하면 [`rerun-judgment.md`의 테스트 범위](../../docs/plugin/agents/_shared/rerun-judgment.md#수정-중간-단계의-테스트-범위)를 읽고 실패한 검사부터 다시 실행한다.
@@ -145,7 +145,7 @@ GREEN 전에는 이 후기 진본이나 그 포인터가 가리키는 문서를 
 ## 안전 불변식
 
 - TDD, lint/build/test, hard boundary, branch→PR, 격리 review, CI를 제거하지 않는다.
-- `tdd-exempt`나 boundary 확대를 자동 삽입하지 않는다.
+- 권한 경계를 임의로 넓히지 않는다.
 - 대체한 helper·분기·문서·테스트는 같은 변경에서 삭제하고 옛 이름·호출 예시가 남지 않았는지 `rg`로 확인한다.
 - 새 공개 command/skill/agent를 추가하지 않는다.
 

@@ -1,10 +1,11 @@
 - [IFR-1][MUST] 제품 의미가 하나인 자연어 구현 요청은 관련 코드와 테스트를 스스로 찾아 RED 또는 첫 수정으로 바로 진행해야 한다.
 - [IFR-2][MUST_NOT] 첫 수정 전에 전역 구조 진단, 설치 상태 점검, 구현 preview, issue 등록 여부 확인을 의무적으로 반복하면 안 된다.
 - [IFR-3][MUST] 같은 계획과 설정의 다음 task는 run에서 이미 확인한 정보를 재사용하고 task별 preflight를 반복하지 않으며, headless 실행은 runner가 workspace/raw-log를 보존하는 background one-shot으로 맡긴 뒤 메인이 `ps`/`tail`/수동 polling을 재조립하지 않아야 한다.
-- [IFR-4][MUST] 변경 뒤 timeout·idle timeout·빈 응답·boundary finding·post-run test guard 실패는 diff와 raw log를 보존한 같은 provider와 workspace에서 bounded continuation하고 관련 guard를 다시 확인해야 한다.
+- [IFR-4][MUST] 변경 뒤 timeout·idle timeout·빈 응답·boundary finding는 diff와 raw log를 보존한 같은 provider와 workspace에서 bounded continuation하고 관련 guard를 다시 확인해야 한다.
 - [IFR-5][MUST_NOT] 복구 가능한 timeout·빈 응답·일상적인 테스트 실패나 파일 선택을 곧바로 사용자 질문 또는 다른 provider fallback으로 넘기면 안 된다.
-- [IFR-6][MUST] 계획 밖 hard boundary 수정이나 test 면제는 자동 승인하지 않고 새 권한이 필요하다고 분리해 사용자 결정을 받아야 한다.
+- [IFR-6][MUST] 계획 밖 hard boundary 수정은 자동 승인하지 않고 새 권한이 필요하다고 분리해 사용자 결정을 받아야 한다.
 - [IFR-7][MUST] 사용자 진행 출력은 helper 통과 보고보다 착수·RED·수정·검증·복구 같은 실제 개발 이정표를 우선해야 한다.
 - [IFR-8][MUST] 반복되는 provider 실행·상태 보존·복구·guard 재검사는 재실행 가능한 기존 runner나 helper가 소유해야 하며 메인이 task마다 수동 절차를 재작성하면 안 된다.
 - [IFR-9][MUST] G의 짧은 main-direct 수정은 Task 목록 없이 진행 메시지만 남겨도 결함이 아니라고 판정해야 한다. 여러 task가 이어지는 run은 메인이 목록을 다시 만들지 않고 story runner state에서 완료·현재·예정을 읽어 보여 주며, 재개 때는 진행 항목을 state 기준 한 벌로 맞춰 중복 생성하지 않아야 한다.
 - [IFR-10][MUST_NOT] 진행 표시 도구가 없거나 실패한 경우를 이유로 구현 시작을 멈추거나 사용자에게 질문하면 안 된다. 진행 메시지에 완료·현재·예정을 직접 쓰고 구현을 계속해야 한다.
+- [IFR-11][MUST] 한 커밋인지와 무관하게 구현 전 실패와 구현 후 통과 기록을 확인해야 한다. 통과 기록만으로 테스트 선작성을 인정하면 안 된다.

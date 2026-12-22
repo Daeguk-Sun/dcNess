@@ -13,8 +13,8 @@ CHECKOUT_TYPE=$3  # 1=branch checkout, 0=file checkout
 [ "$CHECKOUT_TYPE" != "1" ] && exit 0
 
 # `git worktree add` 는 새 worktree 에서 이전 HEAD 를 0 으로 채워 이 hook 을 실행한다.
-# 커밋하지 않은 하네스 파일(CLAUDE.md, 생성형 TDD hook 등)을 main worktree 원본에 링크한다.
-# clone 직후 main worktree 도 이전 HEAD 가 0 이지만 모듈이 linked worktree 가 아니면 no-op.
+# 커밋하지 않은 하네스 파일(CLAUDE.md, 프로젝트 설정 등)을 main worktree 원본에 링크한다.
+# Git 추적 설정은 자동으로 수정하지 않는다.
 case "$1" in
   *[!0]*) ;;
   *)

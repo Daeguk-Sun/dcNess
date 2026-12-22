@@ -23,7 +23,7 @@ CC_PID=$PPID
 # Python 으로 stdin 처리 + 핸들러 호출 (silent — stdout 안 씀)
 python3 -m harness.hooks session-start --cc-pid "$CC_PID"
 
-# linked worktree 에서 시작한 세션이면 로컬 전용 하네스 파일을 연결한다 (main worktree 는 no-op).
+# linked worktree 에서 시작한 세션이면 로컬 전용 하네스 파일을 연결한다.
 python3 -m harness.worktree_files sync < /dev/null >/dev/null 2>&1 || true
 
 # 이전 작업 폴더 정리 — 머지가 끝나고 변경이 없는 linked worktree 를 묻지 않고 정리한다 (로컬 브랜치는 남긴다).
@@ -162,7 +162,6 @@ msg = handoff_block + header + f'''## [dcness 활성 환경]
 코드 hook 이 강제 영역만 차단한다. 위반하면 해당 hook 메시지가 그 자리에서 무엇을 고칠지 안내한다:
 - 시퀀스 (sub-agent 호출 순서): 순서 차단 훅(catastrophic-gate)
 - 파일 경계 + 외부 상태 변경: file-guard
-- 테스트 선행 (구현 전 테스트 먼저): tdd-guard
 - 구현 run은 검증한 커밋을 머지할 때, 설계 run은 최종 검증 후 end-run으로 닫는다.
 - agent 보고는 별도 줄 결론: <ENUM>, MUST FIX를 보고하면 MUST FIX: <정수>를 쓴다. 나머지 본문은 자유 prose다.
 
