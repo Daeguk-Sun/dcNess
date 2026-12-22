@@ -258,6 +258,20 @@ class DailyReviewTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 daily.run(self.registry, self.state, preview=True)
 
+    def test_run_id_inside_private_file_or_decision_still_blocks_publication(self):
+        start, block, accepted = self.worker_events()
+        reason = "run-12345678 결과는 다음 회의에서 검토"
+        self.events[1:-1] = [
+            start, dict(block, reason="out/run-12345678.log: restricted"),
+            dict(accepted, blocked_reason="out/run-12345678.log: restricted", reason=reason),
+        ]
+        self.save()
+        for suffix in ("run-12345678.log", reason):
+            self.model.return_value = self.draft + " " + suffix
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                daily.run(self.registry, self.state, preview=True)
+        self.publish.assert_not_called()
+
     def test_no_publication_with_unverified_source_or_private_details(self):
         for tail in (
             "secretproject",

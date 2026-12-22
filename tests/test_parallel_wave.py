@@ -183,6 +183,7 @@ class ParseContractTests(unittest.TestCase):
         for line in (
             "- src/a.py (src/b.py)", "- src/a.py (또는 `src/b.py`)",
             "- src/a.py src/b.py", "- src/a.py (설명) src/b.py",
+            "- 자료/ (자료/내부/원본 수정 금지)", "- 자료/ (자료/내부 수정 금지)",
             "- QA/ (QA/README 수정 금지)", "- QA/a.py (QA/README 함께 수정)",
             "- qa/ (생성 파일 제외)",
             "- qa/a.py (또는 QA/README)", "- qa/a.py (QA/README)",

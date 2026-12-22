@@ -322,24 +322,26 @@ def _scope_bullet_path(line: str, *, allow_note: bool = True) -> Optional[str]:
     if not match:
         return None
     path, note = match.groups()
-    # A second path may be an alternative or an exclusion. Never drop it.
-    if note:
-        # A numeric version is not a filename; keep tokens like name.001 intact.
-        words = re.sub(r"(?<![\w.])[vV]?\d+(?:\.\d+)+", "", note)
-        # Do not infer whether an ASCII path is an abbreviation. Ambiguous
-        # annotations belong in an explicit # comment, regardless of case.
-        words = re.sub(r"(?<![\w/])[가-힣]+(?:/[가-힣]+)+(?![\w/])", "", words)
-        if not allow_note or re.search(r"[`\\*/]|\.[\w-]+", words):
-            return None
-        # The scope format cannot express exceptions. Never normalize a
-        # restriction into an unrestricted directory or glob.
-        broad = path.rstrip("`").endswith("/") or "*" in path
-        if broad and re.fullmatch(r".+\s+제외|(?:except|excluding|without)\s+.+", note.strip(), re.I):
-            return None
     raw = path.strip("`")
     token = _normalize_path(raw)
     if not _is_path_like(token) or raw.startswith("*"):
         return None
+    # A second path may be an alternative or an exclusion. Never drop it.
+    if note:
+        # A numeric version is not a filename; keep tokens like name.001 intact.
+        words = re.sub(r"(?<![\w.])[vV]?\d+(?:\.\d+)+", "", note)
+        # A reference below the granted directory must never be discarded
+        # as prose. Only isolated word pairs can be ordinary Korean text.
+        if token.endswith("/") and token in note:
+            return None
+        words = re.sub(r"(?<![\w/])[가-힣]+/[가-힣]+(?![\w/])", "", words)
+        if not allow_note or re.search(r"[`\\*/]|\.[\w-]+", words):
+            return None
+        # The scope format cannot express exceptions. Never normalize a
+        # restriction into an unrestricted directory or glob.
+        broad = token.endswith("/") or "*" in token
+        if broad and re.fullmatch(r".+\s+제외|(?:except|excluding|without)\s+.+", note.strip(), re.I):
+            return None
     # Scope must survive creation and deletion. Disambiguate extensionless
     # root files from bare prose by syntax alone, never by filesystem state.
     if not any(mark in path for mark in ("/", ".", "`")):

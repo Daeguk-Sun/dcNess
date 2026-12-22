@@ -299,7 +299,9 @@ def proposal(answer, sources, projects, private):
     # Run IDs are checked against the collected sources below. Their fixed
     # prefix must not be mistaken for a filename from the worker's output.
     prose = RUN.sub(" ", folded)
-    if any(value in prose for value in private):
+    # A filename or reason can itself contain a whole run ID. Compare
+    # those values against the original text, including the ID.
+    if any(value in (folded if RUN.search(value) else prose) for value in private):
         raise ValueError("차단 기록 원문이 포함돼 게시하지 않았습니다.")
     if PRIVATE.search(answer) or any(
         len(p.name) >= 3 and p.name.casefold() in folded
