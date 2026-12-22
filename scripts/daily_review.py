@@ -26,7 +26,8 @@ STATE = DEFAULT_PROJECTS_FILE.parent / "daily-review"
 NONE = "결론: 없음"
 RUN = re.compile(r"(?<![A-Za-z0-9])run-[0-9a-f]{8}(?![A-Za-z0-9])")
 PRIVATE = re.compile(
-    r"(?:[\w.-]+/)+[\w.-]+\.[a-z0-9]+|"
+    r"[\w.$@+\[\]()-]+/(?:[\w.$@+\[\]()-]+/)*[\w.$@+\[\]()-]+\.[a-z0-9]+|"
+    r"[a-z_.@+$\[(][\w.$@+\[\]()-]+/[\w.$@+\[\]()-]+|"
     r"(?<![\w-])--[a-z0-9][\w-]*(?:=|[ \t]+(?=[a-z0-9_./'\"]+))|"
     r"(?:passw(?:or)?d|passphrase|secret|credential|api[_ -]?key|access[_ -]?key|authorization|비밀번호|비밀키)|"
     r"""(?:token|auth|cookie)['"\s]*[:=]|"""
@@ -185,8 +186,8 @@ def collect_run(log, session, seen, out, private):
         if row.get("event") in ("blocked", "boundary_block_accepted"):
             for field in ("reason", "blocked_reason", "raw_log", "blocked_raw_log"):
                 value = row.get(field)
-                if isinstance(value, str) and value.strip():
-                    private.add(value.strip().casefold())
+                if isinstance(value, str):
+                    private.update(line.strip().casefold() for line in value.splitlines() if line.strip())
     evidence = worker_block_evidence(events)
     for row in events:
         if row.get("event") != "step_completed":
@@ -269,9 +270,9 @@ def proposal(answer, sources, projects, private):
         if p.name.casefold() != "dcness"
     ):
         raise ValueError("외부 프로젝트 정보일 수 있어 게시하지 않았습니다.")
-    cited = set(RUN.findall(answer))
+    cited = set(RUN.findall(answer.lower()))
     evidence = dict(sources.values())
-    if not RUN.search(body) or not cited.issubset(evidence) or not all(evidence[r] for r in cited):
+    if not RUN.search(body.lower()) or not cited.issubset(evidence) or not all(evidence[r] for r in cited):
         raise ValueError("실행 번호나 검증·차단 근거를 확인할 수 없습니다.")
     notes = []
     for rid in sorted(cited):

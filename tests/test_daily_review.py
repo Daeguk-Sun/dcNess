@@ -160,10 +160,11 @@ class DailyReviewTest(unittest.TestCase):
             self.save()
             with self.assertRaises(ValueError):
                 self.go()
-        self.events[1:-1] = [start, dict(block, reason="test fixture process stopped")]
+        self.events[1:-1] = [start, dict(block, reason="first line\ntest fixture process stopped")]
         self.save()
         for extra in ("run-deadbeef", "_run-deadbeef_", "/private/log",
-                      "work/data/check.log", "test fixture process stopped"):
+                      "work/data/check.log", "test fixture process stopped",
+                      "run-DEADBEEF", "deploy/Dockerfile", "app/[id]/page.tsx"):
             self.model.return_value = self.draft + " " + extra
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 self.go()
