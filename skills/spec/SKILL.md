@@ -70,12 +70,12 @@ PRD 초안의 기술 검토 필요 영역 N개(<항목 이름>)를 PRD 최종화
 
 - 검토 항목 1개 이상 → `/tech-review` 실행. tech-reviewer 가 `docs/prd.md` 를 읽고 `docs/tech-review.md` 를 생성/갱신하며 evidence/report 는 `.dcness-work/reviews/` 에 저장한다. 사용자가 이번 `/spec` 에서 기술 검토를 보류하라고 밝혔으면 실행하지 않고 사용자 위임으로 간다.
 - `/tech-review` PASS + 사용자 2차 OK → Step 5
-- `/tech-review` FAIL / NO_GO / PRD 재기술 → 메인이 `docs/prd.md` 를 섹션 단위 patch 한 뒤 필요하면 `/tech-review` 재실행
+- `/tech-review` FAIL / NO_GO / PRD 재기술 → [작성 절차](#작성-절차)에 따라 `docs/prd.md`의 해당 절을 수정하고 필요하면 `/tech-review` 재실행
 - 사용자 보류 / ESCALATE → 사용자 위임. PRD 최종화 / stories.md 작성 / PR 머지 / 이슈 등록으로 진행하지 않는다.
 
 ### Step 5 — PRD 최종화
 
-메인이 `docs/prd.md` 를 최종 PRD 로 업데이트한다. 별도 `prd-final.md` 는 만들지 않는다.
+`docs/prd.md`에 최종 내용을 반영합니다. 별도 `prd-final.md`는 만들지 않습니다.
 
 - tech-review preflight 가 없었으면 초안을 최종본으로 다듬는다. 사용자 확인은 Step 7 최종 OK 에서 받는다.
 - tech-review preflight 가 있었으면 `docs/tech-review.md` 의 verdict / 스펙 조정 권고 / 사용자 2차 OK 내용을 PRD 에 반영한다.

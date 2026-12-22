@@ -9,7 +9,7 @@
 - 변경 파일이 scope와 hard boundary 안인지 확인한다.
 - 일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 대조할 때는 runtime entrypoint, capability/state owner, dependency edge, public surface, 상태 before/after, 관련 epic/decision 변화 여부를 Cartography impact 자유 prose로 정리한다. 대조한 결과 변경이 필요 없으면 해당 위치와 이유를 남깁니다.
 - 대상 GitHub issue가 있으면 진입 때 보관한 typed AC snapshot을 구현·명령·agent-read 증거와 대응시킨다.
-- `(JOURNEY)` 검증이 있으면 REQ 에 적힌 매니페스트를 그대로 전부 실행하지 않는다. [공통 준비는 진입 조건별로 대표 경로에서 확인하고](../../docs/plugin/agents/_shared/rerun-judgment.md#변경이-닿는지-읽는-법) 결과가 달라질 수 있는 시나리오를 골라 `--scenario` 로 실행하고, 닿지 않아 실행하지 않은 시나리오는 이유를 남긴다. 영향이 넓거나 판단할 수 없으면 전체로 올린다.
+- `(JOURNEY)` 검증이 있으면 REQ 에 적힌 매니페스트를 그대로 전부 실행하지 않는다. [공통 준비 단계가 바뀌면 진입 조건별로 대표 경로에서 확인하고](../../docs/plugin/agents/_shared/rerun-judgment.md#변경이-닿는지-읽는-법) 결과가 달라질 수 있는 시나리오를 골라 `--scenario` 로 실행하고, 닿지 않아 실행하지 않은 시나리오는 이유를 남긴다. 영향이 넓거나 판단할 수 없으면 전체로 올린다.
 
 ## Cartography freshness와 candidate freeze
 
