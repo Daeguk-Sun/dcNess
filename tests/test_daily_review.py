@@ -104,6 +104,70 @@ class DailyReviewTest(unittest.TestCase):
         self.assertEqual(self.model.call_count, 2)
         self.publish.assert_not_called()
 
+    def worker_events(self):
+        return [
+            dict(event="step_started", agent="build-worker"),
+            dict(event="blocked", category="worker_boundary", agent="build-worker",
+                 provider="codex-headless", reason="secretproject", raw_log="/private/log"),
+            dict(event="boundary_block_accepted", blocked_agent="build-worker",
+                 blocked_provider="codex-headless", blocked_raw_log="/private/log",
+                 blocked_reason="secretproject", reason="sensitive decision"),
+        ]
+
+    def test_pre_review_block_is_evidence_without_exposing_ledger_values(self):
+        self.events[1:-1] = self.worker_events()
+        self.save()
+        daily.run(self.registry, self.state, preview=True)
+        _, body, preview = self.publish.call_args.args
+        self.assertTrue(preview)
+        self.assertFalse((self.state / "processed.json").exists())
+        self.assertIn("run-12345678", body)
+        self.assertIn("수정 범위", body)
+        self.assertIn("수용", body)
+        for value in ("secretproject", "/private/log", "sensitive decision", "PASS"):
+            self.assertNotIn(value, body)
+        self.publish.reset_mock()
+        self.go()
+        self.go()
+        self.publish.assert_called_once()
+
+    def test_unaccepted_worker_block_and_review_are_both_reported(self):
+        self.events[1:1] = self.worker_events()[:2]
+        self.save()
+        self.go()
+        body = self.publish.call_args.args[1]
+        self.assertIn("수정 범위", body)
+        self.assertNotIn("수용", body)
+        self.assertIn("MUST FIX: 2", body)
+
+    def test_cannot_attach_acceptance_to_previous_attempt_or_cite_unknown_run_in_title(self):
+        start, block, accepted = self.worker_events()
+        self.events[1:-1] = [start, block, start, accepted]
+        self.save()
+        daily.run(self.registry, self.state, preview=True)
+        self.assertNotIn("수용", self.publish.call_args.args[1])
+        for draft in (self.draft.replace("[task]", "[task] run-deadbeef"),
+                      "[task] run-12345678\n\n## Issue Brief\n\n근거 누락"):
+            self.model.return_value = draft
+            with self.assertRaises(ValueError):
+                self.go()
+
+    def test_unrelated_events_and_partial_evidence_cannot_authorize_publication(self):
+        start, block, accepted = self.worker_events()
+        for events in ([start], [accepted], [block], [start, dict(block, category="other")],
+                       [start, dict(block, agent="other")]):
+            self.events[1:-1] = events
+            self.save()
+            with self.assertRaises(ValueError):
+                self.go()
+        self.events[1:-1] = [start, block]
+        self.save()
+        for extra in ("run-deadbeef", "/private/log"):
+            self.model.return_value = self.draft + " " + extra
+            with self.assertRaises(ValueError):
+                self.go()
+        self.publish.assert_not_called()
+
     def test_no_publication_with_unverified_source_or_private_details(self):
         for tail in (
             "secretproject",

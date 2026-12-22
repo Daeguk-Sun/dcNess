@@ -134,6 +134,36 @@ def collect(projects, seen, folder):
     return inputs
 
 
+def worker_block_evidence(events):
+    """Only publish fixed descriptions, never ledger reasons, paths or log values."""
+    active = None
+    blocked = None
+    notes = []
+    for row in events:
+        event = row.get("event")
+        if event == "run_finished":
+            break
+        if event == "step_started":
+            active = row
+            blocked = None
+        elif event in ("step_completed", "step_aborted"):
+            active = None
+        elif event == "blocked":
+            blocked = None
+            if (active and active.get("agent") == row.get("agent") == "build-worker"
+                    and active.get("mode") == row.get("mode")
+                    and row.get("category") == "worker_boundary"):
+                notes.append("수정 범위 검사에서 구현 작업이 차단됐습니다.")
+                blocked = row
+            active = None
+        elif event == "boundary_block_accepted" and blocked:
+            if all(row.get(f"blocked_{k}") == blocked.get(k)
+                   for k in ("agent", "mode", "provider", "raw_log", "reason")):
+                notes[-1] += " 이후 차단된 결과를 수용했습니다."
+                blocked = None
+    return notes
+
+
 def collect_run(log, session, seen, out):
     run = log.parent
     if log.resolve() != log:
@@ -149,7 +179,7 @@ def collect_run(log, session, seen, out):
         return None
     out.mkdir(parents=True)
     (out / log.name).write_bytes(blob)
-    evidence = []
+    evidence = worker_block_evidence(events)
     for row in events:
         if row.get("event") != "step_completed":
             continue
@@ -228,17 +258,17 @@ def proposal(answer, sources, projects):
         if p.name.casefold() != "dcness"
     ):
         raise ValueError("외부 프로젝트 정보일 수 있어 게시하지 않았습니다.")
-    cited = set(RUN.findall(body))
+    cited = set(RUN.findall(answer))
     evidence = dict(sources.values())
-    if not cited or not cited.issubset(evidence) or not all(evidence[r] for r in cited):
-        raise ValueError("실행 번호와 리뷰 근거를 확인할 수 없습니다.")
+    if not RUN.search(body) or not cited.issubset(evidence) or not all(evidence[r] for r in cited):
+        raise ValueError("실행 번호나 검증·차단 근거를 확인할 수 없습니다.")
     notes = []
     for rid in sorted(cited):
         selected = [line for line in evidence[rid] if "결론: PASS" not in line]
         if evidence[rid][-1] not in selected:
             selected.append(evidence[rid][-1])
         notes.extend(f"- {rid} · {line}" for line in selected)
-    return title, body + "\n\n### 실행 기록에서 확인한 판정\n\n" + "\n".join(notes)
+    return title, body + "\n\n### 실행 기록에서 확인한 근거\n\n" + "\n".join(notes)
 
 
 def publish(title, body, preview=False):
