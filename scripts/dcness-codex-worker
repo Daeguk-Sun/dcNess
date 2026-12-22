@@ -413,7 +413,7 @@ cmd = sys.argv[8:]
 def git_status() -> str:
     try:
         proc = subprocess.run(
-            ["git", "-C", project_root, "status", "--porcelain=v1", "-uall"],
+            ["git", "--no-optional-locks", "-C", project_root, "status", "--porcelain=v1", "-uall"],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,

@@ -2201,6 +2201,10 @@ class ImplementationChainTests(unittest.TestCase):
                   git -c user.name=test -c user.email=t@example.org commit -qm docs
                 else
                   rm -f hooks/*.sh
+                  if [ "$EDIT_PLAN" = crash ]; then
+                    echo "- docs/api.md" >>docs/epics/task/plan.md
+                    exit 9
+                  fi
                   if [ "$EDIT_PLAN" = 1 ]; then echo "- docs/extra.md" >>docs/epics/task/plan.md; fi
                 fi
                 printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
@@ -2271,14 +2275,19 @@ class ImplementationChainTests(unittest.TestCase):
 
             self.assertEqual(subprocess.run(["git", "log", "-1", "--format=%s"], cwd=project,
                                            capture_output=True, text=True).stdout, "docs\n")
+            if tracked:
+                crashed = subprocess.run(result.args, env=dict(env, EDIT_PLAN="crash"),
+                                         capture_output=True, text=True)
+                self.assertNotEqual(crashed.returncode, 0)
+                self.assertIn("docs/api.md", plan.read_text())
             # The main agent requests a repair. Removing the accidental file
             # must not hide the committed edit that still needs a plan change.
             retry = subprocess.run(result.args, capture_output=True, env=env, text=True)
             self.assertEqual(retry.returncode, 1, retry.stderr)
-            self.assertIn("docs/api.md", retry.stderr)
+            self.assertIn("docs/epics/task/plan.md" if tracked else "docs/api.md", retry.stderr)
             self.assertFalse((project / "hooks/catastrophic-gate.sh").exists())
             self.assertFalse(helper_args.exists())
-            plan.write_text("### 수정 허용\n- src/generated.py\n- docs/api.md\n")
+            plan.write_text("### 수정 허용\n- docs/api.md\n- src/generated.py\n")
             if tracked:
                 tamper = subprocess.run(result.args, env=dict(env, EDIT_PLAN="1"), capture_output=True, text=True)
                 self.assertEqual(tamper.returncode, 1, tamper.stderr)

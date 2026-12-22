@@ -1248,6 +1248,9 @@ PY
     fi
 
     if [ "$rc" -eq 76 ]; then
+      if [ -n "$REPAIR_LOG" ]; then
+        record_boundary_block "$stage" "$log" "boundary recheck incomplete"
+      fi
       echo "[dcness-implementation-chain] 결론 줄 없음/형식 오류: $AGENT 보고를 수정하세요. raw log: $log" >&2
       rm -f "$failure_file"
       [ -z "$recovery_prompt" ] || rm -f "$recovery_prompt"
@@ -1309,6 +1312,10 @@ print("true" if failure.get("workspace_changed") is True else "false")
         else
           record_boundary_block "$stage" "$failure_raw_log" "mutation-time boundary requires main review"
         fi
+      elif [ -n "$REPAIR_LOG" ]; then
+        # An early exit (including exhausted automatic recovery) can precede the
+        # wrapper's guard. Never treat its edits as a main-session plan change.
+        record_boundary_block "$stage" "$failure_raw_log" "boundary recheck incomplete"
       fi
       if [ "$failure_permission_required" = "true" ]; then
         echo "[dcness-implementation-chain] BLOCKED: provider $stage changed workspace and reported permission_required with category=${failure_category:-unclassified}; automatic retries stopped." >&2

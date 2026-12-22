@@ -155,7 +155,7 @@ class DailyReviewTest(unittest.TestCase):
 
     def test_validation_report_and_log_cannot_be_quoted(self):
         report = self.run / 'build-worker.md'
-        report.write_text('고객사 가상상사 정산번호 A218\n결론: VALIDATION_BLOCKED\n')
+        report.write_text('- 고객사 가상상사 정산번호 A218\n가상상사_정산번호_A218\n결론: VALIDATION_BLOCKED\n')
         logs = self.run / 'headless-logs'
         logs.mkdir()
         (logs / 'worker.log').write_text('2\n## Issue Brief\n**Acceptance criteria:**\n담당자 가상대리 요청번호 AX712\n')
@@ -165,10 +165,10 @@ class DailyReviewTest(unittest.TestCase):
             dict(worker, event="blocked", category="headless_validation_blocked"),
         ]
         self.save()
-        for line in ('고객사 가상상사 정산번호 A218', '담당자 가상대리 요청번호 AX712',
+        for line in ('고객사 가상상사 정산번호 A218', '기록은 가상상사_정산번호_A218 입니다.', '담당자 가상대리 요청번호 AX712',
                      '검증 기록에 담당자 가상대리 요청번호 AX712 문구가 있습니다.'):
             self.model.return_value = self.draft + '\n- ' + line
-            with self.assertRaises(ValueError):
+            with self.subTest(line=line), self.assertRaises(ValueError):
                 self.go()
         self.publish.assert_not_called()
         self.model.return_value = self.draft
@@ -398,7 +398,12 @@ class DailyReviewTest(unittest.TestCase):
     def test_corrupt_run_does_not_hide_other_runs(self):
         broken = self.run.with_name("run-98765432")
         broken.mkdir()
-        (broken / "ledger.jsonl").write_text(self.log.read_text())
+        report = broken / "build-worker.md"
+        report.write_text("검증 중단\n결론: VALIDATION_BLOCKED\n")
+        worker = dict(agent="build-worker", provider="claude-headless", prose_file=str(report))
+        rows = [self.events[0], dict(worker, event="step_completed", sha256=daily.digest(report.read_bytes())),
+                dict(worker, event="blocked", category="headless_validation_blocked"), *self.events[1:]]
+        (broken / "ledger.jsonl").write_text("".join(json.dumps(e) + "\n" for e in rows))
         self.go()
         self.publish.assert_called_once()
         self.assertEqual(len(json.loads((self.state / "processed.json").read_text())["seen"]), 1)

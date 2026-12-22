@@ -110,7 +110,8 @@ def collect(projects, seen, folder, private):
             if run.name in run_ids:
                 raise ValueError("실행 번호가 겹쳐 원문을 구분할 수 없습니다.")
             try:
-                item = collect_run(log, session, seen, out, private)
+                run_private = set()
+                item = collect_run(log, session, seen, out, run_private)
             except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
                 # One incomplete project must not stall the other projects.
                 if out.exists():
@@ -122,6 +123,7 @@ def collect(projects, seen, folder, private):
                 failed = True
                 continue
             if item:
+                private.update(run_private)
                 key, evidence = item
                 inputs[key] = (run.name, evidence)
                 run_ids.add(run.name)
@@ -327,19 +329,28 @@ def title_key(title):
 
 
 def reject_worker_quotes(answer, private):
-    # Also catch a full log message embedded in prose, without matching isolated CLI tokens.
+    def normalize(line):
+        return " ".join(line.casefold().strip().lstrip("- >").strip('`"').split())
+
     template = (ROOT / "skills/to-issue/templates/issue-brief.md").read_text().casefold()
-    lines = {s.strip().lstrip("- >").strip('`"') for s in answer.splitlines()}
-    lines.discard("")
-    lines = {line for line in lines if line not in template}
+    lines = {normalize(s) for s in answer.splitlines()}
+    lines = {line for line in lines if line and line not in template}
     text = "\n".join(lines)
     for path in private:
-        if isinstance(path, Path):
-            with path.open(errors="replace") as stream:
-                for raw in stream:
-                    line = raw.strip().casefold()
-                    if line in lines or (" " in line and line in text and line not in template):
-                        raise ValueError("검증 중단 원문이 포함돼 게시하지 않았습니다.")
+        if not isinstance(path, Path):
+            continue
+        with path.open(errors="replace") as stream:
+            for raw in stream:
+                line = normalize(raw)
+                if not line or line not in text or line in template:
+                    continue
+                # Only compare complete messages and identifiers inside prose.
+                # A count or heading alone does not identify a source quotation.
+                if line in lines or (
+                    any(c.isalpha() for c in line) and not line.endswith(":")
+                    and re.search(r"(?<!\w)" + re.escape(line) + r"(?!\w)", text)
+                ):
+                    raise ValueError("검증 중단 원문이 포함돼 게시하지 않았습니다.")
 
 
 def proposal(answer, sources, projects, private):

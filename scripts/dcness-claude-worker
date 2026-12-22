@@ -344,7 +344,7 @@ def child_env_without_nested_session_markers():
 def git_status():
     try:
         proc = subprocess.run(
-            ["git", "-C", project_root, "status", "--porcelain=v1", "-uall"],
+            ["git", "--no-optional-locks", "-C", project_root, "status", "--porcelain=v1", "-uall"],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,

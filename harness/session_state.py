@@ -1563,7 +1563,7 @@ def _boundary_block_gate_message(marker: Dict[str, Any]) -> str:
     return (
         "[순서 차단 훅: headless boundary BLOCK] 이 run 은 "
         "headless worker boundary BLOCK(category=worker_boundary) 기록이 있어 "
-        "다음 step 을 시작할 수 없습니다. workspace diff 와 ledger marker 를 확인한 뒤, "
+        "다음 step 을 시작할 수 없습니다. 메인이 작업 지시나 계획을 고쳐 같은 chain을 재개하세요. "
         "사용자가 결과를 받아들이면 `dcness-helper accept-boundary-block --reason "
         "\"<수용 근거>\"` 로 기록하고 같은 run 에서 이어가세요. 받아들이지 않으면 "
         "새 run 으로 진행하세요."
