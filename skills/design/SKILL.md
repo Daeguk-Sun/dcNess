@@ -162,7 +162,7 @@ UI epic 으로 판정되고 `design-ux` stage 를 선택한 직후 메인이 목
 
 - **목업 선행 여부 판단**: 이전 질문("system/module 설계 전에 hi-fi 목업 PICK 을 먼저 확정할까요?")에 사용자가 답할 내용을 메인이 대화·PRD·기존 확정 목업으로 판단한다. 판단 근거를 한 줄로 알린다. 목업=예 로 시작했어도 화면 인벤토리에 `hi-fi 목업 필요` 가 `필요` 인 화면이 없어 PICK 할 대상이 없으면 목업 없음 으로 바꾸고 알린다. 알림 예: "새 화면 C40 이 있어 목업을 먼저 확정합니다. 목업 없이 진행하려면 말씀해 주세요."
 - **opt-out**: 사용자가 목업을 빼거나 나중으로 미루라고 지시했을 때만 목업 없음 으로 처리한다. "목업은 건너뛰자"는 opt-out 이다. "목업 없이는 진행하지 마", "목업 생략하지 마"는 목업=예 지시다. 판단 기준은 [절차 생략 지시 판단](../../docs/plugin/loop-procedure.md#절차-생략-지시-판단)이다.
-- **목업=예**: `design-ux` stage 안에서 디자인 시스템 체크포인트를 먼저 닫고, `hi-fi 목업 필요` 가 `필요` 인 화면만 canvas-design 으로 draft → 사용자 PICK → 확정본 승격 + 보드·진입점 LLM 작성·검증을 수행한다. 이어서 designer 또는 메인이 확정 목업 iframe과 기존 node-id 기반 `prototype.html`을 LLM으로 작성 → `verify-prototype.mjs --project-root .` 검증 → 실패 수정한다([검증 명령](../../docs/plugin/design-variants.md#검증-명령과-출력)).
+- **목업=예**: `design-ux` stage 안에서 디자인 시스템 체크포인트를 먼저 닫고, `hi-fi 목업 필요` 가 `필요` 인 화면만 canvas-design 으로 draft → 사용자 PICK → 확정본 승격 + 보드·진입점 LLM 작성·검증을 수행한다. 보드·진입점은 designer가 작성한다. 이어서 designer가 확정 목업 iframe과 기존 node-id 기반 `prototype.html`을 LLM으로 작성 → `verify-prototype.mjs --project-root .` 검증 → 실패 수정한다([검증 명령](../../docs/plugin/design-variants.md#검증-명령과-출력)).
 - **손으로 만든 프로토타입이 이미 있음**: 목업=예 로 처리하고, 그 프로토타입 경로를 ux-architect 와 canvas-design(`user-provided` 기준 소스)에 1회 입력으로 넘긴다. 확정 뒤 사람용 검수 화면은 확정 목업을 읽고 LLM이 작성한 `prototype.html` 이 대신한다([손으로 만든 프로토타입](../../docs/plugin/design-variants.md#손으로-만든-프로토타입)).
 - **목업 없음**: `ux-flow.md` 와 text wireframe 은 유지하되 canvas-design PICK 을 필수화하지 않는다. 후속 `design-system` 은 확정 목업 입력 없이 기존 system/module 설계 계약으로 진행한다.
 

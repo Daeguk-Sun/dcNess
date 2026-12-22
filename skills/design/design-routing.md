@@ -80,7 +80,7 @@ flowchart TB
 >
 > tech-reviewer 는 design 진입 *전* (`/tech-review` skill) 단계가 기본이다. design 중 새 외부 의존이 발견되면 사용자가 option 4 를 명시 선택한 경우에만 대상 epic 범위로 좁혀 호출한다.
 
-- **UX revision 목업 경로**: 화면 통합/분할/삭제로 확정 목업 신규/변경이 필요하면 `design-ux` revision mode 안에서도 design-variants seed 보장 → canvas-design / 사용자 PICK → stage 1 revision PR 순서를 거친다. 배치가 그대로인 문구·상태 변경은 ux-architect 가 ux-flow 와 확정 목업을 함께 고치고, 목업 변경이 없을 때와 같이 UX revision PR 로 직행한다.
+- **UX revision 목업 경로**: 화면 통합/분할/삭제로 확정 목업 신규/변경이 필요하면 `design-ux` revision mode 안에서도 design-variants seed 보장 → canvas-design / 사용자 PICK → stage 1 revision PR 순서를 거친다. 배치가 그대로인 문구·상태 변경은 ux-architect 가 ux-flow 와 확정 목업을 함께 고치고, 보드·README·`index.html`·프로토타입에 영향이 있으면 메인이 designer 에게 맡겨 같은 PR 에 넣는다. 목업 변경이 없을 때와 같이 UX revision PR 로 직행한다.
 
 ## 결론 → 다음 호출 매핑
 
@@ -186,7 +186,7 @@ system-architect / module-architect 가 design 도중 tech-review 미검증 새 
 
 UX 층 revision mode 의 기본 원칙도 surgical revision 이다. ux-architect 는 전체 UX 산출물 재생성을 기본값으로 삼지 않고, 화면 통합·분할·삭제, 플로우 변경, 확정 목업 변경, 디자인 토큰 변경에 직접 영향받은 UX 산출물만 개정한다.
 
-- 영향 UX 산출물만 개정: ux-architect 가 epic `ux-flow.md`, 관련 `docs/design-variants/screens/<screen-id>.html`, 필요한 `docs/design.md` 토큰만 갱신한다. 확정 목업이나 ux-flow 가 바뀌었고 `docs/design-variants/` 의 README·보드·입구·프로토타입이 이미 있으면, 메인이 달라진 화면과 이동을 반영하고 해당 검증기(`verify-boards.mjs`·`verify-prototype.mjs`)만 실행한다.
+- 영향 UX 산출물만 개정: ux-architect 가 epic `ux-flow.md`, 관련 `docs/design-variants/screens/<screen-id>.html`, 필요한 `docs/design.md` 토큰과, 이미 정한 내용이 어긋난 PRD·Story 대목만 갱신한다. 확정 목업이나 ux-flow 가 바뀌었고 `docs/design-variants/` 의 README·보드·입구·프로토타입이 이미 있으면, designer 가 달라진 화면과 이동을 반영하고 해당 검증기(`verify-boards.mjs`·`verify-prototype.mjs`)만 실행한다. 메인은 결과를 확인한다.
 - system/module 산출물은 stage 1 에서 직접 수정하지 않는다. UX revision PR 머지 뒤 `design-system` revision mode 가 개정된 UX 산출물을 입력으로 읽어 architecture, decisions, impl task 의 영향분만 전파한다.
 - 예외: 메인이 변경 크기를 보고 "기존 impl 문서만 고치면 됨"으로 판단하면 2단계 없이 메인이 직접 기존 impl 문서의 해당 대목만 수술적으로 고쳐 stage 1 PR 에 넣는다. 판단 기준은 [`design-ux`의 2단계 진행 판단](../design-ux/SKILL.md#revision-mode-의-2단계-진행-판단과-전파-대기-표식)이다.
 - 화면 통합/분할/삭제처럼 UX inventory 가 바뀌면 stage 2 prompt 에 변경 전후 화면 ID, 확정 목업 경로, 핵심 node-id 매핑 보존/폐기 결정을 넣는다.

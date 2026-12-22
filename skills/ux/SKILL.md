@@ -24,7 +24,7 @@ description: 구현 없이 목업과 흐름을 먼저 탐색하는 선행 디자
 
 `/ux` 는 git-tracked 디자인 확정본을 만드는 action loop 다. Step 0 에서 공통 [`loop-procedure`](../../docs/plugin/loop-procedure.md#worktree-분기-action-루프-한정) 의 worktree 분기를 따른다. 사용자가 명시적으로 워크트리 제외를 요청하지 않는 한 worktree 에서 진행한다.
 
-canvas-design `PASS` 뒤 clean 이면 Step 7a 가 `/ux` 산출물만 명시 pathspec 으로 stage 해서 docs-only branch + PR 을 만든다. 포함 대상은 `docs/epics/<epic>/ux-flow.md`, 변경된 `docs/design.md`, `docs/design-variants/screens/**`, `docs/design-variants/boards/**`, `docs/design-variants/README.md`, `docs/design-variants/index.html`, `docs/design-variants/prototype.html`, 새로 seed 되거나 동기화된 `docs/design-variants/_lib/**` 이다.
+canvas-design `PASS` 뒤 clean 이면 Step 7a 가 `/ux` 산출물만 명시 pathspec 으로 stage 해서 docs-only branch + PR 을 만든다. 포함 대상은 `docs/epics/<epic>/ux-flow.md`, 이미 정한 내용에 맞춰 변경된 `docs/prd.md`·`docs/epics/<epic>/stories.md`, 변경된 `docs/design.md`, `docs/design-variants/screens/**`, `docs/design-variants/boards/**`, `docs/design-variants/README.md`, `docs/design-variants/index.html`, `docs/design-variants/prototype.html`, 새로 seed 되거나 동기화된 `docs/design-variants/_lib/**` 이다.
 
 PR merge 와 main sync 를 확인한 뒤에만 완료를 보고한다. 후속 `/impl` 은 머지된 확정본만 `기준 있음` 으로 이어받는다. PR/CI/merge 실패 시 `/impl` 기준 있음으로 안내하지 않고 중지한다. 확정본을 uncommitted 상태로 남긴 채 종료하지 않는다.
 
@@ -34,7 +34,7 @@ PR merge 와 main sync 를 확인한 뒤에만 완료를 보고한다. 후속 `/
 |---|---|---|
 | **UX_FLOW** (ux-design-stage) | 신규 화면 플로우 정의 — PRD/스토리 화면 인벤토리 기반 와이어프레임 | ux-architect:UX_FLOW |
 | **UX_REFINE** (ux-refine-stage) | 기존 디자인의 레이아웃·비주얼 개선 (이미 화면 존재) | ux-architect:UX_REFINE |
-| **프로토타입 생성** | 확정 목업은 있고 프로토타입이 없거나 다시 써야 하는 기존 프로젝트 | designer 또는 메인이 프로토타입 LLM 작성·검증 |
+| **프로토타입 생성** | 확정 목업은 있고 프로토타입이 없거나 다시 써야 하는 기존 프로젝트 | designer가 프로토타입 LLM 작성·검증 |
 
 사용자 발화로 판정한다. "새 화면 / 플로우 / 와이어프레임" 은 UX_FLOW, "다듬어 / 개선 / refine / 레이아웃" 은 UX_REFINE, "프로토타입 생성 / 프로토타입 만들어" 는 프로토타입 생성이다. "디자인 시스템 / 디자인 토큰 / 베이스라인" 류 요청은 ad-hoc `docs/design-refs/` 문서를 만들지 않고 `/ux` 로 받아 `docs/design.md` 기준 신호로 정리한다. 모호하면 사용자에게 한 번만 물어본다.
 
@@ -95,9 +95,9 @@ UX_FLOW 와 동일하되:
 
 1. **Step 0** — `begin-run ux` (entry_point=ux). 공통 preflight 로 seed 와 `_lib/` 엔진을 보장한다(엔진이 구버전이면 화면 안 클릭 이동·스크롤 표시·끌기 넘기기가 동작하지 않는다).
 2. **Step 1 — 입력 확인과 작성 전 확인** — 확정 목업과 ux-flow의 `### 프로토타입` 선언을 읽는다. 선언이 없거나 모호하면 시작·외부 상황을 사용자와 정한다. 이어서 메인이 [작성 전 확인](../../docs/plugin/design-variants.md#작성-전-확인)을 따른다. 확정 목업 개정이 필요하면 canvas-design 개정 경로(designer draft → 사용자 PICK → 승격)를 쓴다.
-3. **Step 2 — LLM 작성** — mode 없는 foreground designer 또는 메인이 `prototype.html`을 작성한다. 앱 화면은 확정 목업 iframe, 연결은 기존 node-id의 `proto-map` JSON, 직접 그린 OS 화면·연출은 `data-proto-drawn`으로 표시한다. [작성 규칙](../../docs/plugin/design-variants.md#작성-규칙)을 따른다. 작성 중에는 확정 목업을 수정하지 않는다. 사용자가 개정을 보류한 화면은 미연결 사유와 한계로 보고한다. 작성 중 새로 빠진 확정 목업을 찾으면 Step 1 개정 경로로 돌아간다.
-4. **Step 3 — 검증과 수정** — `node "$PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root .` 실행 → 실패 항목 수정 → 재검증한다. 가능한 환경에서는 `--browser`로 핵심 여정 1회와 브라우저 뒤로를 실행 검사한다. ux-flow 전이와 연결 JSON을 대조한 미연결·도달 불가 화면, [작성 규칙](../../docs/plugin/design-variants.md#작성-규칙)의 작성자 확인 결과, 목업 한계, 미실행 이유를 보고한다.
-5. **Step 4 — 입구 갱신** — 메인이 확정 목업·ux-flow를 읽어 보드·입구를 LLM으로 작성 → `verify-boards.mjs --project-root .` 검증 → 실패 수정한다. 화면 그림은 확정 목업 iframe만 쓴다.
+3. **Step 2 — LLM 작성** — mode 없는 foreground designer가 `prototype.html`을 작성한다. 메인은 직접 고치지 않고 결과를 확인한다. 앱 화면은 확정 목업 iframe, 연결은 기존 node-id의 `proto-map` JSON, 직접 그린 OS 화면·연출은 `data-proto-drawn`으로 표시한다. [작성 규칙](../../docs/plugin/design-variants.md#작성-규칙)을 따른다. 작성 중에는 확정 목업을 수정하지 않는다. 사용자가 개정을 보류한 화면은 미연결 사유와 한계로 보고한다. 작성 중 새로 빠진 확정 목업을 찾으면 Step 1 개정 경로로 돌아간다.
+4. **Step 3 — 검증과 수정** — `node "$PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root .` 실행 → 실패 항목 수정 → 재검증까지 designer가 한다. 가능한 환경에서는 `--browser`로 핵심 여정 1회와 브라우저 뒤로를 실행 검사한다. ux-flow 전이와 연결 JSON을 대조한 미연결·도달 불가 화면, [작성 규칙](../../docs/plugin/design-variants.md#작성-규칙)의 작성자 확인 결과, 목업 한계, 미실행 이유를 보고한다.
+5. **Step 4 — 입구 갱신** — designer가 확정 목업·ux-flow를 읽어 보드·입구를 LLM으로 작성 → `verify-boards.mjs --project-root .` 검증 → 실패 수정한다. 화면 그림은 확정 목업 iframe만 쓴다.
 6. **Step 종료** — `end-run` 뒤 보드·입구 페이지·프로토타입을 한 PR로 올려 merge → main sync.
 
 ## 종료 산출
