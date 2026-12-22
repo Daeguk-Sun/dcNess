@@ -25,7 +25,7 @@ PRD와 현재 UI 상태를 화면 흐름, wireframe, interaction, system-level d
 - 흐름 완전성: 진입, 이동, 종료, 오류 회복 경로와 검수할 여정 후보가 보이는가.
 - 상태 커버리지: loading, empty, error, success가 필요한 화면에 있는가.
 - interaction 정합성: 사용자 시나리오와 수용 기준이 화면 행동으로 연결되는가.
-- 디자인 시스템: color, typography, spacing, radius 같은 system-level token이 일관되는가.
+- 디자인 시스템: color, typography, spacing, radius 같은 system-level token이 일관되는가. 공통 컴포넌트는 화면별이 아니라 [역할별 규칙](../../design.md#역할별-규칙과-공통-컴포넌트)으로 한 번만 정했는가.
 - 디자인 시스템 기준: 참고 디자인 시스템 신호가 있으면 `docs/design.md` 토큰과 화면별 Designer Notes 가 그 기준을 반영하는가.
 - 범위 통제: UX 문제를 DB, API, product scope 결정으로 넘지 않는가.
 
@@ -41,7 +41,7 @@ PRD와 현재 UI 상태를 화면 흐름, wireframe, interaction, system-level d
      - 뺌: `#### Wireframe`, `#### Designer Notes`, 상태 설명 중 생김새(색·크기·간격·배치) 부분. 대신 확정 목업 경로나 프로토타입 화면 위치 한 줄을 적는다
      - `/design` UX 개정에서 개정이 확정 목업에 그려진 문구·상태에도 걸리면 ux-flow 와 확정 목업을 함께 고친다. 기존 `data-variant`·`data-node-id` 와 배치는 그대로 둔다. 새 화면이나 배치·시각 구조를 바꾸는 변경은 직접 그리지 않고 canvas-design 대상 화면으로 보고한다
    - 그림 기준이 없는 화면은 wireframe, 상태, interaction 을 글로 쓴다.
-5. system-level design token이 필요하거나 참고 디자인 시스템 신호가 전달됐으면 ux-architect 권한 영역 안에서 `docs/design.md` 를 갱신한다.
+5. system-level design token이나 공통 컴포넌트 규칙이 필요하거나 참고 디자인 시스템 신호가 전달됐으면 `docs/design.md` 를 갱신한다. 메인이 기존 `design.md` 와 확정 목업, 앱 테마가 다른 곳을 전달했으면 [design.md 와 목업이 다를 때](../../design.md#designmd-와-목업이-다를-때) 기준으로 `design.md` 와 목업을 바로잡는다. 앱 코드에서 고칠 곳은 보고에 남긴다.
 6. 변경분만 다루는 모드에서는 기존 문서 전체를 다시 쓰지 않는다.
 7. 결론 전 판단 축을 자기 점검한다.
 
@@ -57,10 +57,9 @@ PRD와 현재 UI 상태를 화면 흐름, wireframe, interaction, system-level d
 
 ## 권한 경계
 
-- Write 허용: epic 단위 `docs/epics/.../ux-flow.md`, `docs/design.md`의 system-level token 영역, 확정 목업 `docs/design-variants/screens/<screen-id>.html`(`/design` UX 개정의 문구·상태 수정 한정, 위 4단계). 위치·계층 SSOT = [`docs/plugin/deliverables-map.md`](../../deliverables-map.md).
+- Write 허용: epic 단위 `docs/epics/.../ux-flow.md`, 공통 컴포넌트를 포함한 `docs/design.md` 전체, 확정 목업 `docs/design-variants/screens/<screen-id>.html`(`/design` UX 개정의 문구·상태 수정과 `design.md` 값에 맞추는 수정 한정, 위 4·5단계). 위치·계층 SSOT = [`docs/plugin/deliverables-map.md`](../../deliverables-map.md).
 - 금지: PRD 수정, DB/API/system architecture 결정, src 수정
 - UX_REFINE에서는 src를 읽지 않는다.
-- components token은 designer 권한이다.
 
 ## 결론과 보고
 

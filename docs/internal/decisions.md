@@ -54,6 +54,7 @@
 | 행동 eval 의 실패를 뒤이은 재실행 통과로 닫지 않는다. 최초 실패까지 합친 전체 정답률을 보고한다. | 재실행은 불안정 여부를 판별하는 수단이다. 통과한 표본을 고르는 수단이 아니다. | [`evals/README.md`](../../evals/README.md)의 "실패·재실행 처리 규범" 절, [#1125](https://github.com/Daeguk-Sun/dcNess/issues/1125) |
 | CI 에서 간헐적으로 실패하는 테스트를 자동 재실행이나 실패 무시로 덮지 않는다. 원인을 판정하고 고친다. | 재실행으로 통과시키면 원인이 가려진다. | [#1265](https://github.com/Daeguk-Sun/dcNess/issues/1265), [PR #1287](https://github.com/Daeguk-Sun/dcNess/pull/1287) |
 | 전역 architecture map 은 필요할 때 만드는 리포트다. 저장소에 넣어 두고 drift 를 검사하는 대상이 아니다. | 기록 없음 | [`CLAUDE.md`](../../CLAUDE.md)의 "게이트 요약" 절 doc-sync 항목 |
+| 색, 글자, 간격, 모서리, 공통 컴포넌트, 디자인 방향은 `docs/design.md`, 화면의 배치·내용·문구·상태는 확정 목업을 기준으로 삼는다. | 목업은 화면마다 따로 있어, 목업 값을 기준으로 삼으면 화면마다 목업과 같아도 앱 전체는 달라진다. | [`docs/plugin/design.md`](../plugin/design.md#designmd-와-목업이-다를-때), [#1547](https://github.com/Daeguk-Sun/dcNess/issues/1547) |
 
 ## 뒤집은 결정
 

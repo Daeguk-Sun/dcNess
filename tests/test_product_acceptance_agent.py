@@ -153,9 +153,9 @@ class ProductAcceptanceAgentContractTests(unittest.TestCase):
             "텍스트 형식",
             "정렬, 폭",
             "행 높이",
-            "일치한 속성 / 불일치한 속성(목표값(목업)·현재값(구현))",
+            "일치한 속성 / 불일치한 속성(기준값·현재값(구현))",
             "PASS 의 필수 근거",
-            "불일치가 하나라도 있으면 `목업 불일치` gap 으로 분리하고 FAIL 한다",
+            "기준값과 다른 속성이 하나라도 있으면 `목업 불일치` gap(기준값이 `design.md` 값이면 `디자인 기준 불일치` gap)으로 분리하고 FAIL 한다",
             "사용자가 수용했다는 결정 근거",
         ):
             self.assertIn(needle, text)

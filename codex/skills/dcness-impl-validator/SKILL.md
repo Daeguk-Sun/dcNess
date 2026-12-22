@@ -36,7 +36,7 @@ Epic close에서는 같은 holistic merge-review invocation에 `CODEBASE_SANITY`
 - 계획 문서가 있으면 Must contract, public interface, scope boundary
 - 대상 issue 가 있으면 target GitHub issue AC 와 호출자가 제시한 항목별 실행·관찰 증거
 - 관련 local convention, architecture, domain-model, design token, DB schema
-- 화면을 새로 만들거나 바꾸는 diff 에 확정 목업이 있거나 design:required UI 작업이면 이 skill 디렉터리의 `references/ui-review.md`와 그 문서가 지시하는 확정 목업·`docs/design.md`
+- 화면을 새로 만들거나 바꾸는 diff 이거나 design:required UI 작업이면 이 skill 디렉터리의 `references/ui-review.md`와 그 문서가 지시하는 확정 목업·`docs/design.md`
 - Epic close holistic invocation 또는 `CODEBASE_SANITY` mode 이면 이 skill 디렉터리의 `references/codebase-sanity.md`
 - 상황별 문서는 호출 입력만 보고 건너뛰지 않는다. 검토 중 화면 변경이나 Epic close scope 처럼 새 영향이 드러나면 그때 해당 문서를 읽는다. 해당 여부가 애매하면 읽는다.
 - 호출자가 제공한 test evidence
@@ -78,6 +78,7 @@ Epic close holistic invocation 또는 mode가 명시됐을 때 적용한다. 적
 - journey assertion 대조 고정 항목: merge candidate에 `(JOURNEY)`가 있으면 선언된 각 `target_ac`를 flow의 실제 assertion과 하나씩 정적으로 대조하고 파일/라인 근거를 남긴다. 매니페스트가 `scenarios`를 선언하면 각 시나리오의 `target_ac`를 그 시나리오 `argv`가 실행하는 flow의 assertion과 대조한다. 매니페스트 AC 선언이나 exit 0만으로 assertion 존재를 추정하지 않는다. 누락·오태깅·assertion 약화는 `[spec-gap]`이다. journey 실행 범위(어떤 시나리오를 실행·승계했는지)는 [`rerun-judgment.md`](../../../docs/plugin/agents/_shared/rerun-judgment.md) 기준의 agent 판단이다. 전체 시나리오를 실행하지 않았다는 사실만으로 finding 을 올리거나 전체 실행을 마감 조건으로 요구하지 않는다. 변경이 닿는 시나리오가 근거 없이 실행·승계 모두에서 빠졌을 때만 지적한다.
 - Async ordering, null/empty input, error propagation, stale state, resource cleanup, security-sensitive handling, user-visible edge case 같은 hidden regression을 고려했는가.
 - design:required UI 작업에서 구현이 목업 디자인 토큰을 실제로 적용했는가. build-worker self-report 와 분리해서 토큰 참조 유무, 스캐폴딩 기본 테마 상수, boilerplate 색 상수 잔존을 정적으로 본다.
+- 화면을 새로 만들거나 바꾸는 diff 면 `references/ui-review.md` 의 design.md 기준 대조 축을 봤는가.
 - 화면을 새로 만들거나 바꾸는 diff 에 확정 목업이 있으면 아래 UI 확정 목업 정적 대조 축으로 요소별 차이를 보는가.
 - `any`, ignored error, placeholder branch, dead code, fake test 같은 명백한 bypass가 들어오지 않았는가.
 
@@ -107,7 +108,7 @@ Epic close holistic invocation 또는 mode가 명시됐을 때 적용한다. 적
 
 ### UI 확정 목업 정적 대조 축과 design:required UI 토큰 적용 정적 축
 
-화면을 새로 만들거나 바꾸는 diff 에 그 화면의 확정 목업이 있으면 design 라벨과 상관없이 목업 대조 축을 켜고, design:required UI 작업이면 토큰 적용 축을 켠다. 켤 때는 이 skill 디렉터리의 `references/ui-review.md`를 읽고 그 기준으로 판정한다. 화면을 바꾸지 않는 diff(로직·데이터·테스트만 바꾼 diff)에서는 켜지 않는다.
+화면을 새로 만들거나 바꾸는 diff 이면 design.md 기준 대조 축을 켠다. 그 화면의 확정 목업이 있으면 design 라벨과 상관없이 목업 대조 축을 켜고, design:required UI 작업이면 토큰 적용 축을 켠다. 켤 때는 이 skill 디렉터리의 `references/ui-review.md`를 읽고 그 기준으로 판정한다. 화면을 바꾸지 않는 diff(로직·데이터·테스트만 바꾼 diff)에서는 켜지 않는다.
 
 ## 작업 흐름
 

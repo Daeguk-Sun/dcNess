@@ -44,7 +44,7 @@ depends_on:             # [<NN-slug>, ...] 선행 의존 그래프의 단일 SSO
 
 ## 디자인 참조
 
-> UI task 한정. `design: required` 이거나 UI 기준 확보 분기가 `기준 있음` / `신규 시각 구조 + 기준 없음` 으로 판정된 task 는 확정 목업 경로, 핵심 디자인 토큰, 핵심 node-id 매핑을 적는다. 핵심 디자인 토큰은 색/spacing/typography 를 node-id 매핑과 나란히 남긴다. non-UI task 는 이 섹션 전체를 삭제한다.
+> UI task 한정. `design: required` 이거나 UI 기준 확보 분기가 `기준 있음` / `신규 시각 구조 + 기준 없음` 으로 판정된 task 는 확정 목업 경로, 핵심 디자인 토큰, 핵심 node-id 매핑을 적는다. 핵심 디자인 토큰은 색/spacing/typography 를 node-id 매핑과 나란히 남긴다. 확정 목업이 없어도 화면을 바꾸고 `docs/design.md` 가 있으면 공통 컴포넌트와 핵심 디자인 토큰을 적는다. non-UI task 는 이 섹션 전체를 삭제한다.
 
 - 확정 목업 경로: `docs/design-variants/screens/<screen-id>.html` 또는 해당 없음
 - 보드 진입점: `docs/design-variants/README.md` 또는 해당 없음
@@ -52,6 +52,7 @@ depends_on:             # [<NN-slug>, ...] 선행 의존 그래프의 단일 SSO
   - 색 토큰: `<docs/design.md colors.* token>` → `<앱 theme/component 적용 지점>`
   - spacing 토큰: `<docs/design.md spacing.* token>` → `<앱 layout/component 적용 지점>`
   - typography 토큰: `<docs/design.md typography.* token>` → `<앱 text style 적용 지점>`
+- 공통 컴포넌트: `<docs/design.md 의 역할>` → `<앱 컴포넌트 이름 또는 새로 만듦>`
 - 핵심 `data-node-id` → 구현 컴포넌트/상태:
   - `<screen-id>.<node>` → `<component or state>`
 - 목업 대비 의도적 차이:
