@@ -845,7 +845,7 @@ def handle_pretooluse_file_op(
                 "; ".join(unresolved),
                 base_dir=base_dir,
             )
-        for fp in extract_bash_paths(cmd):
+        for fp in extract_bash_paths(cmd, follow_cd=True):
             # shell_context=True — Bash 추출 경로의 $VAR/$()/backtick 셸 확장 토큰 차단
             # (#694 codex P2). Edit/Write 의 literal 경로 검사(위)는 기본 False 라 영향 없음.
             reason = check_write_allowed(

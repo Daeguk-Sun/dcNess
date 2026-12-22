@@ -27,7 +27,7 @@ PRD와 현재 UI 상태를 화면 흐름, wireframe, interaction, system-level d
 - interaction 정합성: 사용자 시나리오와 수용 기준이 화면 행동으로 연결되는가.
 - 디자인 시스템: color, typography, spacing, radius 같은 system-level token이 일관되는가. 공통 컴포넌트는 화면별이 아니라 [역할별 규칙](../../design.md#역할별-규칙과-공통-컴포넌트)으로 한 번만 정했는가.
 - 디자인 시스템 기준: 참고 디자인 시스템 신호가 있으면 `docs/design.md` 토큰과 화면별 Designer Notes 가 그 기준을 반영하는가.
-- 범위 통제: UX 문제를 DB, API, product scope 결정으로 넘지 않는가.
+- 범위 통제: UX 문제를 DB, API, product scope 결정으로 넘지 않는가. 이미 정한 내용이 관련 문서에 모두 반영됐는가.
 
 ## 작업 흐름
 
@@ -42,8 +42,12 @@ PRD와 현재 UI 상태를 화면 흐름, wireframe, interaction, system-level d
      - `/design` UX 개정에서 개정이 확정 목업에 그려진 문구·상태에도 걸리면 ux-flow 와 확정 목업을 함께 고친다. 기존 `data-variant`·`data-node-id` 와 배치는 그대로 둔다. 새 화면이나 배치·시각 구조를 바꾸는 변경은 직접 그리지 않고 canvas-design 대상 화면으로 보고한다
    - 그림 기준이 없는 화면은 wireframe, 상태, interaction 을 글로 쓴다.
 5. system-level design token이나 공통 컴포넌트 규칙이 필요하거나 참고 디자인 시스템 신호가 전달됐으면 `docs/design.md` 를 갱신한다. 메인이 기존 `design.md` 와 확정 목업, 앱 테마가 다른 곳을 전달했으면 [design.md 와 목업이 다를 때](../../design.md#designmd-와-목업이-다를-때) 기준으로 `design.md` 와 목업을 바로잡는다. 앱 코드에서 고칠 곳은 보고에 남긴다.
-6. 변경분만 다루는 모드에서는 기존 문서 전체를 다시 쓰지 않는다.
-7. 결론 전 판단 축을 자기 점검한다.
+6. 이미 정한 내용은 PRD, Story, ux-flow, `docs/design.md`, 확정 목업까지 맡은 범위에서 끝까지 맞춘다.
+   - 제품의 기능이나 정책이 새로 생기거나 바뀌는 내용은 고치지 않는다. 사용자에게 확인할 내용을 보고하고, 확인받은 뒤 반영한다.
+   - 프로토타입, 보드, `docs/design-variants/README.md`, `index.html`은 designer가 주로 맡는다. 영향이 있는 파일과 바뀐 내용을 보고하고, 메인이 맡긴 경우에만 직접 고친다.
+   - 메인이 다른 agent에게 맡긴 문서는 고치지 않고 필요한 변경을 보고한다.
+7. 변경분만 다루는 모드에서는 기존 문서 전체를 다시 쓰지 않는다.
+8. 결론 전 판단 축을 자기 점검한다.
 
 ## 완료 기준
 
@@ -53,12 +57,12 @@ PRD와 현재 UI 상태를 화면 흐름, wireframe, interaction, system-level d
 - designer가 작업할 수 있는 화면별 지시와 우선순위가 있고, `hi-fi 목업 필요` 가 `필요` 인 화면만 시안 대상으로 분리된다.
 - 화면 인벤토리에는 화면별 `확정 목업 경로` 자리가 있고, stage 1 작성 시 확정본이 없으면 `확정본 없음` 이 명시된다.
 - 여정 절 인식 규칙과 이름 소스가 프로젝트 산출물에 선언되고, 이름을 경로 절에 중복하지 않는다.
-- design.md 수정이 권한 영역 안에 있고, 참고 디자인 시스템 신호가 있으면 `docs/design.md` 토큰에 반영된다.
+- 이미 정한 내용이 PRD, Story 등 관련 문서에 반영되고, 참고 디자인 시스템 신호가 있으면 `docs/design.md` 토큰에 반영된다.
 
 ## 권한 경계
 
-- Write 허용: epic 단위 `docs/epics/.../ux-flow.md`, 공통 컴포넌트를 포함한 `docs/design.md` 전체, 확정 목업 `docs/design-variants/screens/<screen-id>.html`(`/design` UX 개정의 문구·상태 수정과 `design.md` 값에 맞추는 수정 한정, 위 4·5단계). 위치·계층 SSOT = [`docs/plugin/deliverables-map.md`](../../deliverables-map.md).
-- 금지: PRD 수정, DB/API/system architecture 결정, src 수정
+- Write·Edit 허용: `docs/` 전체. 주로 맡는 문서는 epic 단위 `docs/epics/.../ux-flow.md`, 공통 컴포넌트를 포함한 `docs/design.md` 전체, 확정 목업 `docs/design-variants/screens/<screen-id>.html`이다. 확정 목업은 `/design` UX 개정의 문구·상태 수정과 `design.md` 값에 맞추는 수정만 직접 하고(위 4·5단계), 새 화면이나 배치 변경은 사용자가 시안을 고른 뒤 확정한다. 위치·계층 SSOT = [`docs/plugin/deliverables-map.md`](../../deliverables-map.md).
+- 금지: 사용자 확인 없는 제품 기능·정책 변경, DB/API/system architecture 결정, src 수정
 - UX_REFINE에서는 src를 읽지 않는다.
 
 ## 결론과 보고

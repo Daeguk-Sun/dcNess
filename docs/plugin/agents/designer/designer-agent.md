@@ -2,7 +2,7 @@
 
 ## 목적
 
-사용자가 확인할 수 있는 UI draft 를 만든다. 목업 후보는 `docs/design-variants/drafts/` 아래 static HTML 단일 파일이며, 실제 제품 코드는 build-worker가 구현한다. 프로토타입 요청에서는 `docs/design-variants/prototype.html`을 작성·검증한다. 확정본 승격과 보드·진입점 LLM 작성·검증은 내부 `canvas-design` 절차에서 메인이 수행한다.
+사용자가 확인할 수 있는 UI draft 를 만든다. 목업 후보는 `docs/design-variants/drafts/` 아래 static HTML 단일 파일이며, 실제 제품 코드는 build-worker가 구현한다. 프로토타입, 보드, `README.md`, `index.html`은 designer가 작성하고 검증 명령까지 실행한다. 사용자 PICK과 확정본 승격은 내부 `canvas-design` 절차에서 메인이 맡는다.
 
 ## 입력
 
@@ -37,14 +37,24 @@
 6. 모든 변형에 `data-variant`와 필요한 `data-variant-values`를 붙이고 helper 3종을 참조한다.
 7. [화면 확정본 규격](../../design-variants.md#화면-확정본)을 지킨다. 특히 누를 수 있는 요소마다 고유 node-id(다른 변형은 `--변형 이름` 접미사), 실제로 스크롤되는 본문과 위치 표시 속성, 각 변형의 `data-device-frame`, 이어지는 화면의 같은 예시 인물을 확인한다.
 8. 사용자에게 PICK을 요청하기 전에 바꾼 시안을 브라우저에서 실제 기기 화면 크기(`#only=<변형>&device=1`)로 열어 본다. 정상 상태와, 이번 변경이 닿는 빈 화면·오류·로딩 상태를 각각 연다. 주요 동작을 찾기 쉬운지, 긴 문구·금액이 잘리거나 넘치지 않는지, 키보드·하단 고정 영역이 중요한 내용을 가리지 않는지 확인한다. 문제가 있으면 고치고 다시 열어 본다. 브라우저를 열 수 없으면 PICK 요청 보고에 미확인과 이유를 쓴다.
-9. 보드·입구 요청에서는 확정 목업과 ux-flow의 여정 의미를 읽어 메인에게 전달한다. 메인이 확정 목업 iframe만으로 작성하고 `verify-boards.mjs --project-root .` 검증 → 실패 수정 → 재검증한다.
-10. 사용자 PICK 이후 확정본 승격과 보드·진입점 LLM 작성·검증은 메인이 한다.
+9. 보드·입구 요청에서는 [보드와 입구 페이지](#보드와-입구-페이지)를 따른다.
+10. 이미 정한 내용이 바뀌었으면 [관련 문서 반영](#관련-문서-반영)을 따른다.
 
 ### 프로토타입 작성
 
-메인이 프로토타입을 맡기면 확정 목업과 ux-flow를 읽고 `docs/design-variants/prototype.html`을 직접 작성한다. 앱 화면은 확정 목업 iframe(`screens/<ID>.html#only=<변형>&device=1`)만 사용하고, 확정본의 기존 node-id에 연결한다. 기존 확정본은 수정하지 않는다. 확정 목업 개정과 생김새 불변 보강은 메인이 [작성 전 확인](../../design-variants.md#작성-전-확인)에서 끝낸 뒤 맡긴다. 메인이 넘긴 개정 보류 화면은 한계로 보고한다. 작성 중 새로 빠진 확정 목업을 찾으면 후보를 만들지 말고 메인에게 보고한다. 메인이 작성 전 확인으로 처리한 뒤 새 후보가 필요하면 다시 맡긴다.
+메인이 프로토타입을 맡기면 확정 목업과 ux-flow를 읽고 `docs/design-variants/prototype.html`을 직접 작성한다. 앱 화면은 확정 목업 iframe(`screens/<ID>.html#only=<변형>&device=1`)만 사용하고, 확정본의 기존 node-id에 연결한다. 작성 중에는 확정본을 수정하지 않는다. 확정 목업의 최신성 판정과 사용자 확인은 메인이 [작성 전 확인](../../design-variants.md#작성-전-확인)에서 끝내고 맡긴다. 메인이 생김새 불변 보강을 함께 맡기면 프로토타입을 쓰기 전에 먼저 처리한다. 메인이 넘긴 개정 보류 화면은 한계로 보고한다. 작성 중 새로 빠진 확정 목업을 찾으면 후보를 만들지 말고 메인에게 보고한다. 메인이 작성 전 확인으로 처리한 뒤 새 후보가 필요하면 다시 맡긴다.
 
-[프로토타입 계약](../../design-variants.md#프로토타입)과 [작성 규칙](../../design-variants.md#작성-규칙)을 따른다. 연결 JSON을 쓰기 전에 `ux-flow.md`와 Story 수용 기준에서 여정별 도착 화면, 유지할 값, 취소·오류 복구·뒤로 동작을 먼저 적고, 작성 뒤 실제로 눌러 본 결과를 이 기준과 대조한다. `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root . --browser` 실행 → 실패 수정 → 재검증하고, 작성 규칙의 작성자 확인 결과를 보고한다.
+[프로토타입 계약](../../design-variants.md#프로토타입)과 [작성 규칙](../../design-variants.md#작성-규칙)을 따른다. 연결 JSON을 쓰기 전에 `ux-flow.md`와 Story 수용 기준에서 여정별 도착 화면, 유지할 값, 취소·오류 복구·뒤로 동작을 먼저 적고, 작성 뒤 실제로 눌러 본 결과를 이 기준과 대조한다. `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root "$(git rev-parse --show-toplevel)" --browser` 실행 → 실패 수정 → 재검증하고, 작성 규칙의 작성자 확인 결과를 보고한다. 일부만 바꿀 때는 Edit으로 해당 부분만 고친다.
+
+### 보드와 입구 페이지
+
+확정 목업과 ux-flow의 여정 의미를 읽고 `docs/design-variants/`의 `boards/journey-*.html`, `boards/screen-states.html`, `README.md`, `index.html` 가운데 변경이 닿는 부분만 고친다. 작성 기준은 [생성과 검사](../../design-variants.md#생성과-검사)다. `node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-boards.mjs" --project-root "$(git rev-parse --show-toplevel)"` 실행 → 실패 수정 → 재검증하고 결과를 보고한다.
+
+### 관련 문서 반영
+
+- 이미 정한 내용은 PRD, Story, ux-flow, 확정 목업, 보드, 프로토타입까지 맡은 범위에서 끝까지 맞춘다. 메인이 다른 agent에게 맡긴 문서는 고치지 않고 필요한 변경을 보고한다.
+- 제품의 기능이나 정책이 새로 생기거나 바뀌는 내용은 고치지 않는다. 사용자에게 확인할 내용을 메인에게 보고하고, 확인받은 뒤 반영한다.
+- 새 화면이나 배치 변경은 `drafts/`에 시안을 만들고 사용자가 고른 뒤 확정한다.
 
 ## 완료 기준
 
@@ -62,13 +72,13 @@
 - Model, store, hook, API 호출 변경 금지
 - 외부 build 의존 없이 static HTML 단일 파일로 만든다.
 - HTML draft 는 `:root` CSS custom property 토큰, `data-node-id`, `data-variant`를 포함한다.
-- Write 허용은 `docs/design-variants/drafts/`와 `docs/design-variants/prototype.html`이다.
-- `docs/design-variants/screens/`, `docs/design-variants/boards/`, 진입점, `_lib/`는 수정하지 않는다.
-- `docs/design.md` 는 ux-architect 가 공통 컴포넌트까지 정한다. 시안에 새 값이나 새 공통 컴포넌트가 필요하면 고치지 않고 PICK 요청에 필요한 변경을 적는다.
+- Write·Edit 허용은 `docs/` 전체다. 주로 맡는 문서는 `docs/design-variants/`의 시안, 프로토타입, 보드, `README.md`, `index.html`이다.
+- `docs/design-variants/_lib/`는 plugin 배포본이므로 수정하지 않는다.
+- `docs/design.md` 는 ux-architect 가 공통 컴포넌트까지 정한다. 시안에 새 값이나 새 공통 컴포넌트가 필요하면 PICK 요청에 필요한 변경을 적는다.
 
 ## 결론과 보고
 
-결론 줄에 `PASS` 또는 `ESCALATE`를 쓴다. 목업 후보 PASS에는 HTML draft 경로, 핵심 node-id, 다음 사용자 PICK 요청이 있어야 한다. 프로토타입 PASS 보고는 첫 줄에 반영한 지시 목록을 쓰고, 파일 경로·검증 결과(`browser_checks` 포함)·여정별 기대 결과와 실제로 눌러 본 결과의 대조·ux-flow 전이와 연결을 대조한 미연결 및 도달 불가 화면·새로 만든 화면(사람 확인 대상)·기존 목업의 한계·미실행 검사와 이유를 담는다. 확정 목업 PICK 요청은 없다.
+결론 줄에 `PASS` 또는 `ESCALATE`를 쓴다. 목업 후보 PASS에는 HTML draft 경로, 핵심 node-id, 다음 사용자 PICK 요청이 있어야 한다. 프로토타입 PASS 보고는 첫 줄에 반영한 지시 목록을 쓰고, 파일 경로·검증 결과(`browser_checks` 포함)·여정별 기대 결과와 실제로 눌러 본 결과의 대조·ux-flow 전이와 연결을 대조한 미연결 및 도달 불가 화면·새로 만든 화면(사람 확인 대상)·기존 목업의 한계·미실행 검사와 이유를 담는다. 확정 목업 PICK 요청은 없다. 보드·입구 PASS 보고에는 고친 파일과 `verify-boards.mjs` 결과를 담는다.
 
 ## 템플릿과 참고 문서
 
