@@ -2,7 +2,7 @@
 
 > dcNess self 전용 문서다. plug-in 배포물이 아니다.
 > `harness/` 안의 Python 모듈이 서로를 어떻게 import 하는지와, 바깥 디렉터리가 `harness/` 를 어떻게 호출하는지 적는다.
-> 기준 커밋은 `04b4d511` 이다. 요약은 [`harness/CLAUDE.md`의 의존 관계 절](../../harness/CLAUDE.md)에 있다.
+> 기준 커밋은 `04b4d511`이며, 파일명 검사 훅 제거와 관련된 항목은 `18390c3d` 기준입니다. 요약은 [`harness/CLAUDE.md`의 의존 관계 절](../../harness/CLAUDE.md)에 있다.
 
 ## 읽는 방법
 
@@ -21,7 +21,7 @@ flowchart TD
   subgraph guard["보호 장치"]
     hooks["hooks.py"]
     boundary["agent_boundary.py"]
-    tdd["tdd_hooks.py"]
+    worktree["worktree_files.py"]
     guard_core["guard_core.py"]
     telemetry["guard_telemetry.py"]
   end
@@ -54,7 +54,7 @@ flowchart TD
   hooks --> conclusion
   cli --> conclusion
   hooks_sh --> hooks
-  hooks_sh --> tdd
+  hooks_sh --> worktree
   wrappers --> session
   wrappers --> story
   wrappers --> journey
@@ -64,8 +64,7 @@ flowchart TD
   hooks --> telemetry
   hooks --> cli
   hooks --> session
-  tdd --> boundary
-  tdd --> guard_core
+  worktree --> session
   boundary --> wave
   boundary --> activation
   telemetry --> session
@@ -99,15 +98,13 @@ flowchart TD
 
 | 호출하는 곳 | 호출 대상 |
 |---|---|
-| `hooks/*.sh` (`tdd-guard.sh` 제외) | `harness.hooks`, `harness.session_state` |
-| `hooks/tdd-guard.sh` | `harness.tdd_hooks`, `harness.agent_boundary`, `harness.guard_telemetry`, `harness.session_state`, `harness.session_state_fail_open` |
+| `hooks/*.sh` | `harness.hooks`, `harness.session_state` |
 | `hooks/worktree-files.sh`, `hooks/session-start.sh`, `scripts/hooks/post-checkout` | `harness.worktree_files` |
 | `scripts/dcness-helper` | `harness.session_state` |
 | `scripts/dcness-implementation-chain` | `harness.agent_routing`, `harness.provider_failure_cache`, `harness.report_conclusion`, `harness.session_state`, `harness.story_runner` |
 | `scripts/dcness-story-runner` | `harness.story_runner` |
 | `scripts/dcness-product-journey` | `harness.product_journey` |
 | `scripts/dcness-review` | `harness.run_review` |
-| `scripts/dcness-tdd-hooks` | `harness.tdd_hooks` |
 | `scripts/dcness-ci-workflows` | `harness.ci_workflows` |
 | `scripts/dcness-context-docs` | `harness.context_docs` |
 | `scripts/dcness-codex-permission` | `harness.codex_sandbox_permission` |
@@ -121,15 +118,15 @@ flowchart TD
 
 | 모듈 | 줄 수 | import 받는 수 | import 하는 모듈 |
 |---|---|---|---|
-| `session_state.py` | 2247 | 10 | `agent_names`, `ledger`, `parallel_wave`, `report_conclusion`, `run_review`, `session_state_cli`, `story_runner` |
+| `session_state.py` | 2280 | 11 | `agent_names`, `ledger`, `parallel_wave`, `report_conclusion`, `run_review`, `session_state_cli`, `story_runner` |
 | `ledger.py` | 451 | 8 | `report_conclusion`, `session_state` |
 | `run_review.py` | 1768 | 5 | `agent_boundary`, `agent_names`, `context_docs`, `efficiency.analyze_sessions`, `ledger`, `report_conclusion`, `session_state`, `session_state_fail_open`, `story_runner` |
 | `agent_names.py` | 28 | 6 | - |
 | `parallel_wave.py` | 815 | 5 | - |
-| `agent_boundary.py` | 1947 | 5 | `parallel_wave`, `session_state_activation` |
+| `agent_boundary.py` | 2256 | 5 | `parallel_wave`, `session_state_activation` |
 | `session_state_activation.py` | 133 | 4 | `session_state` |
-| `session_state_fail_open.py` | 194 | 4 | - |
-| `guard_core.py` | 108 | 3 | `agent_names` |
+| `session_state_fail_open.py` | 194 | 3 | - |
+| `guard_core.py` | 108 | 2 | `agent_names` |
 | `report_conclusion.py` | 67 | 6 | - |
 | `signal_io.py` | 263 | 3 | - |
 | `agent_routing.py` | 471 | 2 | - |
@@ -138,9 +135,8 @@ flowchart TD
 | `prev_tasks.py` | 102 | 3 | `session_state_activation` |
 | `product_journey.py` | 2430 | 2 | `epic_outcome` |
 | `session_state_cli.py` | 1414 | 2 | `agent_names`, `agent_routing`, `boundary_suggestions`, `chain_view`, `design_run_records`, `ledger`, `mockup_node_check`, `parallel_wave`, `prev_tasks`, `session_state`, `session_state_cli_finalize`, `session_state_cli_wave`, `signal_io` |
-| `tdd_hooks.py` | 1465 | 2 | `agent_boundary`, `guard_core`, `session_state_fail_open` |
 | `wave_board.py` | 380 | 2 | - |
-| `worktree_files.py` | 248 | 3 | - |
+| `worktree_files.py` | 331 | 2 | `session_state` |
 | `agent_effectiveness.py` | 690 | 1 | - |
 | `benchmark_aggregate.py` | 483 | 1 | `ledger`, `run_review` |
 | `boundary_suggestions.py` | 296 | 1 | `agent_boundary` |
@@ -156,8 +152,8 @@ flowchart TD
 | `session_state_cli_wave.py` | 331 | 1 | `merge_lock`, `parallel_wave`, `session_state`, `wave_board` |
 | `story_runner.py` | 562 | 2 | `parallel_wave`, `prev_tasks`, `provider_failure_cache` |
 | `local_checks.py` | 161 | 0 | - |
-| `ci_workflows.py` | 210 | 0 | `tdd_hooks` |
+| `ci_workflows.py` | 266 | 1 | - |
 | `codex_sandbox_permission.py` | 675 | 0 | `report_conclusion`, `session_state` |
 | `hooks.py` | 2092 | 0 | `agent_boundary`, `agent_names`, `guard_core`, `guard_telemetry`, `ledger`, `local_check_guard`, `pr_precheck`, `prev_tasks`, `report_conclusion`, `session_state`, `session_state_activation`, `session_state_cli`, `session_state_fail_open`, `signal_io` |
 | `outcome_scorecard.py` | 721 | 0 | `agent_effectiveness`, `benchmark_aggregate`, `ledger`, `product_journey`, `run_review` |
-| `session_state_status.py` | 530 | 0 | `agent_routing`, `context_docs`, `session_state_activation`, `session_state_fail_open`, `tdd_hooks` |
+| `session_state_status.py` | 509 | 0 | `agent_routing`, `context_docs`, `session_state_activation`, `session_state_fail_open`, `worktree_files` |
