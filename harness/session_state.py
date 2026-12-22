@@ -1394,24 +1394,15 @@ def impl_scope_paths_for_run(
 ) -> tuple[str, ...]:
     """Return normalized `### 수정 허용` paths for the active impl run.
 
-    Missing or stale plans intentionally yield no extra authority. If a task
-    mixes exact paths with ambiguous prose, only the exact parsed paths are
-    reused; ambiguity never widens authority.
+    Launch checks the entire list before starting the worker. At write time
+    we re-read only explicit paths, so missing or unreadable entries give
+    no additional authority.
     """
-    doc = _run_design_doc_path(session_id, run_id, base_dir=base_dir)
-    if doc is None or not doc.is_file():
+    try:
+        slot = _slot_for_run(session_id, run_id, base_dir=base_dir)
+    except (OSError, ValueError):
         return ()
-    docs = [doc]
-    current = _slot_for_run(session_id, run_id, base_dir=base_dir).get("current_step")
-    if isinstance(current, dict) and current.get("agent") == "build-worker":
-        # 수렴은 chain 전체 story 의 여정 배관을, 모든 task 완료 뒤 마감 rework 는 base..tip
-        # 전체를 본 holistic validator finding 을 고치므로 chain task 의 설계 승인 경로를 합친다.
-        # chain 이 step 에 기록한 state 만 읽고, 기록이 없으면 넓히지 않는다.
-        chain_state = current.get("chain_state")
-        if isinstance(chain_state, str) and chain_state:
-            state_path = Path(chain_state)
-            if current.get("mode") == "JOURNEY_CONVERGENCE" or _chain_done(state_path):
-                docs = _chain_task_docs(doc, state_path) or docs
+    docs = _impl_scope_docs(slot, slot.get("current_step"))
     from harness.parallel_wave import parse_impl_task
 
     paths: set[str] = set()
@@ -1421,6 +1412,33 @@ def impl_scope_paths_for_run(
         except (OSError, ValueError):
             continue
     return tuple(sorted(paths))
+
+
+def _impl_scope_docs(slot: Dict[str, Any], step: Any) -> list[Path]:
+    """Use the same task documents at launch and when checking writes."""
+    name = slot.get("design_doc")
+    if not isinstance(name, str) or not name:
+        return []
+    doc = Path(name)
+    if not doc.is_file():
+        return []
+    if isinstance(step, dict) and step.get("agent") == "build-worker":
+        chain = step.get("chain_state")
+        if isinstance(chain, str) and chain:
+            if step.get("mode") == "JOURNEY_CONVERGENCE" or _chain_done(Path(chain)):
+                return _chain_task_docs(doc, Path(chain)) or [doc]
+    return [doc]
+
+
+def worker_scope_error(slot: Dict[str, Any], step: Any) -> Optional[str]:
+    from harness.parallel_wave import parse_impl_task
+
+    for doc in _impl_scope_docs(slot, step):
+        try:
+            parse_impl_task(doc, check_scope=True)
+        except (OSError, ValueError) as exc:
+            return str(exc)
+    return None
 
 
 def _chain_done(state_path: Path) -> bool:
@@ -1539,6 +1557,7 @@ def evaluate_order_gate_for_step(
     mode: Optional[str] = None,
     *,
     base_dir: Optional[Path] = None,
+    chain_state: Optional[str] = None,
     candidate_head: Optional[str] = None,
     candidate_tree: Optional[str] = None,
     candidate_root: Optional[str] = None,
@@ -1661,6 +1680,11 @@ def evaluate_order_gate_for_step(
                 "시작할 때 `begin-run impl --design-doc <설계문서>` 를 기록하세요. "
                 "명시적 direct 구현 경로라면 `begin-run impl --lane lite` 로 시작하세요."
             )
+        current = slot.get("current_step")
+        if (not chain_state and isinstance(current, dict)
+                and current.get("agent") == norm_agent and current.get("mode") == mode):
+            return worker_scope_error(slot, current)
+        return worker_scope_error(slot, {"agent": norm_agent, "mode": mode, "chain_state": chain_state})
     return None
 
 

@@ -295,15 +295,13 @@ def _scope_inherent_high_risk(scope_paths: Iterable[str]) -> bool:
 
 
 def _is_path_like(token: str) -> bool:
-    """repo-relative 파일/디렉토리 경로처럼 보이는 단일 토큰인가.
-
-    leading `.` 허용 — `./src/a.py`(상대), `.github/workflows/ci.yml`(dot-dir),
-    `.env`(dotfile) 같은 흔한 경로가 ambiguous 로 오판돼 직렬 강등되지 않게 (#636 F14).
-    bare `.`·`..`·`...` 는 `/` 도 확장자도 없어 아래 조건에서 걸러진다.
-    """
-    if not re.fullmatch(r"[A-Za-z0-9_.][A-Za-z0-9_./*-]*", token):
-        return False
-    return ("/" in token) or bool(re.search(r"\.[A-Za-z0-9]+$", token))
+    """Single relative path, including extensionless files and route segments."""
+    parts = token.removesuffix("/").split("/")
+    return bool(re.match(r"[\w.$+@(*\[]", token)) and all(
+        part not in {".", "..", "..."}
+        and re.fullmatch(r"[\w.$+@*\[\]-]+|\([\w.-]+\)", part)
+        for part in parts
+    )
 
 
 def _normalize_path(token: str) -> str:
@@ -314,62 +312,85 @@ def _normalize_path(token: str) -> str:
     return t
 
 
-def _parse_scope(text: str) -> tuple[frozenset[str], bool]:
-    """`### 수정 허용` 섹션을 파일 경로 집합으로. (paths, ambiguous) 반환.
-
-    엄격 규칙(정책 §3 "자유 서술 금지"): bullet 내용이 **단일 path-like 토큰**일
-    때만 경로로 인정. 빈 bullet / 다중 토큰 / 산문 → ambiguous=True (직렬 강등).
-    섹션/경로 부재도 ambiguous.
-    """
-    lines = text.splitlines()
-    start = None
-    for i, line in enumerate(lines):
-        if re.match(r"^###\s+수정\s*허용\s*$", line.strip()):
-            start = i
-            break
-    if start is None:
-        return frozenset(), True  # 섹션 부재 → 미상
-
-    paths: list[str] = []
-    has_nonpath = False
-    for j in range(start + 1, len(lines)):
-        s = lines[j].strip()
-        if re.match(r"^#{2,4}\s", s):
-            break  # 다음 헤더
-        if s == "":
-            continue
-        if s.startswith(">"):  # blockquote 안내문 무시
-            continue
-        if not s.startswith("-"):
-            # bullet 아닌 자유서술 prose → 정규화 안 됨 → 미상(직렬) (#636 codex F7)
-            has_nonpath = True
-            continue
-        # inline 주석 strip — depends_on 파싱과 일관 (`- src/a.py  # 핸들러` 허용).
-        token = _strip_inline_comment(s[1:]).strip()
-        if token.startswith("`") and token.endswith("`") and len(token) >= 2:
-            token = token[1:-1].strip()
-        parts = token.split()
-        if len(parts) == 1 and _is_path_like(parts[0]):
-            paths.append(_normalize_path(parts[0]))
-        else:
-            has_nonpath = True  # 빈/산문/다중토큰 bullet
-
-    if not paths:
-        return frozenset(), True
-    return frozenset(paths), has_nonpath
-
-
-def _clean_scope_bullet_path(stripped_line: str) -> Optional[str]:
-    """Return path when one bullet already satisfies the parser contract."""
-    if not stripped_line.startswith("-"):
+def _scope_bullet_path(line: str, *, allow_note: bool = True) -> Optional[str]:
+    """Only an explicit path, optionally followed by one explanatory note."""
+    if not line.startswith("-"):
         return None
-    token = _strip_inline_comment(stripped_line[1:]).strip()
-    if token.startswith("`") and token.endswith("`") and len(token) >= 2:
-        token = token[1:-1].strip()
-    parts = token.split()
-    if len(parts) == 1 and _is_path_like(parts[0]):
-        return _normalize_path(parts[0])
-    return None
+    match = re.fullmatch(
+        r"(`[^`]+`|[^\s`#]+)(?:\s+\(([^()]+)\))?\s*(?:#.*)?", line[1:].strip()
+    )
+    if not match:
+        return None
+    path, note = match.groups()
+    raw = path.strip("`")
+    token = _normalize_path(raw)
+    if not _is_path_like(token) or raw.startswith("*"):
+        return None
+    # A second path may be an alternative or an exclusion. Never drop it.
+    if note:
+        # A numeric version is not a filename; keep tokens like name.001 intact.
+        words = re.sub(r"(?<![\w.])[vV]?\d+(?:\.\d+)+", "", note)
+        # A reference below the granted directory must never be discarded
+        # as prose. Only isolated word pairs can be ordinary Korean text.
+        if token.endswith("/") and token in note:
+            return None
+        words = re.sub(r"(?<![\w/])[가-힣]+/[가-힣]+(?![\w/])", "", words)
+        if not allow_note or re.search(r"[`\\*/]|\.[\w-]+", words):
+            return None
+        # The scope format cannot express exceptions. Never normalize a
+        # restriction into an unrestricted directory or glob.
+        broad = token.endswith("/") or "*" in token
+        if broad and re.fullmatch(r".+\s+제외|(?:except|excluding|without)\s+.+", note.strip(), re.I):
+            return None
+    # Scope must survive creation and deletion. Disambiguate extensionless
+    # root files from bare prose by syntax alone, never by filesystem state.
+    if not any(mark in path for mark in ("/", ".", "`")):
+        return None
+    return token
+
+
+def _scope_rows(lines: list[str]) -> Iterable[tuple[int, Optional[str]]]:
+    """Yield line indexes and entries; None marks a new scope heading."""
+    in_scope = False
+    for index, line in enumerate(lines):
+        item = line.strip()
+        if re.fullmatch(r"#{2,3}\s+수정\s*허용", item):
+            in_scope = True
+            yield index, None
+        elif re.match(r"^#{2,6}\s", item):
+            in_scope = False
+        elif in_scope and item and not item.startswith((">", "#")):
+            if not re.fullmatch(r"-{3,}", item):
+                yield index, item
+
+
+def _parse_scope(text: str, doc: Path, strict: bool) -> tuple[frozenset[str], bool]:
+    """Planning falls back to serial. At launch, identify unreadable scope entries."""
+    paths: set[str] = set()
+    heading = 0
+    ambiguous = False
+    for index, item in _scope_rows(text.splitlines()):
+        number = index + 1
+        if item is None:
+            if heading:
+                if strict:
+                    raise ValueError(f"{doc}:{number} 수정 허용 목록이 중복됐습니다.")
+                return frozenset(), True
+            heading = number
+            continue
+        path = _scope_bullet_path(item)
+        if path:
+            paths.add(path)
+        elif strict:
+            raise ValueError(
+                f"{doc}:{number} 수정 허용 경로를 확인할 수 없습니다. "
+                "한 줄에 경로 하나만 적고 경로로 오인할 수 있는 설명은 # 뒤에 적으세요."
+            )
+        else:
+            ambiguous = True
+    if strict and heading and not paths:
+        raise ValueError(f"{doc}:{heading} 수정 허용 목록이 비어 있습니다.")
+    return frozenset(paths), ambiguous or not paths
 
 
 def _single_path_candidate(raw_bullet: str) -> Optional[str]:
@@ -379,19 +400,11 @@ def _single_path_candidate(raw_bullet: str) -> Optional[str]:
     `**합성**: src/synth.py` or `src/synth.py (TTS)`.
     Bullets with zero or multiple path candidates stay unresolved.
     """
-    token = _strip_inline_comment(raw_bullet).strip()
-    if not token or token == "-":  # nosec B105
-        return None
-    token = token.replace("**", "").replace("__", "").replace("`", "")
-    token = re.sub(r"\([^)]*\)", " ", token)
-    token = token.replace(",", " ")
-    candidates: list[str] = []
-    for part in token.split():
-        cand = part.strip().strip(":;,.[]{}")
-        if _is_path_like(cand):
-            candidates.append(_normalize_path(cand))
-    unique = list(dict.fromkeys(candidates))
-    return unique[0] if len(unique) == 1 else None
+    # Only the design-time normalizer may remove a leading label. It must
+    # never extract a path from arbitrary prose or rewrite the path itself.
+    item = re.sub(r"^\s*(?:\*\*)?[\w -]+(?:\*\*:|:\*\*|:)\s+", "", raw_bullet, count=1)
+    item = re.sub(r"^\s*\*\*([^*]+)\*\*(?=\s|$)", r"\1", item)
+    return _scope_bullet_path("- " + item.strip())
 
 
 def normalize_scope_text(text: str) -> tuple[str, list[dict]]:
@@ -404,24 +417,20 @@ def normalize_scope_text(text: str) -> tuple[str, list[dict]]:
     lines = text.splitlines()
     out = list(lines)
     changes: list[dict] = []
-    in_scope = False
-    for idx, raw in enumerate(lines):
-        stripped = raw.strip()
-        if re.match(r"^###\s+수정\s*허용\s*$", stripped):
-            in_scope = True
+    for idx, stripped in _scope_rows(lines):
+        if stripped is None or not stripped.startswith("-"):
             continue
-        if in_scope and re.match(r"^#{2,4}\s", stripped):
-            in_scope = False
-        if not in_scope or not stripped or stripped.startswith(">"):
-            continue
-        if not stripped.startswith("-"):
-            continue
-        if _clean_scope_bullet_path(stripped) is not None:
+        raw = lines[idx]
+        if _scope_bullet_path(stripped, allow_note=False) is not None:
             continue
         candidate = _single_path_candidate(stripped[1:])
         if not candidate:
             continue
         indent = raw[: len(raw) - len(raw.lstrip())]
+        if candidate.startswith("*"):
+            candidate = "./" + candidate
+        elif "/" not in candidate and "." not in candidate:
+            candidate = f"`{candidate}`"
         replacement = f"{indent}- {candidate}"
         if replacement != raw:
             out[idx] = replacement
@@ -463,13 +472,13 @@ def normalize_scope_paths(raw_paths: list[str]) -> dict:
     }
 
 
-def parse_impl_task(path: str | Path) -> ImplTask:
+def parse_impl_task(path: str | Path, *, check_scope: bool = False) -> ImplTask:
     """impl task 파일을 ImplTask 로 파싱."""
     p = Path(path)
     text = p.read_text(encoding="utf-8")
     fm_lines = _extract_frontmatter_lines(text)
     depends_on = _parse_depends_on(fm_lines)
-    scope_paths, scope_ambiguous = _parse_scope(text)
+    scope_paths, scope_ambiguous = _parse_scope(text, p, check_scope)
     force_serial = (
         _parse_parallel_marker(fm_lines)
         or _scope_inherent_high_risk(scope_paths)
@@ -491,7 +500,7 @@ def _has_glob(p: str) -> bool:
     return "*" in p or "?" in p or "[" in p
 
 
-def _glob_to_regex(pattern: str) -> str:
+def _glob_to_regex(pattern: str, *, char_classes: bool = True) -> str:
     """glob → regex. `*` 는 path segment 안에서만(`/` 안 넘음), `**` 는 `/` 넘음."""
     out: list[str] = []
     i = 0
@@ -516,7 +525,7 @@ def _glob_to_regex(pattern: str) -> str:
             out.append("[^/]")
             i += 1
             continue
-        if ch == "[":
+        if ch == "[" and char_classes:
             # char class `[abc]` / `[!abc]`(negation) — _has_glob 가 `[` 를 glob 으로
             # 인식하므로 리터럴로 두면 비일관. 닫는 `]` 까지 regex char class 로 옮긴다.
             j = i + 1
@@ -541,7 +550,7 @@ def _glob_to_regex(pattern: str) -> str:
     return "".join(out)
 
 
-def scope_path_matches(path: str, pattern: str) -> bool:
+def scope_path_matches(path: str, pattern: str, *, char_classes: bool = True) -> bool:
     """구체 path 가 glob pattern 에 full-match (segment-aware). glob 없으면 정확 비교.
 
     `fnmatch` 와 달리 `*` 가 `/` 를 넘지 않는다 — `src/*.py` 는 `src/a.py` 만 매치하고
@@ -551,15 +560,15 @@ def scope_path_matches(path: str, pattern: str) -> bool:
     if not _has_glob(pattern):
         return path == pattern
     try:
-        return re.fullmatch(_glob_to_regex(pattern), path) is not None
+        return re.fullmatch(_glob_to_regex(pattern, char_classes=char_classes), path) is not None
     except re.error:
         return path == pattern  # 깨진 패턴 → 리터럴 비교 (안전)
 
 
 def _glob_dir_prefix(p: str) -> str:
-    """glob pattern 의 첫 `*`/`?`/`[` 이전 정적 디렉토리 prefix (trailing `/` 포함)."""
+    """glob pattern 의 첫 `*`/`?` 이전 정적 디렉토리 prefix (trailing `/` 포함)."""
     idx = len(p)
-    for ch in ("*", "?", "["):
+    for ch in ("*", "?"):
         j = p.find(ch)
         if j >= 0:
             idx = min(idx, j)
@@ -574,11 +583,18 @@ def _paths_overlap(a: str, b: str) -> bool:
         return True
     if b.startswith(a.rstrip("/") + "/") or a.startswith(b.rstrip("/") + "/"):
         return True
-    a_glob, b_glob = _has_glob(a), _has_glob(b)
+    # Directory grants cover all descendants. Compare them as recursive
+    # globs when the other side may contain a wildcard directory segment.
+    if a.endswith("/"):
+        a += "**"
+    if b.endswith("/"):
+        b += "**"
+    a_glob = "*" in a or "?" in a
+    b_glob = "*" in b or "?" in b
     if a_glob and not b_glob:
-        return scope_path_matches(b, a)
+        return scope_path_matches(b, a, char_classes=False)
     if b_glob and not a_glob:
-        return scope_path_matches(a, b)
+        return scope_path_matches(a, b, char_classes=False)
     if a_glob and b_glob:
         # glob-vs-glob: 정적 디렉토리 prefix 가 nested/equal 이면 보수적으로 충돌 가정.
         pa, pb = _glob_dir_prefix(a), _glob_dir_prefix(b)

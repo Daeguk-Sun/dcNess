@@ -24,8 +24,9 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = "Daeguk-Sun/dcNess"
 STATE = DEFAULT_PROJECTS_FILE.parent / "daily-review"
 NONE = "결론: 없음"
-RUN = re.compile(r"(?<![A-Za-z0-9_])run-[0-9a-f]{8}(?![A-Za-z0-9_])")
+RUN = re.compile(r"(?<![A-Za-z0-9])run-[0-9a-f]{8}(?![A-Za-z0-9])")
 PRIVATE = re.compile(
+    r"[\w.$@+\[\]()-]+/(?:[\w.$@+\[\]()-]+/)*[\w.$@+\[\]()-]+\.[a-z0-9]+|"
     r"(?<![\w-])--[a-z0-9][\w-]*(?:=|[ \t]+(?=[a-z0-9_./'\"]+))|"
     r"(?:passw(?:or)?d|passphrase|secret|credential|api[_ -]?key|access[_ -]?key|authorization|비밀번호|비밀키)|"
     r"""(?:token|auth|cookie)['"\s]*[:=]|"""
@@ -91,7 +92,7 @@ def conversation(session, events, out):
         return
 
 
-def collect(projects, seen, folder):
+def collect(projects, seen, folder, private):
     inputs = {}
     failed = False
     run_ids = set()
@@ -107,7 +108,7 @@ def collect(projects, seen, folder):
             if run.name in run_ids:
                 raise ValueError("실행 번호가 겹쳐 원문을 구분할 수 없습니다.")
             try:
-                item = collect_run(log, session, seen, out)
+                item = collect_run(log, session, seen, out, private)
             except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
                 # One incomplete project must not stall the other projects.
                 if out.exists():
@@ -134,7 +135,68 @@ def collect(projects, seen, folder):
     return inputs
 
 
-def collect_run(log, session, seen, out):
+def worker_block_evidence(events):
+    """Only publish fixed descriptions, never ledger reasons, paths or log values."""
+    active = None
+    blocked = None
+    notes = []
+    for row in events:
+        event = row.get("event")
+        if event == "run_finished":
+            break
+        if event == "step_started":
+            active = row
+            blocked = None
+        elif event in ("step_completed", "step_aborted"):
+            active = None
+        elif event == "blocked" and row.get("category") == "worker_boundary":
+            # Only a new boundary block replaces the pending boundary decision.
+            blocked = None
+            if (active and active.get("agent") == row.get("agent") == "build-worker"
+                    and active.get("mode") == row.get("mode")):
+                notes.append("수정 범위 검사에서 구현 작업이 차단됐습니다.")
+                blocked = row
+        elif event == "boundary_block_accepted" and blocked:
+            if all(row.get(f"blocked_{k}") == blocked.get(k)
+                   for k in ("agent", "mode", "provider", "raw_log", "reason")):
+                notes[-1] += " 이후 차단된 결과를 수용했습니다."
+                blocked = None
+    return notes
+
+
+def private_block_values(text):
+    """Keep the worker's path and reason local, even when quoted separately."""
+    for line in text.casefold().splitlines():
+        if not line.strip():
+            continue
+        yield line.strip()
+        path, sep, detail = line.partition(": ")
+        if sep and path.strip() and detail.strip():
+            yield path.strip()
+            name = Path(path.strip()).name
+            if name:
+                yield name
+            yield detail.strip()
+
+
+def worker_log_violations(log):
+    """Both worker wrappers append path: reason lines at the end of the log.
+    The provider can quote earlier attempts, so only keep the final section.
+    """
+    details = None
+    with log.open(errors="replace") as stream:
+        for line in stream:
+            if line.strip() == "----- MUTATION-TIME BOUNDARY GUARD -----":
+                details = set()
+            elif details is not None and line.strip():
+                if ": " in line:
+                    details.update(private_block_values(line))
+                else:
+                    details = None
+    return details or set()
+
+
+def collect_run(log, session, seen, out, private):
     run = log.parent
     if log.resolve() != log:
         raise ValueError("연결된 실행 경로는 사용할 수 없습니다.")
@@ -149,7 +211,13 @@ def collect_run(log, session, seen, out):
         return None
     out.mkdir(parents=True)
     (out / log.name).write_bytes(blob)
-    evidence = []
+    for row in events:
+        if row.get("event") in ("blocked", "boundary_block_accepted"):
+            for field in ("reason", "blocked_reason", "raw_log", "blocked_raw_log"):
+                value = row.get(field)
+                if isinstance(value, str):
+                    private.update(private_block_values(value))
+    evidence = worker_block_evidence(events)
     for row in events:
         if row.get("event") != "step_completed":
             continue
@@ -175,7 +243,12 @@ def collect_run(log, session, seen, out):
     logs = run / "headless-logs"
     if logs.is_dir() and not logs.is_symlink():
         for source in logs.glob("*.log"):
-            copy_file(source, out / source.name)
+            target = out / source.name
+            copy_file(source, target)
+            # The chain records one generic reason. Every attempt's actual
+            # violations are in the worker log, not just the last attempt.
+            # A successful retry can leave no block event in the ledger.
+            private.update(worker_log_violations(target))
     conversation(session, events, out)
     return key, evidence
 
@@ -217,28 +290,36 @@ def title_key(title):
     return digest(re.sub(r"\W+", "", title.casefold()).encode())
 
 
-def proposal(answer, sources, projects):
+def proposal(answer, sources, projects, private):
     title, sep, body = answer.partition("\n")
     body = body.strip()
     if not sep or not title.startswith("[task] ") or not body.startswith("## Issue Brief"):
         raise ValueError("Issue Brief 형식을 확인할 수 없습니다.")
+    folded = answer.casefold()
+    # Run IDs are checked against the collected sources below. Their fixed
+    # prefix must not be mistaken for a filename from the worker's output.
+    prose = RUN.sub(" ", folded)
+    # A filename or reason can itself contain a whole run ID. Compare
+    # those values against the original text, including the ID.
+    if any(value in (folded if RUN.search(value) else prose) for value in private):
+        raise ValueError("차단 기록 원문이 포함돼 게시하지 않았습니다.")
     if PRIVATE.search(answer) or any(
-        len(p.name) >= 3 and p.name.casefold() in answer.casefold()
+        len(p.name) >= 3 and p.name.casefold() in folded
         for p in projects
         if p.name.casefold() != "dcness"
     ):
         raise ValueError("외부 프로젝트 정보일 수 있어 게시하지 않았습니다.")
-    cited = set(RUN.findall(body))
+    cited = set(RUN.findall(answer.lower()))
     evidence = dict(sources.values())
-    if not cited or not cited.issubset(evidence) or not all(evidence[r] for r in cited):
-        raise ValueError("실행 번호와 리뷰 근거를 확인할 수 없습니다.")
+    if not RUN.search(body.lower()) or not cited.issubset(evidence) or not all(evidence[r] for r in cited):
+        raise ValueError("실행 번호나 검증·차단 근거를 확인할 수 없습니다.")
     notes = []
     for rid in sorted(cited):
         selected = [line for line in evidence[rid] if "결론: PASS" not in line]
         if evidence[rid][-1] not in selected:
             selected.append(evidence[rid][-1])
         notes.extend(f"- {rid} · {line}" for line in selected)
-    return title, body + "\n\n### 실행 기록에서 확인한 판정\n\n" + "\n".join(notes)
+    return title, body + "\n\n### 실행 기록에서 확인한 근거\n\n" + "\n".join(notes)
 
 
 def publish(title, body, preview=False):
@@ -295,7 +376,8 @@ def run(registry, state, preview=False):
                 if not preview:
                     save(record, prior)
                     pending.unlink()
-        inputs = collect(projects, set(prior["seen"]), Path(tmp))
+        private = set()
+        inputs = collect(projects, set(prior["seen"]), Path(tmp), private)
         if not inputs:
             return "새로 완료된 실행이 없습니다."
         if history is None:
@@ -309,7 +391,7 @@ def run(registry, state, preview=False):
         answer = NONE if posted else analyze(Path(tmp), sorted(titles))
         result = f"{len(inputs)}건 분석. 새 후보가 없습니다."
         if not answer or answer.splitlines()[-1].strip() != NONE:
-            title, body = proposal(answer, inputs, projects)
+            title, body = proposal(answer, inputs, projects, private)
             key = title_key(title)
             if key not in {title_key(t) for t in titles}:
                 if not preview:

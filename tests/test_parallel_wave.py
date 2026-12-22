@@ -77,6 +77,127 @@ class ParseContractTests(unittest.TestCase):
                     self.assertEqual(parsed.scope_paths, frozenset(paths))
                     self.assertEqual(parsed.scope_ambiguous, ambiguous)
 
+    def test_scope_annotations_preserve_only_the_explicit_path(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for path in ("qa/ios/", "shared/schemas/app.db/1.json", "src/a__b.py"):
+                for suffix in ("", "#설명", "  # note", " (입력/출력)", " (입력/출력, 오류 처리)", " (이슈 #12 대응)",
+                               " (v1.2 지원)", " (중복 제외 로직 검증)", " (설명. 버전 1.2 유지)",
+                               " (내용 보존 — 삭제/변경 금지)", " (note) # more"):
+                    with self.subTest(path=path, suffix=suffix):
+                        bullet = f"- `{path}`{suffix}"
+                        doc = write_task(root, "01-task.md", "depends_on: []", bullet)
+                        task = parse_impl_task(doc)
+                        self.assertEqual(task.scope_paths, {path})
+                        self.assertFalse(task.scope_ambiguous)
+                        self.assertIn(bullet, doc.read_text())
+
+    def test_literal_routing_segments_and_root_files_are_valid_at_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            for path in ("app/[id]/page.tsx", "app/(group)/page.tsx", "routes/+page.svelte",
+                         "routes/$name.tsx"):
+                for bullet in (f"- {path}", f"- `{path}` (구현)"):
+                    with self.subTest(bullet=bullet):
+                        doc = write_task(Path(directory), "01-task.md", "depends_on: []", bullet)
+                        self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {path})
+
+    def test_annotation_on_a_single_file_and_root_deletion_are_stable(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for note in ("중복 호출 금지", "입력/출력, 오류 처리", "Python 3.11에서 실행"):
+                doc = write_task(root, "01-task.md", "depends_on: []", f"- qa/a.py ({note})")
+                self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {"qa/a.py"})
+            for name in ("Dockerfile", "gradlew"):
+                for spelling in (name, f"`{name}`", f"./{name}"):
+                    target = root / name
+                    target.touch()
+                    doc = write_task(root, "01-task.md", "depends_on: []", f"- {spelling} (삭제)")
+                    before = parse_impl_task(doc)
+                    target.unlink()
+                    after = parse_impl_task(doc)
+                    self.assertEqual(before, after)
+                    if spelling != name:
+                        self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {name})
+
+    def test_explicit_comment_disambiguates_slash_text_without_guessing_acronyms(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            for text in ("I/O 처리", "GET/POST 처리", "QA/README 수정 금지"):
+                doc = write_task(Path(folder), "01-task.md", "depends_on: []", f"- qa/a.py ({text})")
+                with self.assertRaisesRegex(ValueError, "#"):
+                    parse_impl_task(doc, check_scope=True)
+                self.assertEqual(normalize_scope_text(doc.read_text())[1], [])
+                doc = write_task(Path(folder), "01-task.md", "depends_on: []", f"- qa/a.py # {text}")
+                self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {"qa/a.py"})
+
+    def test_root_glob_survives_normalization_and_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            for pattern in ("*.py", "**/*.kt"):
+                for suffix in ("", " (변경)"):
+                    doc = write_task(Path(folder), "01-task.md", "depends_on: []", f"- ./{pattern}{suffix}")
+                    self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {pattern})
+                    normalize_scope_file(doc)
+                    self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {pattern})
+
+    def test_standalone_comment_keeps_following_paths_in_scope_and_conflict_checks(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            doc = write_task(Path(folder), "01-task.md", "depends_on: []",
+                             "- src/a/\n# 사유: 공통 기반\n- qa/ios/ (검증)")
+            for normalized in (False, True):
+                if normalized:
+                    normalize_scope_file(doc)
+                task = parse_impl_task(doc, check_scope=True)
+                self.assertEqual(task.scope_paths, {"src/a/", "qa/ios/"})
+                self.assertFalse(scopes_disjoint(task.scope_paths, {"qa/ios/test.swift"}))
+                self.assertIn("# 사유: 공통 기반", doc.read_text())
+            doc.write_text("### 수정 허용\n- src/a/\n# 주석\n- qa/b/ qa/c/\n")
+            with self.assertRaisesRegex(ValueError, "01-task.md:4"):
+                parse_impl_task(doc, check_scope=True)
+
+    def test_unmarked_words_need_file_evidence_before_parallel_or_worker_start(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for word in ("미정", "없음", "TBD", "pending"):
+                with self.subTest(word=word):
+                    doc = write_task(root, "01-task.md", "depends_on: []", f"- {word}")
+                    self.assertTrue(parse_impl_task(doc).scope_ambiguous)
+                    with self.assertRaisesRegex(ValueError, "01-task.md:"):
+                        parse_impl_task(doc, check_scope=True)
+            for bullet in ("- `buildfile` (신규)", "- ./buildfile", "- `buildfile`\n---"):
+                doc = write_task(root, "01-task.md", "depends_on: []", bullet)
+                self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {"buildfile"})
+                normalize_scope_file(doc)
+                self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {"buildfile"})
+
+    def test_invalid_or_duplicate_lists_identify_the_document_and_line(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            doc = Path(folder) / "plan.md"
+            for lines, number in (("## 수정 허용\n- src/a.py src/b.py", 2),
+                                  ("### 수정 허용\n- qa/\n### 수정 허용\n- bad path", 3),
+                                  ("### 수정 허용\n\n### 다음", 1)):
+                doc.write_text(lines)
+                with self.subTest(lines=lines):
+                    with self.assertRaisesRegex(ValueError, f"plan.md:{number} "):
+                        parse_impl_task(doc, check_scope=True)
+
+    def test_conflicting_or_partial_paths_stay_unresolved(self) -> None:
+        for line in (
+            "- src/a.py (src/b.py)", "- src/a.py (또는 `src/b.py`)",
+            "- src/a.py src/b.py", "- src/a.py (설명) src/b.py",
+            "- 자료/ (자료/내부/원본 수정 금지)", "- 자료/ (자료/내부 수정 금지)",
+            "- QA/ (QA/README 수정 금지)", "- QA/a.py (QA/README 함께 수정)",
+            "- qa/ (생성 파일 제외)",
+            "- qa/a.py (또는 QA/README)", "- qa/a.py (QA/README)",
+            "- qa/build.py (또는 qa/tools/gradlew)", "- qa/build.py (또는 qa/gradlew)",
+            "- qa/ (배포/ 제외)", "- qa/ (Dockerfile 제외)", "- qa/ (except cache)",
+            "- qa/ (`snapshot.001` 제외)", "- qa/ (snapshot.001 제외)",
+            "- .//src/", "- src/a.py (.env)", "- `src/a`, `src/b` (설명)",
+            "- src/a.py (미완성", "- src/a.py(설명)", "- src/a.py (../other/)",
+        ):
+            with self.subTest(line=line), tempfile.TemporaryDirectory() as directory:
+                doc = write_task(Path(directory), "01-task.md", "depends_on: []", line)
+                self.assertTrue(parse_impl_task(doc).scope_ambiguous)
+                self.assertEqual(normalize_scope_text(doc.read_text())[1], [])
+
     def test_explicit_and_inherent_high_risk_force_serial(self) -> None:
         scopes = (
             "- migrations/001.py",
@@ -133,6 +254,10 @@ class ScopeCollisionTests(unittest.TestCase):
     def test_scope_collision_matrix(self) -> None:
         cases = [
             ({"a.py"}, {"b.py"}, True),
+            ({"custom/[id]/page.tsx"}, {"custom/i/page.tsx"}, True),
+            ({"custom/*/page.tsx"}, {"custom/[id]/"}, False),
+            ({"custom/[id]/"}, {"custom/*/page.tsx"}, False),
+            ({"custom/[id]/"}, {"custom/i/*.tsx"}, True),
             ({"a.py"}, {"a.py"}, False),
             ({"src/"}, {"src/a.py"}, False),
             ({"src/a/"}, {"src/b/"}, True),

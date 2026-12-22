@@ -104,6 +104,174 @@ class DailyReviewTest(unittest.TestCase):
         self.assertEqual(self.model.call_count, 2)
         self.publish.assert_not_called()
 
+    def worker_events(self):
+        return [
+            dict(event="step_started", agent="build-worker"),
+            dict(event="blocked", category="worker_boundary", agent="build-worker",
+                 provider="codex-headless", reason="secretproject", raw_log="/private/log"),
+            dict(event="boundary_block_accepted", blocked_agent="build-worker",
+                 blocked_provider="codex-headless", blocked_raw_log="/private/log",
+                 blocked_reason="secretproject", reason="sensitive decision"),
+        ]
+
+    def test_pre_review_block_is_evidence_without_exposing_ledger_values(self):
+        self.events[1:-1] = self.worker_events()
+        self.save()
+        daily.run(self.registry, self.state, preview=True)
+        _, body, preview = self.publish.call_args.args
+        self.assertTrue(preview)
+        self.assertFalse((self.state / "processed.json").exists())
+        self.assertIn("run-12345678", body)
+        self.assertIn("수정 범위", body)
+        self.assertIn("수용", body)
+        for value in ("secretproject", "/private/log", "sensitive decision", "PASS"):
+            self.assertNotIn(value, body)
+        self.publish.reset_mock()
+        self.go()
+        self.go()
+        self.publish.assert_called_once()
+
+    def test_unaccepted_worker_block_and_review_are_both_reported(self):
+        self.events[1:1] = self.worker_events()[:2]
+        self.save()
+        self.go()
+        body = self.publish.call_args.args[1]
+        self.assertIn("수정 범위", body)
+        self.assertNotIn("수용", body)
+        self.assertIn("MUST FIX: 2", body)
+
+    def test_each_block_in_one_open_step_retains_its_own_acceptance(self):
+        start, first, accept_first = self.worker_events()
+        second = dict(first, raw_log="retry.log")
+        accept_second = dict(accept_first, blocked_raw_log="retry.log")
+        for attempts, accepted in (
+            ([dict(first, category="codex_sandbox_permission_required"), second, accept_second], [True]),
+            ([first, dict(event="blocked", reason="pending"), accept_first], [True]),
+            ([first, second, accept_second], [False, True]),
+            ([first, accept_first, second], [True, False]),
+            ([first, second, accept_first], [False, False]),
+        ):
+            with self.subTest(accepted=accepted):
+                self.events[1:-1] = [start, *attempts]
+                self.save()
+                daily.run(self.registry, self.state, preview=True)
+                lines = self.publish.call_args.args[1].splitlines()
+                self.assertEqual(["수용" in line for line in lines if "수정 범위" in line], accepted)
+
+    def test_cannot_attach_acceptance_to_previous_attempt_or_cite_unknown_run_in_title(self):
+        start, block, accepted = self.worker_events()
+        self.events[1:-1] = [start, block, start, accepted]
+        self.save()
+        daily.run(self.registry, self.state, preview=True)
+        self.assertNotIn("수용", self.publish.call_args.args[1])
+        for draft in (self.draft.replace("[task]", "[task] run-deadbeef"),
+                      "[task] run-12345678\n\n## Issue Brief\n\n근거 누락"):
+            self.model.return_value = draft
+            with self.assertRaises(ValueError):
+                self.go()
+
+    def test_unrelated_events_and_partial_evidence_cannot_authorize_publication(self):
+        start, block, accepted = self.worker_events()
+        for events in ([start], [accepted], [block], [start, dict(block, category="other")],
+                       [start, dict(block, agent="other")]):
+            self.events[1:-1] = events
+            self.save()
+            with self.assertRaises(ValueError):
+                self.go()
+        self.events[1:-1] = [start, dict(block, reason="deploy/Dockerfile: first line\ntest fixture process stopped")]
+        self.save()
+        for extra in ("run-deadbeef", "_run-deadbeef_", "/private/log",
+                      "work/data/check.log", "test fixture process stopped",
+                      "run-DEADBEEF", "deploy/Dockerfile", "app/[id]/page.tsx"):
+            self.model.return_value = self.draft + " " + extra
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                self.go()
+        self.publish.assert_not_called()
+
+    def test_provider_and_verdict_comparisons_do_not_look_like_leaked_paths(self):
+        self.events[1:-1] = self.worker_events()
+        self.save()
+        self.model.return_value = self.draft + " Claude/Codex 결과와 PASS/FAIL 판정을 비교했습니다."
+        daily.run(self.registry, self.state, preview=True)
+        self.publish.assert_called_once()
+
+    def test_chain_block_keeps_paths_in_worker_logs_private_across_attempts(self):
+        start, block, _ = self.worker_events()
+        logs = self.run / "headless-logs"
+        logs.mkdir()
+        for n, path in enumerate(("build-private.yml", "x/Runfile", "deploy/Dockerfile")):
+            log = logs / f"worker-{n}.log"
+            log.write_text(
+                "----- MUTATION-TIME BOUNDARY GUARD -----\n"
+                "quoted.txt: 확인할 수치\noutput\n"
+                f"----- MUTATION-TIME BOUNDARY GUARD -----\n{path}: local details\n"
+            )
+        self.events[1:-1] = [
+            start, dict(block, reason="mutation-time boundary recovery exhausted", raw_log=str(log)),
+        ]
+        self.save()
+        daily.run(self.registry, self.state, preview=True)
+        self.publish.assert_called_once()
+        self.publish.reset_mock()
+        for text in ("build-private.yml", "x/Runfile", "deploy/Dockerfile", "local details"):
+            self.model.return_value = self.draft + " " + text
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                daily.run(self.registry, self.state, preview=True)
+        self.publish.assert_not_called()
+
+    def test_blocked_file_names_are_private_even_without_the_reason(self):
+        start, block, _ = self.worker_events()
+        for path in ("internal-release.yaml", "x/Dockerfile", "Makefile"):
+            self.events[1:-1] = [start, dict(block, reason=f"{path}: blocked by worker boundary")]
+            self.save()
+            self.model.return_value = self.draft + " " + path
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                daily.run(self.registry, self.state, preview=True)
+        self.publish.assert_not_called()
+
+    def test_attempt_paths_stay_private_even_if_a_retry_passes_before_review(self):
+        logs = self.run / "headless-logs"
+        logs.mkdir()
+        (logs / "attempt.log").write_text(
+            "----- MUTATION-TIME BOUNDARY GUARD -----\n"
+            "config/internal-release.yaml: local details\n"
+        )
+        start, block, _ = self.worker_events()
+        for extra in ([], [start, block]):
+            self.events[1:-2] = extra
+            self.save()
+            for snippet in ("internal-release.yaml", "local details"):
+                with self.subTest(events=len(extra), snippet=snippet):
+                    self.model.return_value = self.draft + " " + snippet
+                    with self.assertRaises(ValueError):
+                        daily.run(self.registry, self.state, preview=True)
+        self.publish.assert_not_called()
+
+    def test_private_basename_must_not_match_part_of_a_verified_run_id(self):
+        start, block, _ = self.worker_events()
+        self.events[1:-1] = [start, dict(block, reason="bin/run: worker restricted")]
+        self.save()
+        daily.run(self.registry, self.state, preview=True)
+        self.publish.assert_called_once()
+        for suffix in (" `run`", " bin/run", " run-deadbeef"):
+            self.model.return_value = self.draft + suffix
+            with self.assertRaises(ValueError):
+                daily.run(self.registry, self.state, preview=True)
+
+    def test_run_id_inside_private_file_or_decision_still_blocks_publication(self):
+        start, block, accepted = self.worker_events()
+        reason = "run-12345678 결과는 다음 회의에서 검토"
+        self.events[1:-1] = [
+            start, dict(block, reason="out/run-12345678.log: restricted"),
+            dict(accepted, blocked_reason="out/run-12345678.log: restricted", reason=reason),
+        ]
+        self.save()
+        for suffix in ("run-12345678.log", reason):
+            self.model.return_value = self.draft + " " + suffix
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                daily.run(self.registry, self.state, preview=True)
+        self.publish.assert_not_called()
+
     def test_no_publication_with_unverified_source_or_private_details(self):
         for tail in (
             "secretproject",

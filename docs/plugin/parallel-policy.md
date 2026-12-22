@@ -87,7 +87,9 @@ peer task 는 PR 생성까지 독립적으로 갈 수 있지만, merge 단계는
 
 직렬 `/impl-loop` traversal은 impl 파일명의 전역 `NN-` path 순서를 따른다. 이 순서는 `depends_on` 그래프의 위상 순서를 만족해야 하며, 병렬 wave가 가능한 task끼리도 serial fallback 순서는 파일명으로 결정한다. `task_index` 는 Story 내부 완료 위치일 뿐 전역 순서 축이 아니다.
 
-`수정 허용` 은 **bullet 당 순수 파일 경로 하나**(또는 끝 `/` 디렉토리) 형식이어야 파서가 경로로 인식한다. `/design` Step 5 는 `wave-plan` 전에 `dcness-helper normalize-scope <impl dir>` 를 실행해 볼드/라벨/괄호 설명처럼 단일 경로 후보가 분명한 bullet 을 기계 교정한다. 다중 토큰/산문/빈 bullet 처럼 의미 판단이 필요한 항목은 고치지 않는다. normalizer 이후에도 남은 형식 미정규화 slug 는 `wave-plan` 출력의 `format_unnormalized_slugs`(+ `serial_demotions[].cause = scope_unnormalized`)로 노출되어, 설계 검증(`/design` Step 5)·소비측 dry preview 가 "진짜 의존성 직렬"과 구분해 교정 방향을 안내한다([#693](https://github.com/alruminum/dcNess/issues/693), [#833](https://github.com/alruminum/dcNess/issues/833)).
+`수정 허용`에는 한 줄에 파일이나 디렉터리 경로를 하나씩 적습니다. 디렉터리 끝에는 `/`를 붙입니다. 경로 뒤의 괄호 설명과 `#` 주석은 허용 범위를 바꾸지 않습니다. `GET/POST`처럼 경로로도 읽히는 표현은 `#` 뒤에 적습니다. 일부 파일을 빼야 한다면 수정할 경로만 적습니다. 저장소 최상위의 확장자 없는 파일은 이름을 백틱으로 감싸거나 `./`를 붙입니다.
+
+`/design`은 `wave-plan` 전에 `dcness-helper normalize-scope <impl dir>`로 경로가 분명한 항목의 표기를 정리합니다. 경로가 여러 개이거나 불분명하면 그대로 둡니다. `wave-plan`은 해당 작업을 `format_unnormalized_slugs`에 표시합니다. 구현을 시작할 때까지 모호한 항목이 남으면 작업자를 호출하기 전에 메인에 문서와 줄 번호를 알립니다.
 
 `depends_on` 은 세 상태를 구별한다.
 

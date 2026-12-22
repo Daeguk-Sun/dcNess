@@ -258,6 +258,18 @@ class WriteBoundaryTests(unittest.TestCase):
                         )
                     )
 
+    def test_literal_route_parameter_does_not_grant_single_character_neighbors(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, external_boundary():
+            root = Path(directory)
+            for grant in ("custom/[id]/page.tsx", "custom/[id]/*.tsx", "docs/routes/[id].md"):
+                for segment in ("[id]", "i", "d"):
+                    with self.subTest(grant=grant, segment=segment):
+                        result = check_write_allowed(
+                            "build-worker", grant.replace("[id]", segment).replace("*", "page"),
+                            cwd=root, task_scope_paths=(grant,),
+                        )
+                        self.assertEqual(result is None, segment == "[id]")
+
     def test_impl_task_scope_opens_only_listed_docs(self) -> None:
         with tempfile.TemporaryDirectory() as directory, external_boundary():
             root = Path(directory)

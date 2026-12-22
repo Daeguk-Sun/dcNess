@@ -554,7 +554,7 @@ def _defines_task_scope(cwd: Path, rel: str) -> bool:
         return False
     except (OSError, UnicodeDecodeError):
         return True
-    return re.search(r"^\s*###\s+수정\s*허용\s*$", text, re.MULTILINE) is not None
+    return re.search(r"^\s*#{2,3}\s+수정\s*허용\s*$", text, re.MULTILINE) is not None
 
 
 def _matches_task_scope(path: str, scope_paths: Iterable[str]) -> Optional[str]:
@@ -571,7 +571,8 @@ def _matches_task_scope(path: str, scope_paths: Iterable[str]) -> Optional[str]:
             continue
         if scope.endswith("/") and path.startswith(scope):
             return scope
-        if any(char in scope for char in "*?[") and scope_path_matches(path, scope):
+        # A literal route parameter like [id] cannot grant access to i or d.
+        if ("*" in scope or "?" in scope) and scope_path_matches(path, scope, char_classes=False):
             return scope
         if path == scope:
             return scope
@@ -680,7 +681,7 @@ def check_write_allowed(
     if agent in _CODE_AGENTS:
         deny = _CODE_AGENT_EXCLUSIVE_DENY
         task_scope_paths = tuple(task_scope_paths)
-        files = {p.strip() for p in task_scope_paths if not p.strip().endswith("/") and not any(c in p for c in "*?[")}
+        files = {p.strip() for p in task_scope_paths if not p.strip().endswith("/") and not any(c in p for c in "*?")}
         base = str(cwd or Path.cwd())
         literal = os.path.relpath(os.path.abspath(os.path.join(base, file_path)), os.path.abspath(base))
         if norm in files and literal in files and not _defines_task_scope(Path(base), norm):

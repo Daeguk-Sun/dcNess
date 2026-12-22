@@ -46,13 +46,21 @@ EOF
     export DCNESS_SESSION_ID="$RESOLVED_SID"
     export DCNESS_RUN_ID="$RESOLVED_RID"
     CANONICAL_RUN_DIR="$(
-      PYTHONPATH="$script_dir/.." python3 - "$RESOLVED_SID" "$RESOLVED_RID" <<'PY'
+      PYTHONPATH="$script_dir/.." python3 - "$RESOLVED_SID" "$RESOLVED_RID" "$prefix" <<'PY'
 import sys
 from harness.session_state import run_dir
 
-print(run_dir(sys.argv[1], sys.argv[2]))
+sid, rid, wrapper = sys.argv[1:]
+# A direct call or a resumed worker can skip begin-step.
+if wrapper.endswith(("-worker", "-implementation-chain")):
+    from harness.session_state import _slot_for_run, worker_scope_error
+    slot = _slot_for_run(sid, rid)
+    error = worker_scope_error(slot, slot.get("current_step"))
+    if error:
+        sys.exit(error)
+print(run_dir(sid, rid))
 PY
-    )"
+    )" || exit 1
     RAW_LOG_DIR="$CANONICAL_RUN_DIR/headless-logs"
   else
     DCNESS_HEADLESS_CONTEXT_DEGRADED=1
