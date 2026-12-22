@@ -232,7 +232,7 @@ story 이슈 부재 시 동일 패턴:
 - 분기 규칙 / 핸드오프: 각 loop skill 의 `<skill>-routing.md` (예: [`../../skills/impl-loop/impl-loop-routing.md`](../../skills/impl-loop/impl-loop-routing.md))
 - loop 진입 spec: 각 skill 본문 `skills/<skill>/SKILL.md` 의 `## Loop` contract. 공통 실행 절차 = [`loop-procedure.md`](loop-procedure.md#진입-모델)
 - 용어 기준: [`terms.md`](terms.md)
-- spec skill (메인 직접): [`../../skills/spec/SKILL.md`](../../skills/spec/SKILL.md)
+- [기획 절차와 역할 분담](../../skills/spec/SKILL.md#작성-절차)
 - system-architect (impl 목차 표 SSOT): [`../../agents/system-architect.md`](../../agents/system-architect.md)
 - module-architect (impl 본문 detail per task): [`../../agents/module-architect.md`](../../agents/module-architect.md)
 - build-worker: [`../../agents/build-worker.md`](../../agents/build-worker.md) — task = 1 local commit

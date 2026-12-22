@@ -29,7 +29,7 @@ description: >
 
 전역 preflight 모드 미충족 시 → `/spec` 권고 후 종료. epic option 4 모드 미충족 시 → `/design` 호출자로 ESCALATE 한다.
 
-## 작성 절차 (메인 직접)
+## 작성 절차
 
 ### Step 0 — 전제 확인
 
@@ -125,15 +125,17 @@ PRD 초안(`docs/prd.md`), tech-review 본문(`docs/tech-review.md` 또는 `docs
 
 **4-1. 사용자 OK** → 종료 + `/spec` Step 5 (PRD 최종화) 로 복귀.
 
+PRD를 고칠 때는 [기획 역할 분담](../spec/SKILL.md#작성-절차)을 따릅니다.
+
 **4-2. PRD 재기술 필요** →
 - 메인이 사용자와 patch 항목 토론 (그릴미 — 어디를 / 어떻게)
-- [기획 역할 분담](../spec/SKILL.md#작성-절차)에 따라 `docs/prd.md`의 해당 절만 수정합니다.
+- `docs/prd.md`의 해당 절만 수정합니다.
 - 기술 검토 필요 영역이 바뀌면 cycle 컨텍스트에 명시
 - **Step 1 재진입** (cycle 컨텍스트 prompt 명시 — "이전 cycle 에서 X 가 Y 로 patch 됨")
 
 **4-3. 검토 범위 추가** →
 - 메인이 사용자와 추가 검토 질문 결정
-- 메인이 `docs/prd.md` 의 기술 검토 필요 영역을 갱신
+- `docs/prd.md`의 기술 검토 필요 영역을 갱신합니다.
 - **Step 1 재진입** (cycle 컨텍스트 명시 — "검토 질문 Z 가 추가됨")
 
 **4-4. 항목 polish** →
