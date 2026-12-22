@@ -146,6 +146,7 @@ class DailyReviewTest(unittest.TestCase):
         accept_second = dict(accept_first, blocked_raw_log="retry.log")
         for attempts, accepted in (
             ([dict(first, category="codex_sandbox_permission_required"), second, accept_second], [True]),
+            ([first, dict(event="blocked", reason="pending"), accept_first], [True]),
             ([first, second, accept_second], [False, True]),
             ([first, accept_first, second], [True, False]),
             ([first, second, accept_first], [False, False]),
@@ -245,6 +246,17 @@ class DailyReviewTest(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         daily.run(self.registry, self.state, preview=True)
         self.publish.assert_not_called()
+
+    def test_private_basename_must_not_match_part_of_a_verified_run_id(self):
+        start, block, _ = self.worker_events()
+        self.events[1:-1] = [start, dict(block, reason="bin/run: worker restricted")]
+        self.save()
+        daily.run(self.registry, self.state, preview=True)
+        self.publish.assert_called_once()
+        for suffix in (" `run`", " bin/run", " run-deadbeef"):
+            self.model.return_value = self.draft + suffix
+            with self.assertRaises(ValueError):
+                daily.run(self.registry, self.state, preview=True)
 
     def test_no_publication_with_unverified_source_or_private_details(self):
         for tail in (

@@ -149,12 +149,11 @@ def worker_block_evidence(events):
             blocked = None
         elif event in ("step_completed", "step_aborted"):
             active = None
-        elif event == "blocked":
-            # A block replaces the pending decision, but does not end the step.
+        elif event == "blocked" and row.get("category") == "worker_boundary":
+            # Only a new boundary block replaces the pending boundary decision.
             blocked = None
             if (active and active.get("agent") == row.get("agent") == "build-worker"
-                    and active.get("mode") == row.get("mode")
-                    and row.get("category") == "worker_boundary"):
+                    and active.get("mode") == row.get("mode")):
                 notes.append("수정 범위 검사에서 구현 작업이 차단됐습니다.")
                 blocked = row
         elif event == "boundary_block_accepted" and blocked:
@@ -297,7 +296,10 @@ def proposal(answer, sources, projects, private):
     if not sep or not title.startswith("[task] ") or not body.startswith("## Issue Brief"):
         raise ValueError("Issue Brief 형식을 확인할 수 없습니다.")
     folded = answer.casefold()
-    if any(value in folded for value in private):
+    # Run IDs are checked against the collected sources below. Their fixed
+    # prefix must not be mistaken for a filename from the worker's output.
+    prose = RUN.sub(" ", folded)
+    if any(value in prose for value in private):
         raise ValueError("차단 기록 원문이 포함돼 게시하지 않았습니다.")
     if PRIVATE.search(answer) or any(
         len(p.name) >= 3 and p.name.casefold() in folded
