@@ -2130,7 +2130,10 @@ class ImplementationChainTests(unittest.TestCase):
         self._repair_boundary(tracked=False)
         self._repair_boundary(tracked=True)
 
-    def _repair_boundary(self, tracked):
+    def test_repair_while_head_is_unborn(self):
+        self._repair_boundary(tracked=False, commit=False)
+
+    def _repair_boundary(self, tracked, commit=True):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             project = tmp / "project"
@@ -2196,9 +2199,11 @@ class ImplementationChainTests(unittest.TestCase):
                   echo should-remove > hooks/catastrophic-gate.sh
                   for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo remove > "hooks/z$i.sh"; done
                   echo preserved > src/generated.py
-                  echo needed > docs/api.md
-                  git add docs/api.md
-                  git -c user.name=test -c user.email=t@example.org commit -qm docs
+                  if [ "$MAKE_COMMIT" = 1 ]; then
+                    echo needed > docs/api.md
+                    git add docs/api.md
+                    git -c user.name=test -c user.email=t@example.org commit -qm docs
+                  fi
                 else
                   rm -f hooks/*.sh
                   if [ "$EDIT_PLAN" = crash ]; then
@@ -2213,7 +2218,7 @@ class ImplementationChainTests(unittest.TestCase):
             helper = tmp / "dcness-helper"
             _write_helper(helper, helper_args, prose_capture)
 
-            env = os.environ.copy()
+            env = dict(os.environ, MAKE_COMMIT=str(int(commit)))
             env.update(
                 {
                     "CALL_COUNT": str(call_count),
@@ -2272,6 +2277,12 @@ class ImplementationChainTests(unittest.TestCase):
             marker = live["active_runs"][rid].get("blocked")
             self.assertIsInstance(marker, dict)
             self.assertEqual(marker.get("category"), "worker_boundary")
+
+            if not commit:
+                repaired = subprocess.run(result.args, capture_output=True, env=env, text=True)
+                self.assertEqual(repaired.returncode, 0, repaired.stderr)
+                self.assertNotIn("blocked", read_live(sid, base_dir=state_base)["active_runs"][rid])
+                return
 
             self.assertEqual(subprocess.run(["git", "log", "-1", "--format=%s"], cwd=project,
                                            capture_output=True, text=True).stdout, "docs\n")

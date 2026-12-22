@@ -1403,7 +1403,9 @@ def worker_plan_snapshot(session_id: str, run_id: str, *, git_state: bool = True
     stamp.update(f"{name}:{doc.stat().st_mode}".encode())
     if not git_state:
         return name, stamp.hexdigest()
-    for args in (("ls-files", "--stage"), ("ls-tree", "HEAD")):
+    # Together the index and its delta from HEAD cover staged and committed
+    # edits. Git compares against an empty tree before the first commit.
+    for args in (("ls-files", "--stage"), ("diff", "--cached", "--raw", "--no-abbrev", "--no-renames")):
         proc = subprocess.run(  # nosec B603 B607 - fixed read-only Git queries
             ["git", "--literal-pathspecs", *args, "--", name], capture_output=True, timeout=10
         )

@@ -181,6 +181,20 @@ class DailyReviewTest(unittest.TestCase):
         self.go()
         self.publish.assert_called_once()
 
+    def test_public_fields_and_citations_do_not_hide_private_content(self):
+        log = self.run / 'worker.log'
+        log.write_text("run-12345678\n**Summary:** 고객사 가상상사\n고객사 가상상사\n"
+                       "담당자 가상대리 요청번호 AX712\n**Priority:** minor\n")
+        sources = {"key": (self.run.name, ["검증 중단"])}
+        draft = self.draft + "\n**Priority:** minor\n**Summary:** run-12345678에서 검증이 중단됐습니다."
+        with self.subTest(public=True):
+            daily.proposal(draft, sources, [self.project], {log})
+        log.write_text(log.read_text().replace("run-12345678\n", ""))
+        for field in ("**Summary:** 담당자 가상대리 요청번호 AX712 확인 중 중단됐습니다.",
+                      "**Summary:** 고객사 가상상사", "로그에 ‘고객사 가상상사’가 있습니다."):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                daily.proposal(self.draft + "\n" + field, sources, [self.project], {log})
+
     def test_issue_context_is_available_on_demand_in_one_analysis(self):
         self.issues.return_value = [dict(number=17, state='CLOSED', title='[bug] 범위 오류',
                                          body='괄호 설명이 붙은 경로를 놓침')]

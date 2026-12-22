@@ -329,27 +329,29 @@ def title_key(title):
 
 
 def reject_worker_quotes(answer, private):
-    def normalize(line):
-        return " ".join(line.casefold().strip().lstrip("- >").strip('`"').split())
-
     template = (ROOT / "skills/to-issue/templates/issue-brief.md").read_text().casefold()
-    fields = tuple(s.partition("{{")[0] for s in template.splitlines() if s.startswith("**"))
-    lines = {normalize(s) for s in answer.splitlines()}
-    lines = {s for s in lines if s and s not in template and not s.startswith(fields)}
+    fields = tuple(s.partition("{{")[0].strip() for s in template.splitlines() if s.startswith("**"))
+    public = template + "\n" + (ROOT / "scripts/daily_review.md").read_text().casefold()
+
+    def normalize(line):
+        text = " ".join(line.casefold().strip().lstrip("- >").strip('`"').split())
+        if text.startswith(fields):
+            text = text.partition(":**")[2].strip()
+        return text
+
+    lines = set(map(normalize, answer.splitlines()))
     text = "\n".join(lines)
     for path in private:
         if not isinstance(path, Path):
             continue
         with path.open(errors="replace") as stream:
-            for raw in stream:
-                line = normalize(raw)
-                if not line or line not in text or line in template:
+            for line in map(normalize, stream):
+                if not line or line not in text or line in public or RUN.fullmatch(line):
                     continue
-                # A full quoted line, an embedded identifier or a multi-part message.
-                # A CLI label alone inside a sentence does not identify a quotation.
-                words = re.findall(r"[^\W_]+", line)
-                identifier = any(c.isalpha() for c in line) and any(c.isdigit() for c in line)
-                if line in lines or identifier or len(words) >= 3:
+                # Match complete quotations and embedded phrases/identifiers.
+                # A lone CLI word or number in surrounding prose is not a quote.
+                token = line.strip(".,:;!?")
+                if line in lines or (any(c.isalpha() for c in token) and not token.isalpha()):
                     raise ValueError("검증 중단 원문이 포함돼 게시하지 않았습니다.")
 
 
