@@ -140,6 +140,23 @@ class DailyReviewTest(unittest.TestCase):
         self.assertNotIn("수용", body)
         self.assertIn("MUST FIX: 2", body)
 
+    def test_each_block_in_one_open_step_retains_its_own_acceptance(self):
+        start, first, accept_first = self.worker_events()
+        second = dict(first, raw_log="retry.log")
+        accept_second = dict(accept_first, blocked_raw_log="retry.log")
+        for attempts, accepted in (
+            ([dict(first, category="codex_sandbox_permission_required"), second, accept_second], [True]),
+            ([first, second, accept_second], [False, True]),
+            ([first, accept_first, second], [True, False]),
+            ([first, second, accept_first], [False, False]),
+        ):
+            with self.subTest(accepted=accepted):
+                self.events[1:-1] = [start, *attempts]
+                self.save()
+                daily.run(self.registry, self.state, preview=True)
+                lines = self.publish.call_args.args[1].splitlines()
+                self.assertEqual(["수용" in line for line in lines if "수정 범위" in line], accepted)
+
     def test_cannot_attach_acceptance_to_previous_attempt_or_cite_unknown_run_in_title(self):
         start, block, accepted = self.worker_events()
         self.events[1:-1] = [start, block, start, accepted]
@@ -209,6 +226,24 @@ class DailyReviewTest(unittest.TestCase):
             self.model.return_value = self.draft + " " + path
             with self.subTest(path=path), self.assertRaises(ValueError):
                 daily.run(self.registry, self.state, preview=True)
+        self.publish.assert_not_called()
+
+    def test_attempt_paths_stay_private_even_if_a_retry_passes_before_review(self):
+        logs = self.run / "headless-logs"
+        logs.mkdir()
+        (logs / "attempt.log").write_text(
+            "----- MUTATION-TIME BOUNDARY GUARD -----\n"
+            "config/internal-release.yaml: local details\n"
+        )
+        start, block, _ = self.worker_events()
+        for extra in ([], [start, block]):
+            self.events[1:-2] = extra
+            self.save()
+            for snippet in ("internal-release.yaml", "local details"):
+                with self.subTest(events=len(extra), snippet=snippet):
+                    self.model.return_value = self.draft + " " + snippet
+                    with self.assertRaises(ValueError):
+                        daily.run(self.registry, self.state, preview=True)
         self.publish.assert_not_called()
 
     def test_no_publication_with_unverified_source_or_private_details(self):

@@ -150,13 +150,13 @@ def worker_block_evidence(events):
         elif event in ("step_completed", "step_aborted"):
             active = None
         elif event == "blocked":
+            # A block replaces the pending decision, but does not end the step.
             blocked = None
             if (active and active.get("agent") == row.get("agent") == "build-worker"
                     and active.get("mode") == row.get("mode")
                     and row.get("category") == "worker_boundary"):
                 notes.append("수정 범위 검사에서 구현 작업이 차단됐습니다.")
                 blocked = row
-            active = None
         elif event == "boundary_block_accepted" and blocked:
             if all(row.get(f"blocked_{k}") == blocked.get(k)
                    for k in ("agent", "mode", "provider", "raw_log", "reason")):
@@ -174,6 +174,9 @@ def private_block_values(text):
         path, sep, detail = line.partition(": ")
         if sep and path.strip() and detail.strip():
             yield path.strip()
+            name = Path(path.strip()).name
+            if name:
+                yield name
             yield detail.strip()
 
 
@@ -216,7 +219,6 @@ def collect_run(log, session, seen, out, private):
                 if isinstance(value, str):
                     private.update(private_block_values(value))
     evidence = worker_block_evidence(events)
-    has_block = bool(evidence)
     for row in events:
         if row.get("event") != "step_completed":
             continue
@@ -246,8 +248,8 @@ def collect_run(log, session, seen, out, private):
             copy_file(source, target)
             # The chain records one generic reason. Every attempt's actual
             # violations are in the worker log, not just the last attempt.
-            if has_block:
-                private.update(worker_log_violations(target))
+            # A successful retry can leave no block event in the ledger.
+            private.update(worker_log_violations(target))
     conversation(session, events, out)
     return key, evidence
 
