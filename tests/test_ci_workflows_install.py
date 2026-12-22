@@ -284,15 +284,9 @@ class InstallTests(unittest.TestCase):
             '<script type="application/json" id="proto-map">'
             + json.dumps(prototype_map) + '</script>',
         )
-        board_sources = {
-            str(path.relative_to(self.root)): hashlib.sha256(path.read_bytes()).hexdigest()
-            for path in [*(design / "screens").glob("*.html"),
-                         self.root / "docs/epics/epic-ui/ux-flow.md"]
-        }
         for name in ["index.html", "README.md", "boards/screen-states.html"]:
             prefix = "../" if name.startswith("boards/") else ""
-            _write(design / name, '<!-- design-sources ' + json.dumps(board_sources) + ' -->'
-                   + f'<iframe src="{prefix}screens/home.html#only=default"></iframe>')
+            _write(design / name, f'<iframe src="{prefix}screens/home.html#only=default"></iframe>')
         for name in design_scripts:
             # LLM 작성 산출물을 plugin 원본 검증기로 검사한다.
             subprocess.run(

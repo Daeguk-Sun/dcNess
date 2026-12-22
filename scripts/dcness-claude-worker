@@ -163,7 +163,7 @@ dcness_resolve_headless_context "dcness-claude-worker" "$PROJECT_ROOT" "$SCRIPT_
 
 BEFORE_HEAD="$(git -C "$PROJECT_ROOT" rev-parse --verify HEAD 2>/dev/null || true)"
 BEFORE_FINGERPRINT="$(dcness_workspace_fingerprint "$PROJECT_ROOT" untracked)" || BEFORE_FINGERPRINT=""
-GUARD_BASE_HEAD="${DCNESS_MUTATION_BASE_HEAD:-$BEFORE_HEAD}"
+GUARD_BASE_HEAD="${DCNESS_MUTATION_BASE_HEAD-$BEFORE_HEAD}"
 if [ -n "$GUARD_BASE_HEAD" ]; then
   case "$GUARD_BASE_HEAD" in
     *[!0-9a-f]*)
@@ -344,7 +344,7 @@ def child_env_without_nested_session_markers():
 def git_status():
     try:
         proc = subprocess.run(
-            ["git", "-C", project_root, "status", "--porcelain=v1", "-uall"],
+            ["git", "--no-optional-locks", "-C", project_root, "status", "--porcelain=v1", "-uall"],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
@@ -556,81 +556,7 @@ if [ ! -s "$TMP_PROSE" ]; then
   exit 1
 fi
 
-BOUNDARY_OUTPUT="$(
-  GUARD_BASE_HEAD="$GUARD_BASE_HEAD" PYTHONPATH="$SCRIPT_DIR/.." python3 - "$AGENT" "$PROJECT_ROOT" <<'PY'
-import json
-import os
-import subprocess
-import sys
-from pathlib import Path
-
-from harness.agent_boundary import check_write_allowed, takes_effect_without_commit
-from harness.session_state import impl_scope_paths_for_run
-
-agent = sys.argv[1]
-root = Path(sys.argv[2])
-guard_base_head = os.environ.get("GUARD_BASE_HEAD", "").strip()
-sid = os.environ.get("DCNESS_SESSION_ID", "")
-rid = os.environ.get("DCNESS_RUN_ID", "")
-task_scope_paths = (
-    impl_scope_paths_for_run(sid, rid)
-    if sid and rid
-    else ()
-)
-
-
-def git_paths(*args):
-    proc = subprocess.run(
-        ["git", "-C", str(root), *args, "-z"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-    )
-    if proc.returncode != 0:
-        return set()
-    return {
-        item.decode("utf-8", "surrogateescape")
-        for item in proc.stdout.split(b"\0")
-        if item
-    }
-
-
-paths = set()
-paths |= git_paths("diff", "--name-only", "--diff-filter=ACMRTD")
-paths |= git_paths("diff", "--cached", "--name-only", "--diff-filter=ACMRTD")
-if guard_base_head:
-    paths |= git_paths("diff", "--name-only", "--diff-filter=ACMRTD", f"{guard_base_head}..HEAD")
-# Untracked, unstaged, uncommitted files never enter the project history, and
-# build tools (compiler daemons, caches) create them without the worker. Only
-# untracked files that take effect without a commit (outside the project root
-# or INFRA) stay a hard block; the rest go to the main session for judgment.
-untracked = git_paths("ls-files", "--others", "--exclude-standard") - paths
-paths |= untracked
-
-# Every record starts with its kind, so a file name cannot change the verdict.
-for path in sorted(paths):
-    if path.startswith(".claude/harness-state/"):
-        continue
-    if path.startswith(".dcness-work/headless-logs/"):
-        continue
-    if path.startswith(".dcness-work/provider-failure-cache/"):
-        continue
-    if path.startswith(".dcness-work/story-run"):
-        continue
-    reason = check_write_allowed(
-        agent,
-        path,
-        cwd=root,
-        task_scope_paths=task_scope_paths,
-    )
-    if not reason:
-        continue
-    detail = json.dumps(f"{path}: {reason}", ensure_ascii=False)[1:-1]
-    if path in untracked and not takes_effect_without_commit(path, cwd=root):
-        print(f"DEFER\t{detail}")
-        continue
-    print(f"BLOCK\t{detail}")
-PY
-)"
+BOUNDARY_OUTPUT="$(dcness_worker_boundary)" || exit 76
 BOUNDARY_PROBLEMS="$(printf '%s\n' "$BOUNDARY_OUTPUT" | sed -n 's/^BLOCK	//p')"
 UNTRACKED_OUTSIDE="$(printf '%s\n' "$BOUNDARY_OUTPUT" | sed -n 's/^DEFER	//p')"
 if [ -n "$UNTRACKED_OUTSIDE" ]; then

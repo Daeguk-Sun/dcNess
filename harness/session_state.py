@@ -620,6 +620,7 @@ _RUN_TRANSITIONS = {
     "run_started",
     "run_blocked",
     "boundary_block_accepted",
+    "boundary_block_resolved",
     "run_finalized",
     "run_completed",
     "ledger_checkpoint",
@@ -761,7 +762,7 @@ def _apply_run_transition(
         if not isinstance(category, str) or not category:
             raise ValueError("category must be non-empty str")
         marker = {"category": category, "at": _now_iso()}
-        for key in ("agent", "mode", "provider", "reason", "raw_log"):
+        for key in ("agent", "mode", "provider", "reason", "raw_log", "guard_base"):
             if data.get(key) is not None:
                 marker[key] = data[key]
         slot["blocked"] = marker
@@ -769,8 +770,7 @@ def _apply_run_transition(
         active[run_id] = slot
         _append_ledger_record(session_id, run_id, "blocked", base_dir=base_dir, **data)
         return marker, True
-    if action == "boundary_block_accepted":
-        # 사용자가 headless boundary BLOCK 결과를 받아들인 결정을 남기고 같은 run 을 잇는다.
+    if action in ("boundary_block_accepted", "boundary_block_resolved"):
         slot = _active_slot(active, run_id)
         reason = data.get("reason")
         if not isinstance(reason, str) or not reason.strip():
@@ -778,8 +778,12 @@ def _apply_run_transition(
         block = _run_worker_boundary_block_marker(session_id, run_id, base_dir=base_dir)
         if block is None:
             raise ValueError("no headless boundary BLOCK to accept in this run")
+        if action == "boundary_block_resolved" and (
+            "guard_base" not in block or block.get("raw_log") != data.get("raw_log")
+        ):
+            raise ValueError("boundary block changed during recheck")
         event_fields = {
-            "decided_by": "user",
+            "decided_by": "user" if action == "boundary_block_accepted" else "guard",
             "reason": reason.strip(),
             **{
                 f"blocked_{key}": block[key]
@@ -791,7 +795,7 @@ def _apply_run_transition(
         slot["last_confirmed_at"] = _now_iso()
         active[run_id] = slot
         _append_ledger_record(
-            session_id, run_id, "boundary_block_accepted", base_dir=base_dir,
+            session_id, run_id, action, base_dir=base_dir,
             **event_fields,
         )
         return event_fields, True
@@ -1386,6 +1390,31 @@ def _run_design_doc_path(
         return None
 
 
+def worker_plan_snapshot(session_id: str, run_id: str, *, git_state: bool = True) -> tuple[str, str]:
+    """Identify only the active plan, including staged and committed changes."""
+    import hashlib
+
+    doc = _run_design_doc_path(session_id, run_id)
+    root = Path.cwd().resolve()
+    if not doc or not doc.is_file() or doc.resolve() != doc or not doc.is_relative_to(root):
+        return "", ""
+    name = doc.relative_to(root).as_posix()
+    stamp = hashlib.sha256(doc.read_bytes())
+    stamp.update(f"{name}:{doc.stat().st_mode}".encode())
+    if not git_state:
+        return name, stamp.hexdigest()
+    # Together the index and its delta from HEAD cover staged and committed
+    # edits. Git compares against an empty tree before the first commit.
+    for args in (("ls-files", "--stage"), ("diff", "--cached", "--raw", "--no-abbrev", "--no-renames")):
+        proc = subprocess.run(  # nosec B603 B607 - fixed read-only Git queries
+            ["git", "--literal-pathspecs", *args, "--", name], capture_output=True, timeout=10
+        )
+        if proc.returncode:
+            return name, ""
+        stamp.update(proc.stdout)
+    return name, stamp.hexdigest()
+
+
 def impl_scope_paths_for_run(
     session_id: str,
     run_id: str,
@@ -1515,8 +1544,7 @@ def _run_worker_boundary_block_marker(
         from harness import ledger
 
         for event in reversed(ledger.read_events(session_id, run_id, base_dir=base_dir)):
-            # 마지막 BLOCK 뒤에 사용자 수용 기록이 있으면 그 BLOCK 은 해소된 것이다.
-            if event.get("event") == "boundary_block_accepted":
+            if event.get("event") in ("boundary_block_accepted", "boundary_block_resolved"):
                 return None
             if (
                 event.get("event") == "blocked"
@@ -1539,7 +1567,7 @@ def _boundary_block_gate_message(marker: Dict[str, Any]) -> str:
     return (
         "[순서 차단 훅: headless boundary BLOCK] 이 run 은 "
         "headless worker boundary BLOCK(category=worker_boundary) 기록이 있어 "
-        "다음 step 을 시작할 수 없습니다. workspace diff 와 ledger marker 를 확인한 뒤, "
+        "다음 step 을 시작할 수 없습니다. 메인이 작업 지시나 계획을 고쳐 같은 chain을 재개하세요. "
         "사용자가 결과를 받아들이면 `dcness-helper accept-boundary-block --reason "
         "\"<수용 근거>\"` 로 기록하고 같은 run 에서 이어가세요. 받아들이지 않으면 "
         "새 run 으로 진행하세요."

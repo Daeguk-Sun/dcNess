@@ -20,6 +20,8 @@ if __package__:
 else:
     from loop_diagnose import DEFAULT_PROJECTS_FILE, _load_projects, _parse_ts
 
+from harness.report_conclusion import parse_report
+
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "Daeguk-Sun/dcNess"
 STATE = DEFAULT_PROJECTS_FILE.parent / "daily-review"
@@ -62,7 +64,7 @@ def issues():
                 "--limit",
                 "300",
                 "--json",
-                "number,title,body",
+                "number,state,title,body",
             ]
         )
     )
@@ -108,7 +110,8 @@ def collect(projects, seen, folder, private):
             if run.name in run_ids:
                 raise ValueError("실행 번호가 겹쳐 원문을 구분할 수 없습니다.")
             try:
-                item = collect_run(log, session, seen, out, private)
+                run_private = set()
+                item = collect_run(log, session, seen, out, run_private)
             except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
                 # One incomplete project must not stall the other projects.
                 if out.exists():
@@ -120,6 +123,7 @@ def collect(projects, seen, folder, private):
                 failed = True
                 continue
             if item:
+                private.update(run_private)
                 key, evidence = item
                 inputs[key] = (run.name, evidence)
                 run_ids.add(run.name)
@@ -218,7 +222,10 @@ def collect_run(log, session, seen, out, private):
                 if isinstance(value, str):
                     private.update(private_block_values(value))
     evidence = worker_block_evidence(events)
-    for row in events:
+    validation_blocked = False
+    for index, row in enumerate(events):
+        if row.get("event") == "run_finished":
+            break
         if row.get("event") != "step_completed":
             continue
         name = Path(row["prose_file"]).name
@@ -226,6 +233,20 @@ def collect_run(log, session, seen, out, private):
         report = (out / name).read_bytes()
         if digest(report) != row["sha256"]:
             raise ValueError(f"{run.name} 원문이 기록과 다릅니다.")
+        if row.get("agent") == "build-worker":
+            # session_state writes the block immediately after its completed receipt.
+            block = events[index + 1]
+            if (
+                block.get("event") == "blocked"
+                and block.get("category") == "headless_validation_blocked"
+                and row.get("provider") in ("codex-headless", "claude-headless")
+                and all(row.get(k) == block.get(k) for k in ("agent", "mode", "provider", "prose_file"))
+                and parse_report(report.decode(), agent="build-worker").conclusion == "VALIDATION_BLOCKED"
+            ):
+                evidence.append("구현 작업자가 검증을 실행하지 못했습니다.")
+                validation_blocked = True
+                private.add(out / name)
+            continue
         lines = [
             s.strip()
             for s in report.decode().splitlines()
@@ -249,8 +270,25 @@ def collect_run(log, session, seen, out, private):
             # violations are in the worker log, not just the last attempt.
             # A successful retry can leave no block event in the ledger.
             private.update(worker_log_violations(target))
+            if validation_blocked:
+                private.add(target)
     conversation(session, events, out)
     return key, evidence
+
+
+def issue_context(folder, history, previous):
+    """Make issue bodies searchable without putting them all in the prompt."""
+    archive = folder / "issues"
+    archive.mkdir()
+    titles = set(previous)
+    index = []
+    for issue in history:
+        number = int(issue["number"])
+        title = issue["title"]
+        titles.discard(title)
+        index.append(f"#{number} {issue['state']} {title}")
+        (archive / f"{number}.md").write_text(issue.get("body") or "")
+    return index + sorted(titles)
 
 
 def analyze(folder, titles):
@@ -290,6 +328,33 @@ def title_key(title):
     return digest(re.sub(r"\W+", "", title.casefold()).encode())
 
 
+def reject_worker_quotes(answer, private):
+    template = (ROOT / "skills/to-issue/templates/issue-brief.md").read_text().casefold()
+    fields = tuple(s.partition("{{")[0].strip() for s in template.splitlines() if s.startswith("**"))
+    public = template + "\n" + (ROOT / "scripts/daily_review.md").read_text().casefold()
+
+    def normalize(line):
+        text = " ".join(line.casefold().strip().lstrip("- >").strip('`"').split())
+        if text.startswith(fields):
+            text = text.partition(":**")[2].strip()
+        return text
+
+    lines = set(map(normalize, answer.splitlines()))
+    text = "\n".join(lines)
+    for path in private:
+        if not isinstance(path, Path):
+            continue
+        with path.open(errors="replace") as stream:
+            for line in map(normalize, stream):
+                if not line or line not in text or line in public or RUN.fullmatch(line):
+                    continue
+                # Match complete quotations and embedded phrases/identifiers.
+                # A lone CLI word or number in surrounding prose is not a quote.
+                token = line.strip(".,:;!?")
+                if line in lines or (any(c.isalpha() for c in token) and not token.isalpha()):
+                    raise ValueError("검증 중단 원문이 포함돼 게시하지 않았습니다.")
+
+
 def proposal(answer, sources, projects, private):
     title, sep, body = answer.partition("\n")
     body = body.strip()
@@ -301,7 +366,8 @@ def proposal(answer, sources, projects, private):
     prose = RUN.sub(" ", folded)
     # A filename or reason can itself contain a whole run ID. Compare
     # those values against the original text, including the ID.
-    if any(value in (folded if RUN.search(value) else prose) for value in private):
+    reject_worker_quotes(folded, private)
+    if any(value in (folded if RUN.search(value) else prose) for value in private if isinstance(value, str)):
         raise ValueError("차단 기록 원문이 포함돼 게시하지 않았습니다.")
     if PRIVATE.search(answer) or any(
         len(p.name) >= 3 and p.name.casefold() in folded
@@ -382,18 +448,19 @@ def run(registry, state, preview=False):
             return "새로 완료된 실행이 없습니다."
         if history is None:
             history = issues()
-        titles = set(prior["titles"]) | {i["title"] for i in history}
         marker = "<!-- dcness-daily:" + digest("".join(sorted(inputs)).encode()) + " -->"
         # A previous publication may have succeeded before the local state was saved.
         posted = next((i for i in history if marker in (i.get("body") or "")), None)
         if posted:
             prior["titles"].append(posted["title"])
-        answer = NONE if posted else analyze(Path(tmp), sorted(titles))
+        answer = NONE if posted else analyze(Path(tmp), issue_context(Path(tmp), history, prior["titles"]))
         result = f"{len(inputs)}건 분석. 새 후보가 없습니다."
         if not answer or answer.splitlines()[-1].strip() != NONE:
             title, body = proposal(answer, inputs, projects, private)
-            key = title_key(title)
-            if key not in {title_key(t) for t in titles}:
+            # Closed issues may recur. The batch marker still protects retries.
+            titles = set(prior["titles"]) - {i["title"] for i in history}
+            titles.update(i["title"] for i in history if i["state"] == "OPEN")
+            if title_key(title) not in {title_key(t) for t in titles}:
                 if not preview:
                     save(pending, {"marker": marker, "inputs": list(inputs), "title": title})
                 result = publish(title, body + "\n\n" + marker, preview)

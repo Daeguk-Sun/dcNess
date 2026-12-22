@@ -32,7 +32,6 @@ _DOC_SYNC_FILES = (
     "scripts/dcness-story-runner",
     "harness/story_runner.py",
     "harness/parallel_wave.py",
-    "scripts/design/ux-flow.mjs",
     "scripts/design/build-journey-boards.mjs",
     "scripts/design/build-screen-states.mjs",
     "scripts/design/build-design-index.mjs",

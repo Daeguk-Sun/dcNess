@@ -167,7 +167,7 @@ config 형식 검증과 runtime provider fallback은 다른 계약이다. `headl
 - 복사 스크립트: `scripts/aggregate_index_map.mjs`, `scripts/lib/epic_phase.mjs`, `scripts/check_design_artifact_structure.mjs`, `scripts/dcness-story-runner`, `harness/story_runner.py`, `harness/parallel_wave.py`, `scripts/design/*.mjs`. 복사본이 plugin 원본 경로를 런타임에 읽지 않도록 의존 파일 전체를 함께 복사하며, `tests/test_ci_workflows_install.py` 가 이 의존 닫힘을 검사한다.
 - 역할: 복사된 사본으로 `docs/index.md` 의 epic/module 표가 파생 원본과 byte-level 로 일치하는지 확인하고, `/design` 산출물의 agent-first 핵심 섹션·line budget·impl story/의존 순서를 감사한다. story/의존 순서 판정은 복사된 story runner 를 Python 3.11 로 실행한다. `docs/index.md` 또는 유효 epic/module 이 없는 빈 환경은 no-op PASS 한다. 중립 명명 설치에서는 제외된다.
 
-보드·입구 페이지도 LLM 작성 후 `verify-boards.mjs`로 검사한다. 기존 프로젝트는 플러그인 업데이트 후 `/init-dcness`를 재실행하여 doc-sync workflow와 `.github/ci-checks/scripts/design/`의 `verify-boards.mjs`, `verify-prototype.mjs`, `validation-common.mjs`, `ux-flow.mjs` 및 이전 명령 호환 사본을 함께 받는다. 과거 생성기 `--check` 호환 명령은 재설치 안내와 함께 통과하며 새 검증을 수행하지 않는다. 메인이 확정 목업·ux-flow를 읽어 보드·입구를 재작성하고 검증한다.
+보드·입구 페이지도 LLM 작성 후 `verify-boards.mjs`로 검사한다. 기존 프로젝트는 플러그인 업데이트 후 `/init-dcness`를 재실행하여 doc-sync workflow와 `.github/ci-checks/scripts/design/`의 `verify-boards.mjs`, `verify-prototype.mjs`, `validation-common.mjs` 및 이전 명령 호환 사본을 함께 받는다. 과거 생성기 `--check` 호환 명령은 재설치 안내와 함께 통과하며 새 검증을 수행하지 않는다. 메인이 확정 목업·ux-flow를 읽어 관련 보드와 진입 페이지만 고치고 검증한다.
 
 ### lint-build-test.yml
 

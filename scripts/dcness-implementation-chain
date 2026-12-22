@@ -761,11 +761,10 @@ close_run_command() {
 ensure_chain_step() {
   local state=""
 
-  [ -n "$CHAIN_STATE" ] || [ "$DIRECT_RUN" -eq 1 ] || return 0
   [ -n "$RESOLVED_SID" ] && [ -n "$RESOLVED_RID" ] || return 0
   state="$(
     PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
-      python3 - "$RESOLVED_SID" "$RESOLVED_RID" "$AGENT" "$MODE" <<'PY'
+      python3 - "$RESOLVED_SID" "$RESOLVED_RID" "$AGENT" "$MODE" "$CHAIN_STATE" "$DIRECT_RUN" <<'PY'
 import sys
 from harness import ledger
 
@@ -774,10 +773,15 @@ events = ledger.read_events(sid, rid)
 last_terminal = -1
 last_started = -1
 started = None
+block = None
 for index, event in enumerate(events):
     if event.get("event") == "step_started":
         last_started = index
         started = event
+    elif event.get("event") == "blocked" and event.get("category") == "worker_boundary":
+        block = event
+    elif event.get("event") in ("boundary_block_accepted", "boundary_block_resolved"):
+        block = None
     elif event.get("event") in {
         "step_completed",
         "step_aborted",
@@ -785,7 +789,22 @@ for index, event in enumerate(events):
         "run_finished",
     }:
         last_terminal = index
-if last_started > last_terminal and started is not None:
+from harness.session_state import worker_plan_snapshot
+
+# Save the plan the main session actually supplied, even when untracked.
+_, plan = worker_plan_snapshot(sid, rid, git_state=bool(block))
+print(plan or "-")
+if block and "guard_base" in block:
+    if (not started or last_started <= last_terminal
+            or any(e.get("agent") != agent or (e.get("mode") or "") != mode for e in (block, started))
+            or block.get("provider") not in ("codex-headless", "claude-headless")):
+        sys.exit("boundary repair requires the same active worker step")
+    if plan == block.get("denied_plan"):
+        plan = ""
+    print(":".join(("repair", block["provider"], block["guard_base"], plan, block["raw_log"])))
+elif not sys.argv[5] and sys.argv[6] != "1":
+    print("active")
+elif last_started > last_terminal and started is not None:
     if started.get("agent") == agent and (started.get("mode") or "") == mode:
         print("active")
     else:
@@ -829,7 +848,14 @@ else:
         print("missing")
 PY
   )" || return $?
+  START_PLAN="${state%%$'\n'*}"
+  state="${state#*$'\n'}"
   case "$state" in
+    repair:*)
+      IFS=: read -r _ RESUME_PROVIDER REPAIR_BASE REPAIR_PLAN REPAIR_LOG <<< "$state"
+      PROVIDER_PROVENANCE=explicit
+      return 0
+      ;;
     active)
       return 0
       ;;
@@ -903,6 +929,10 @@ report_untracked_remaining() {
   printf '%s\n' "$remaining" >&2
 }
 
+START_PLAN=""
+REPAIR_LOG=""
+REPAIR_BASE=""
+REPAIR_PLAN=""
 ensure_chain_step
 STEP_RC=$?
 if [ "$STEP_RC" -eq 10 ]; then
@@ -1073,7 +1103,7 @@ fi
 
 recovery_eligible() {
   case "$1" in
-    timeout|idle_timeout|empty_output|boundary_violation|phase_evidence) return 0 ;;
+    timeout|idle_timeout|empty_output|phase_evidence) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -1107,16 +1137,24 @@ record_boundary_block() {
   local reason="$3"
   [ -n "$RESOLVED_SID" ] && [ -n "$RESOLVED_RID" ] || return 0
   PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
-    python3 - "$RESOLVED_SID" "$RESOLVED_RID" "$AGENT" "$MODE" "$stage" "$raw_log" "$reason" <<'PY' || true
+    python3 - "$RESOLVED_SID" "$RESOLVED_RID" "$AGENT" "$MODE" "$stage" "$raw_log" "$reason" "$stage_initial_head" "$REPAIR_PLAN" "$START_PLAN" "$REPAIR_LOG" <<'PY' || exit 1
 import sys
-from harness.session_state import transition
+from harness.session_state import transition, worker_plan_snapshot
 
 sid, rid, agent, mode, provider, raw_log, reason = sys.argv[1:8]
+_, current_plan = worker_plan_snapshot(sid, rid)
+if sys.argv[11]:
+    changed = current_plan != sys.argv[9]
+else:
+    _, content = worker_plan_snapshot(sid, rid, git_state=False)
+    changed = content != sys.argv[10]
 transition(
     sid,
     "run_blocked",
     run_id=rid,
     category="worker_boundary",
+    guard_base=sys.argv[8],
+    denied_plan=current_plan if changed else "",
     agent=agent,
     mode=mode or None,
     provider=provider,
@@ -1165,7 +1203,10 @@ run_headless_stage() {
 
   stage_initial_head="$(git -C "$PROJECT_ROOT" rev-parse --verify HEAD 2>/dev/null || true)"
   stage_initial_fingerprint="$(dcness_workspace_fingerprint "$PROJECT_ROOT" untracked)" || stage_initial_fingerprint=""
-  stage_changed=0
+  if [ -n "$REPAIR_LOG" ]; then
+    stage_initial_head="$REPAIR_BASE"
+    stage_changed=1
+  fi
   if [ -n "$CHAIN_STATE" ] || [ "$DIRECT_RUN" -eq 1 ]; then
     phase_evidence_required=1
   fi
@@ -1190,7 +1231,8 @@ run_headless_stage() {
     } >> "$log"
 
     : > "$STAGE_CONCLUSION_FILE"
-    DCNESS_MUTATION_BASE_HEAD="$stage_initial_head" \
+    DCNESS_START_PLAN="$START_PLAN" DCNESS_REPAIR_PLAN="$REPAIR_PLAN" DCNESS_BOUNDARY_RECHECK="$REPAIR_LOG" \
+      DCNESS_MUTATION_BASE_HEAD="$stage_initial_head" \
       DCNESS_RECOVERY_OWNER=implementation-chain \
       DCNESS_PHASE_EVIDENCE_REQUIRED="$phase_evidence_required" \
       DCNESS_PROVIDER_FAILURE_FILE="$failure_file" \
@@ -1199,6 +1241,15 @@ run_headless_stage() {
     rc=$?
 
     if [ "$rc" -eq 0 ]; then
+      if [ -n "$REPAIR_LOG" ]; then
+        PYTHONPATH="$SCRIPT_DIR/.." python3 - "$RESOLVED_SID" "$RESOLVED_RID" "$REPAIR_LOG" <<'PY' || exit 1
+import sys
+from harness.session_state import transition
+
+transition(sys.argv[1], "boundary_block_resolved", run_id=sys.argv[2],
+           raw_log=sys.argv[3], reason="worker passed boundary recheck")
+PY
+      fi
       if [ -n "$CACHE_BYPASS_REASON" ]; then
         provider_cache_clear "$stage"
       fi
@@ -1208,6 +1259,9 @@ run_headless_stage() {
     fi
 
     if [ "$rc" -eq 76 ]; then
+      if [ -n "$REPAIR_LOG" ]; then
+        record_boundary_block "$stage" "$log" "boundary recheck incomplete"
+      fi
       echo "[dcness-implementation-chain] 결론 줄 없음/형식 오류: $AGENT 보고를 수정하세요. raw log: $log" >&2
       rm -f "$failure_file"
       [ -z "$recovery_prompt" ] || rm -f "$recovery_prompt"
@@ -1242,7 +1296,7 @@ print("true" if failure.get("workspace_changed") is True else "false")
     # read failure that this later check no longer sees. Once any attempt of
     # this stage is judged changed, later attempts keep that judgment.
     after_fingerprint="$(dcness_workspace_fingerprint "$PROJECT_ROOT" untracked)" || after_fingerprint=""
-    if [ "$stage_changed" = "1" ] || [ "$failure_workspace_changed" = "true" ] \
+    if [ "$failure_category" = "boundary_violation" ] || [ "$stage_changed" = "1" ] || [ "$failure_workspace_changed" = "true" ] \
       || dcness_workspace_fingerprint_changed "$stage_initial_fingerprint" "$after_fingerprint"; then
       stage_changed=1
       if [ "$failure_permission_required" != "true" ] \
@@ -1260,15 +1314,19 @@ print("true" if failure.get("workspace_changed") is True else "false")
       fi
 
       if [ "$failure_category" = "boundary_violation" ]; then
+        awk '/^----- MUTATION-TIME BOUNDARY GUARD -----$/ {n=1; summary=""; next}
+             n && n++ <= 10 {summary=summary $0 ORS} END {printf "%s", summary}' "$failure_raw_log" >&2
         if [ "$failure_permission_required" = "true" ]; then
           record_boundary_block \
             "$stage" "$failure_raw_log" \
             "mutation-time boundary blocked pending sandbox permission"
         else
-          record_boundary_block \
-            "$stage" "$failure_raw_log" \
-            "mutation-time boundary recovery exhausted"
+          record_boundary_block "$stage" "$failure_raw_log" "mutation-time boundary requires main review"
         fi
+      elif [ -n "$REPAIR_LOG" ]; then
+        # An early exit (including exhausted automatic recovery) can precede the
+        # wrapper's guard. Never treat its edits as a main-session plan change.
+        record_boundary_block "$stage" "$failure_raw_log" "boundary recheck incomplete"
       fi
       if [ "$failure_permission_required" = "true" ]; then
         echo "[dcness-implementation-chain] BLOCKED: provider $stage changed workspace and reported permission_required with category=${failure_category:-unclassified}; automatic retries stopped." >&2
@@ -1278,7 +1336,7 @@ print("true" if failure.get("workspace_changed") is True else "false")
       else
         echo "[dcness-implementation-chain] BLOCKED: provider $stage changed workspace and recovery stopped (category=${failure_category:-unclassified}, attempts=$attempt/$RECOVERY_LIMIT); no cross-provider fallback or revert." >&2
         if [ "$failure_category" = "boundary_violation" ]; then
-          echo "[dcness-implementation-chain] If the user accepts the preserved changes, record it with 'dcness-helper accept-boundary-block --reason \"<reason>\"' and continue in this run." >&2
+          echo "[dcness-implementation-chain] 메인이 요구사항과 차단 경로를 대조해 작업 지시나 계획을 바로잡고 같은 작업을 이어가세요." >&2
         fi
       fi
       echo "[dcness-implementation-chain] raw log: $failure_raw_log" >&2

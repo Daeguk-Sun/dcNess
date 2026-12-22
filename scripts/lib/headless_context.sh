@@ -426,3 +426,96 @@ dcness_report_unrecorded_validator_result() {
   echo "[$prefix] NOT RECORDED: this result was not recorded in any run, so it is not close evidence. Open run candidates are listed above." >&2
   echo "[$prefix] To record it, re-run with the session id and run id from the same begin-run or chain output (or the same candidate line): DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid> <same command>" >&2
 }
+
+dcness_worker_boundary() {
+  GUARD_BASE_HEAD="$GUARD_BASE_HEAD" PYTHONPATH="$SCRIPT_DIR/.." python3 - "$AGENT" "$PROJECT_ROOT" <<'PY'
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from harness.agent_boundary import check_write_allowed, takes_effect_without_commit
+from harness.session_state import impl_scope_paths_for_run
+
+agent = sys.argv[1]
+root = Path(sys.argv[2])
+guard_base_head = os.environ.get("GUARD_BASE_HEAD", "").strip()
+sid = os.environ.get("DCNESS_SESSION_ID", "")
+rid = os.environ.get("DCNESS_RUN_ID", "")
+task_scope_paths = (
+    impl_scope_paths_for_run(sid, rid)
+    if sid and rid
+    else ()
+)
+
+
+def git_paths(*args):
+    proc = subprocess.run(
+        ["git", "-C", str(root), *args, "-z"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    if proc.returncode != 0:
+        if os.environ.get("DCNESS_BOUNDARY_RECHECK"):
+            sys.exit("Cannot verify the preserved changes; boundary remains blocked.")
+        return set()
+    return {
+        item.decode("utf-8", "surrogateescape")
+        for item in proc.stdout.split(b"\0")
+        if item
+    }
+
+
+paths = set()
+paths |= git_paths("diff", "--no-renames", "--name-only", "--diff-filter=ACMRTD")
+paths |= git_paths("diff", "--no-renames", "--cached", "--name-only", "--diff-filter=ACMRTD")
+if guard_base_head:
+    paths |= git_paths("diff", "--no-renames", "--name-only", "--diff-filter=ACMRTD", f"{guard_base_head}..HEAD")
+else:
+    # An unborn starting HEAD means every indexed file is new, even after a retry.
+    paths |= git_paths("ls-files", "--cached")
+    if subprocess.run(["git", "rev-parse", "--verify", "--quiet", "HEAD"], stdout=subprocess.DEVNULL).returncode == 0:
+        paths |= git_paths("ls-tree", "-r", "--name-only", "HEAD")
+if sid and rid and os.environ.get("DCNESS_START_PLAN"):
+    from harness.session_state import worker_plan_snapshot
+
+    repair = bool(os.environ.get("DCNESS_BOUNDARY_RECHECK"))
+    plan, stamp = worker_plan_snapshot(sid, rid, git_state=repair)
+    expected = os.environ["DCNESS_REPAIR_PLAN" if repair else "DCNESS_START_PLAN"]
+    if plan and (not stamp or stamp != expected):
+        print("BLOCK\t" + json.dumps(f"{plan}: worker cannot change its plan", ensure_ascii=False)[1:-1])
+    elif plan and repair:
+        paths.discard(plan)
+# Untracked, unstaged, uncommitted files never enter the project history, and
+# build tools (compiler daemons, caches) create them without the worker. Only
+# untracked files that take effect without a commit (outside the project root
+# or INFRA) stay a hard block; the rest go to the main session for judgment.
+untracked = git_paths("ls-files", "--others", "--exclude-standard") - paths
+paths |= untracked
+
+# Every record starts with its kind, so a file name cannot change the verdict.
+for path in sorted(paths):
+    if path.startswith(".claude/harness-state/"):
+        continue
+    if path.startswith(".dcness-work/headless-logs/"):
+        continue
+    if path.startswith(".dcness-work/provider-failure-cache/"):
+        continue
+    if path.startswith(".dcness-work/story-run"):
+        continue
+    reason = check_write_allowed(
+        agent,
+        path,
+        cwd=root,
+        task_scope_paths=task_scope_paths,
+    )
+    if not reason:
+        continue
+    detail = json.dumps(f"{path}: {reason}", ensure_ascii=False)[1:-1]
+    if path in untracked and not takes_effect_without_commit(path, cwd=root):
+        print(f"DEFER\t{detail}")
+        continue
+    print(f"BLOCK\t{detail}")
+PY
+}
