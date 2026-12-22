@@ -81,7 +81,7 @@ class ParseContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for path in ("qa/ios/", "shared/schemas/app.db/1.json", "src/a__b.py"):
-                for suffix in ("", "  # note", " (설명. 버전 1.2 유지)", " (note) # more"):
+                for suffix in ("", "#설명", "  # note", " (입력/출력)", " (설명. 버전 1.2 유지)", " (note) # more"):
                     with self.subTest(path=path, suffix=suffix):
                         bullet = f"- `{path}`{suffix}"
                         doc = write_task(root, "01-task.md", "depends_on: []", bullet)
@@ -90,10 +90,31 @@ class ParseContractTests(unittest.TestCase):
                         self.assertFalse(task.scope_ambiguous)
                         self.assertIn(bullet, doc.read_text())
 
+    def test_literal_routing_segments_and_root_files_are_valid_at_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            for path in ("app/[id]/page.tsx", "app/(group)/page.tsx", "routes/+page.svelte",
+                         "routes/$name.tsx", "Dockerfile", "gradlew"):
+                for bullet in (f"- {path}", f"- `{path}` (구현)"):
+                    with self.subTest(bullet=bullet):
+                        doc = write_task(Path(directory), "01-task.md", "depends_on: []", bullet)
+                        self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {path})
+
+    def test_invalid_or_duplicate_lists_identify_the_document_and_line(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            doc = Path(folder) / "plan.md"
+            for lines, number in (("## 수정 허용\n- src/a.py src/b.py", 2),
+                                  ("### 수정 허용\n- qa/\n### 수정 허용\n- bad path", 3),
+                                  ("### 수정 허용\n\n### 다음", 1)):
+                doc.write_text(lines)
+                with self.subTest(lines=lines):
+                    with self.assertRaisesRegex(ValueError, f"plan.md:{number} "):
+                        parse_impl_task(doc, check_scope=True)
+
     def test_conflicting_or_partial_paths_stay_unresolved(self) -> None:
         for line in (
             "- src/a.py (src/b.py)", "- src/a.py (또는 `src/b.py`)",
             "- src/a.py src/b.py", "- src/a.py (설명) src/b.py",
+            "- qa/ (`snapshot.001` 제외)", "- qa/ (snapshot.001 제외)",
             "- .//src/", "- src/a.py (.env)", "- `src/a`, `src/b` (설명)",
             "- src/a.py (미완성", "- src/a.py(설명)", "- src/a.py (../other/)",
         ):

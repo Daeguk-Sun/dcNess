@@ -554,7 +554,7 @@ def _defines_task_scope(cwd: Path, rel: str) -> bool:
         return False
     except (OSError, UnicodeDecodeError):
         return True
-    return re.search(r"^\s*###\s+수정\s*허용\s*$", text, re.MULTILINE) is not None
+    return re.search(r"^\s*#{2,3}\s+수정\s*허용\s*$", text, re.MULTILINE) is not None
 
 
 def _matches_task_scope(path: str, scope_paths: Iterable[str]) -> Optional[str]:
@@ -571,7 +571,8 @@ def _matches_task_scope(path: str, scope_paths: Iterable[str]) -> Optional[str]:
             continue
         if scope.endswith("/") and path.startswith(scope):
             return scope
-        if any(char in scope for char in "*?[") and scope_path_matches(path, scope):
+        # A literal route parameter like [id] cannot grant access to i or d.
+        if ("*" in scope or "?" in scope) and scope_path_matches(path, scope, char_classes=False):
             return scope
         if path == scope:
             return scope

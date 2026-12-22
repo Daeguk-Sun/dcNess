@@ -52,7 +52,7 @@ from harness.session_state import run_dir
 
 sid, rid, wrapper = sys.argv[1:]
 # A direct call or a resumed worker can skip begin-step.
-if wrapper.endswith("-worker"):
+if wrapper.endswith(("-worker", "-implementation-chain")):
     from harness.session_state import _slot_for_run, worker_scope_error
     slot = _slot_for_run(sid, rid)
     error = worker_scope_error(slot, slot.get("current_step"))

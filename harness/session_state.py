@@ -1680,8 +1680,11 @@ def evaluate_order_gate_for_step(
                 "시작할 때 `begin-run impl --design-doc <설계문서>` 를 기록하세요. "
                 "명시적 direct 구현 경로라면 `begin-run impl --lane lite` 로 시작하세요."
             )
-        step = {"agent": norm_agent, "mode": mode, "chain_state": chain_state}
-        return worker_scope_error(slot, step)
+        current = slot.get("current_step")
+        if (not chain_state and isinstance(current, dict)
+                and current.get("agent") == norm_agent and current.get("mode") == mode):
+            return worker_scope_error(slot, current)
+        return worker_scope_error(slot, {"agent": norm_agent, "mode": mode, "chain_state": chain_state})
     return None
 
 
