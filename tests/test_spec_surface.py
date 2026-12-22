@@ -41,6 +41,13 @@ class SpecSurfaceContractTests(unittest.TestCase):
             self.assertNotIn("product-plan", text)
             self.assertNotIn("호환", text)
 
+    def test_tech_review_returns_prd_edits_to_spec_workflow(self) -> None:
+        self.assertIn("## 작성 절차", self.skill)
+        for name in ("SKILL.md", "tech-review-routing.md"):
+            with self.subTest(source=name):
+                text = (ROOT / "skills" / "tech-review" / name).read_text(encoding="utf-8")
+                self.assertIn("../spec/SKILL.md#작성-절차", text)
+
     def test_spec_acceptance_and_issue_registration_are_documented(self) -> None:
         for text in (self.skill, self.routing):
             self.assertIn("product-acceptance", text)

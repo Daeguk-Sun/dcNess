@@ -468,14 +468,25 @@ class DesignSurfaceContractTests(unittest.TestCase):
             ROOT / "codex" / "skills" / "dcness-architecture-validator" / "SKILL.md"
         ).read_text(encoding="utf-8")
 
+        link = "design-routing.md#완료된-설계-개정"
+        self.assertIn(link, design)
+        _, heading, revision = routing.partition("## 완료된 설계 개정")
+        self.assertTrue(heading)
+        self.assertNotIn("### 완료된 pack 개정 — surgical revision", design)
+
         for needle in (
-            "완료된 pack 개정",
             "`/design <epic> --revise`",
             "대화 맥락의 명시 개정 신호",
             "UX 층 개정",
             "`design-ux` revision mode",
             "`design-system` revision mode",
             "화면 통합",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, design)
+
+        for needle in (
+            "완료된 pack 개정",
             "surgical revision",
             "영향 산출물만 개정",
             "미변경 impl task 보존",
@@ -490,7 +501,7 @@ class DesignSurfaceContractTests(unittest.TestCase):
             "전체 설계 pack 정합",
         ):
             with self.subTest(needle=needle):
-                self.assertIn(needle, design)
+                self.assertIn(needle, revision)
 
         for needle in (
             "revision mode",

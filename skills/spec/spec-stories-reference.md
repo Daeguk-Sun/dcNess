@@ -4,7 +4,7 @@
 
 ## stories.md 산출물
 
-PRD 작성과 필요한 tech-review preflight 완료 후 메인이 epic 단위 `docs/epics/epic-NN-<slug>/stories.md` 를 작성한다. 1개 `stories.md` 는 1개 epic 영역이다. `epic-NN` 번호는 프로젝트 전역에서 증가하고, milestone 은 경로가 아니라 frontmatter `milestone: vNN` 로 기록한다.
+PRD와 필요한 기술 검토를 마치면 에픽별로 `docs/epics/epic-NN-<slug>/stories.md`를 작성합니다. `epic-NN` 번호는 프로젝트 전역에서 증가하고, milestone 은 경로가 아니라 frontmatter `milestone: vNN` 로 기록한다.
 
 각 Story 본문은 `As a / I want / So that` + Story AC 목록으로 쓴다. Story AC 는 제품 언어의 검증 약속이며 `Given <상황>, When <행동>, Then <검증 가능한 결과>`로 닫는다.
 

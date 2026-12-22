@@ -24,7 +24,9 @@ Step 내부 분기는 본 파일이 소유한다. skill 간 이동·재진입은
 - skill 간 분기 / 재진입 / 단방향 관례: [`spec-routing.md`](spec-routing.md)
 - 용어 사전: [`docs/plugin/terms.md`](../../docs/plugin/terms.md)
 
-## 작성 절차 (메인 직접)
+## 작성 절차
+
+메인은 사용자와 제품 동작을 정하고, 확정한 내용과 근거, 미결정 사항을 구분해 다음 작업에 전달합니다. 자료가 많은 조사·실측은 조사 담당자에게, 여러 기획 문서의 개정은 해당 문서를 편집할 수 있는 범용 에이전트에게 맡깁니다. 담당자는 필요한 자료를 직접 읽고 결과와 근거 위치를 돌려줍니다. 메인은 결정에 필요한 대목만 확인합니다. 이미 위치와 내용을 아는 작은 수정은 직접 합니다.
 
 ### Step 0 — 사전 read
 
@@ -41,9 +43,7 @@ Step 내부 분기는 본 파일이 소유한다. skill 간 이동·재진입은
 
 ### Step 2 — PRD 초안 작성
 
-메인이 [`templates/prd.md`](templates/prd.md)를 문서 템플릿으로 사용해 `docs/prd.md` 를 초안으로 Write/Edit 한다. 변경은 섹션 단위 patch 로 한다.
-
-`docs/prd.md` 초안을 작성한다. 초안에는 PRD 작성 중 이미 판단한 **기술 검토 필요 영역**을 포함한다. 검토 항목 0 개면 "해당 없음" 으로 닫는다.
+[PRD 양식](templates/prd.md)에 따라 `docs/prd.md` 초안을 작성합니다. 기존 문서는 해당 절만 고칩니다. 초안에는 PRD 작성 중 이미 판단한 **기술 검토 필요 영역**을 포함한다. 검토 항목 0 개면 "해당 없음" 으로 닫는다.
 
 초안은 결정 기록 전용 섹션을 강제하지 않는다. 다만 구현 방향을 바꿀 중요한 선택과 근거, 남은 미결정의 처리 위치가 PRD·기술 검토 필요 영역·후속 `/design` 범위 중 하나에서 downstream이 읽을 수 있어야 한다.
 
@@ -70,12 +70,12 @@ PRD 초안의 기술 검토 필요 영역 N개(<항목 이름>)를 PRD 최종화
 
 - 검토 항목 1개 이상 → `/tech-review` 실행. tech-reviewer 가 `docs/prd.md` 를 읽고 `docs/tech-review.md` 를 생성/갱신하며 evidence/report 는 `.dcness-work/reviews/` 에 저장한다. 사용자가 이번 `/spec` 에서 기술 검토를 보류하라고 밝혔으면 실행하지 않고 사용자 위임으로 간다.
 - `/tech-review` PASS + 사용자 2차 OK → Step 5
-- `/tech-review` FAIL / NO_GO / PRD 재기술 → 메인이 `docs/prd.md` 를 섹션 단위 patch 한 뒤 필요하면 `/tech-review` 재실행
+- `/tech-review` FAIL / NO_GO / PRD 재기술 → [작성 절차](#작성-절차)에 따라 `docs/prd.md`의 해당 절을 수정하고 필요하면 `/tech-review` 재실행
 - 사용자 보류 / ESCALATE → 사용자 위임. PRD 최종화 / stories.md 작성 / PR 머지 / 이슈 등록으로 진행하지 않는다.
 
 ### Step 5 — PRD 최종화
 
-메인이 `docs/prd.md` 를 최종 PRD 로 업데이트한다. 별도 `prd-final.md` 는 만들지 않는다.
+`docs/prd.md`에 최종 내용을 반영합니다. 별도 `prd-final.md`는 만들지 않습니다.
 
 - tech-review preflight 가 없었으면 초안을 최종본으로 다듬는다. 사용자 확인은 Step 7 최종 OK 에서 받는다.
 - tech-review preflight 가 있었으면 `docs/tech-review.md` 의 verdict / 스펙 조정 권고 / 사용자 2차 OK 내용을 PRD 에 반영한다.
@@ -139,7 +139,7 @@ full E2E 검증은 MVP /spec 이행 범위 밖이다.
 확정 경위에는 메인의 판정("확정됨")이 아니라 대화에서 있었던 일을 적는다. 그 정의가 질문으로 제시됐는지, 설명문에만 있었는지, 사용자 발화가 무엇이었는지가 읽혀야 한다.
 
 - `PASS` → Step 9
-- `FAIL` → gap 보고 + 메인 patch 후 Step 7. 재검수 호출에는 직전 검수 결과와 그 뒤 patch 한 섹션을 함께 준다. 메인은 다시 검수할 범위를 지정할 수 있고, product-acceptance 는 변경분을 읽어 범위를 고르며 지정된 범위가 변경분과 맞지 않거나 변경이 넓게 닿으면 스스로 넓힌다. 같은 gap 이 patch 뒤에도 반복되면 문구를 다시 고치지 않고 PRD·Story 분할의 근본 원인을 사용자와 다시 본다([`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md)).
+- `FAIL` → 미충족 사항을 알리고 [작성 절차](#작성-절차)에 따라 수정한 뒤 Step 7로 돌아갑니다. 재검수 호출에는 직전 검수 결과와 그 뒤 patch 한 섹션을 함께 준다. 메인은 다시 검수할 범위를 지정할 수 있고, product-acceptance 는 변경분을 읽어 범위를 고르며 지정된 범위가 변경분과 맞지 않거나 변경이 넓게 닿으면 스스로 넓힌다. 같은 gap 이 patch 뒤에도 반복되면 문구를 다시 고치지 않고 PRD·Story 분할의 근본 원인을 사용자와 다시 본다([`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md)).
 - `ESCALATE` → 기준 문서/권한/사용자 결정 부족 보고 후 사용자 위임
 
 ### Step 9 — delivery topology 확정
@@ -194,4 +194,4 @@ PRD + stories.md + tech-review 상태 확인 완료.
 
 ## 워크트리
 
-`/spec` 은 워크트리 자동 진입 안 함. 기획·설계는 동시 다중 batch 충돌 회피 목적 부재. 메인 working tree 에서 별도 branch 를 따고 직접 진행한다.
+`/spec` 은 워크트리 자동 진입 안 함. 기획·설계는 동시 다중 batch 충돌 회피 목적 부재. 메인 작업 공간에서 별도 브랜치를 만들어 진행합니다.

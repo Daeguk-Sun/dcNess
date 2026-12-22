@@ -110,7 +110,7 @@ module-architect epic-batch 또는 revision mode 산출물을 읽기 전용으�
 
 ## 결론과 보고
 
-결론 줄에 `PASS`, `FAIL`, `ESCALATE` 중 하나를 쓴다. 필수 수정은 위치, 영향, 분류, 다음 행동을 밝힌다.
+결론 줄에 `PASS`, `FAIL`, `ESCALATE` 중 하나를 쓴다. 보고 앞부분에 필수 수정별로 문제와 근거 위치, 영향, 분류, 다음 행동을 짧게 요약합니다.
 
 FAIL / ESCALATE 판단 노트와 재검증 delta-first 보고는 [`../_shared/validation-reporting-guidance.md`](../_shared/validation-reporting-guidance.md)를 따른다. 이 가이드는 출력 schema 가 아니라 메인이 다음 행동을 판단할 수 있게 실패 사실, 판단 근거, 재검증 변화량을 드러내는 의미 요구다.
 

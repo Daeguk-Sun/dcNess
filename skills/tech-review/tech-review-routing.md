@@ -16,8 +16,8 @@ flowchart TB
   TR -->|FAIL| RW[PRD patch / 검토 범위 조정 / polish 후 재검토]
   TR -.->|ESCALATE| U((사용자 위임))
   CP -->|1. OK| SPEC[/spec Step 5 · PRD 최종화/]
-  CP -->|2. PRD 재기술| P1[메인: docs/prd.md patch] --> TR
-  CP -->|3. 검토 범위 추가| P2[메인: 기술 검토 필요 영역 갱신] --> TR
+  CP -->|2. PRD 재기술| P1[PRD 개정] --> TR
+  CP -->|3. 검토 범위 추가| P2[기술 검토 필요 영역 갱신] --> TR
   CP -->|4. 항목 polish| P3[메인: 재호출 prompt 에 polish 요구] --> TR
   RW --> TR
 
@@ -41,11 +41,11 @@ flowchart TB
 | **tech-reviewer FAIL** | → 메인이 *FAIL + 미해결 항목* 명시 echo → PRD patch / 검토 범위 추가 / polish 후 Step 1 재검토 |
 | **tech-reviewer ESCALATE** | → 정상 체크포인트 우회 — 사용자 위임 only |
 | **사용자 2차 OK — 1. OK** | → `/spec` Step 5 로 복귀해 PRD 최종화 |
-| **사용자 — 2. PRD 재기술** | → 메인 `docs/prd.md` patch → Step 1 재진입 |
-| **사용자 — 3. 검토 범위 추가** | → 메인 `docs/prd.md` 의 기술 검토 필요 영역 갱신 → Step 1 재진입 |
+| **사용자 — 2. PRD 재기술** | → `docs/prd.md` 해당 절 수정 → Step 1 재진입 |
+| **사용자 — 3. 검토 범위 추가** | → `docs/prd.md`의 기술 검토 필요 영역 갱신 → Step 1 재진입 |
 | **사용자 — 4. 항목 polish** | → 메인 재호출 prompt 에 polish 요구 명시 → Step 1 재진입 |
 
-> tech-reviewer 는 issue 생성·git 외부 상태 변경 없음 — PRD patch 와 재호출 컨텍스트 정리는 모두 **메인**이 수행한다.
+> 메인은 사용자와 변경할 내용을 정하고 재검토를 요청합니다. PRD 개정은 [기획 역할 분담](../spec/SKILL.md#작성-절차)을 따릅니다. tech-reviewer는 PRD를 수정하거나 이슈를 생성하거나 Git 외부 상태를 변경하지 않습니다.
 
 ## 단방향 관례 (재진입 비권장)
 
