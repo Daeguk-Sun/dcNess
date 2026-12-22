@@ -1,12 +1,12 @@
 # spec 분기 규칙 SSOT
 
 > **Status**: ACTIVE
-> **Scope**: `/spec` 공개 진입점의 skill 간 이동·재진입·escalate·단방향 관례·비대상 추천 진본. 본 skill 은 **메인 Claude 직접 작업** 이라 내부 구현 agent 매핑은 거의 없다. 단 `/spec` 이행 기준 검수로 `product-acceptance:SPEC_ACCEPTANCE` 를 호출한다. skill 간 시퀀스는 PRD 초안 → 기술 검토 필요 영역에 항목이 있으면 `/tech-review` preflight → PRD 최종화 → stories.md → 사용자 최종 OK → SPEC_ACCEPTANCE → PR 머지 → 이슈 등록 → `/design` → `/impl` → `/acceptance` 다. 진행 절차(Step) 는 [`SKILL.md`](SKILL.md).
+> **Scope**: `/spec` 공개 진입점의 skill 간 이동·재진입·escalate·단방향 관례·비대상 추천 진본. 기획 검수에는 `product-acceptance:SPEC_ACCEPTANCE` 를 호출한다. skill 간 시퀀스는 PRD 초안 → 기술 검토 필요 영역에 항목이 있으면 `/tech-review` preflight → PRD 최종화 → stories.md → 사용자 최종 OK → SPEC_ACCEPTANCE → PR 머지 → 이슈 등록 → `/design` → `/impl` → `/acceptance` 다. 진행 절차(Step) 는 [`SKILL.md`](SKILL.md).
 > **Cross-ref**: 순서 차단 훅 보존 = [`hooks.md`](../../docs/plugin/hooks.md#catastrophic-gatesh) · 강제 영역 = [`CLAUDE.md`](https://github.com/Daeguk-Sun/dcNess/blob/main/CLAUDE.md) · 용어 기준 = [`terms.md`](../../docs/plugin/terms.md).
 
 ## 읽는 법
 
-본 skill 은 메인이 사용자와 직접 그릴미 대화하며 산출물을 만든다. 진행 절차와 체크포인트 응답 분기는 [`SKILL.md`](SKILL.md)가 소유한다. 이 문서는 Step 내부 분기를 다시 그리지 않고, skill 간 이동과 재진입 경계만 정한다. 형식 강제가 아니라 *판단 보조* — 의미만 맞으면 된다. 모호하면 사용자에게 위임한다.
+역할 분담, 진행 절차와 체크포인트 응답 분기는 [`SKILL.md`](SKILL.md)를 따릅니다. 이 문서는 Step 내부 분기를 다시 그리지 않고, skill 간 이동과 재진입 경계만 정한다. 형식 강제가 아니라 *판단 보조* — 의미만 맞으면 된다. 모호하면 사용자에게 위임한다.
 
 ## 소유권 분리
 
