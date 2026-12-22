@@ -177,7 +177,7 @@ class CanvasDesignWorkflowTests(unittest.TestCase):
             "EnterWorktree(name=\"<skill>-{ts_short}\")",
             "impl / impl-loop / design / ux",
             "`/spec` / `/tech-review` / `/to-issue` (commit 없음)",
-            "ux = epic `ux-flow.md`, `docs/design.md`, "
+            "ux = epic `ux-flow.md`, 변경된 `docs/prd.md`·epic `stories.md`, `docs/design.md`, "
             "`docs/design-variants/screens/**`, `boards/**`, "
             "`README.md`, `index.html`",
             "해당 loop 산출물만 명시 pathspec",

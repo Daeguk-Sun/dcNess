@@ -140,7 +140,7 @@ PreToolUse intent가 없거나 current step identity가 다르면 ledger를 추�
 |---|---|
 | `DCNESS_INFRA_PATTERNS` | sub-agent 의 `.claude/`, `hooks/`, `harness/*.py`, `docs/plugin/*.md`, `scripts/*.mjs` 등 infra path **쓰기** 차단. 읽기는 막지 않는다 |
 | `RUN_DIR_PROSE_ALLOW` | build-worker 가 자기 run dir 의 `build-{test,impl,validate,polish}.md` prose 를 쓰는 좁은 예외 |
-| `ALLOW_MATRIX` | agent 별 Write 허용 path 제한 |
+| `ALLOW_MATRIX` | agent 별 Write 허용 path 제한. 현재 작업 폴더가 하위 폴더여도 그 폴더가 속한 worktree 루트를 기준으로 판단하고, 그 루트 밖의 파일은 막는다 |
 | `.dcness/boundary.json` | **프로젝트별 override** — agent 별 `add`(허용 확장) / `remove`(코어 기본 제거)로 코어 `ALLOW_MATRIX` 를 양방향 커스텀 (아래 참조) |
 | `READ_DENY_MATRIX` | agent 별 Read 금지 path 제한. Read 를 막는 규칙은 이것 하나다. 모든 agent 에 적용되는 읽기 금지는 없다 |
 | 외부 변경 차단 목록 | sub-agent 의 `git push`, Bash `gh pr create/merge/review`, Bash `gh issue create/edit/close/comment`, 상태 변경 `gh api`, GitHub MCP PR/repo 외부 상태 변경 차단 |
@@ -195,7 +195,7 @@ PreToolUse intent가 없거나 current step identity가 다르면 ledger를 추�
 - **형식**: agent 별 `add` / `remove` 정규식(코어 `ALLOW_MATRIX` 와 동일한 `re.search` 패턴) 배열.
 - **`add`**: 코어 `ALLOW_MATRIX` 에 없는 경로를 그 agent 에 허용 (비표준 레이아웃 / 의도적 기본 제외 완화).
 - **`remove`**: 코어 기본 허용 경로를 이 프로젝트에서 제거 (ALLOW 보다 우선하는 DENY 오버레이).
-- **탐색**: `harness/agent_boundary.py` 가 cwd 에서 **working tree top-level(`git rev-parse --show-toplevel`)까지만** 조상을 거슬러 이 파일을 찾는다. nested·linked worktree 와 하위 디렉토리에서도 worktree 루트 설정이 적용되지만, 그 *위* 상위 워크스페이스·home 디렉토리의 `.dcness/boundary.json` 은 무시된다 (무관한 상위 설정이 경계를 약화하지 못하도록).
+- **탐색**: `harness/agent_boundary.py` 가 **working tree top-level(`git rev-parse --show-toplevel`)의 설정만** 읽는다. nested·linked worktree 와 하위 디렉토리에서 실행해도 worktree 루트 설정이 적용된다. 하위 디렉토리나 상위 워크스페이스·home 의 `.dcness/boundary.json` 은 무시된다 (다른 위치의 설정이 루트 경계를 바꾸지 못하도록).
 - **제안 트리거**: `/init-dcness` 설정/진단 시 `dcness-helper boundary-suggestions` 가 비표준 소스 디렉터리의 `build-worker.add` 후보를 read-only 로 출력한다. 일반 `/impl`·`/impl-loop` 착수 앞에서는 실행하지 않으며, 실제 파일 작성은 사람 승인 뒤 메인이 수행한다.
 - **build-worker override**: `/impl-loop` 의 mutation agent 는 build-worker 이므로 `build-worker` 키로 `add`·`remove` 를 선언한다. 다른 agent key는 build-worker에 전파되지 않는다.
 - **안전 degrade**: 파일 부재·깨진 JSON·형식 위반·컴파일 불가 정규식은 조용히 무시하고 코어 기본값을 유지한다 (잘못된 설정이 경계를 깨뜨리지 않는다).

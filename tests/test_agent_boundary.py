@@ -100,17 +100,7 @@ class WriteBoundaryTests(unittest.TestCase):
             ("module-architect", "docs/architecture.md", True),
             ("system-architect", "docs/epics/42/architecture.md", True),
             ("module-architect", "docs/stories.md", False),
-            ("designer", "docs/design-variants/drafts/a.html", True),
-            ("designer", "docs/design-variants/prototype.html", True),
-            ("designer", "docs/design-variants/screens/a.html", False),
-            ("designer", "docs/design-variants/canvas/a.html", False),
-            ("ux-architect", "docs/epics/42/ux-flow.md", True),
-            ("ux-architect", "docs/ux-flow.md", False),
-            ("ux-architect", "docs/design-variants/screens/home.html", True),
-            ("ux-architect", "docs/design-variants/screens/sub/home.html", False),
-            ("ux-architect", "docs/design-variants/drafts/home.html", False),
-            ("ux-architect", "docs/design-variants/boards/screen-states.html", False),
-            ("ux-architect", "docs/design-variants/prototype.html", False),
+            ("ux-architect", "apps/web/docs/design.md", True),
             ("tech-reviewer", "docs/tech-review.md", True),
             ("tech-reviewer", ".dcness-work/reviews/42.md", True),
         ]
@@ -120,6 +110,44 @@ class WriteBoundaryTests(unittest.TestCase):
                 with self.subTest(agent=agent, path=path):
                     reason = check_write_allowed(agent, path, cwd=root)
                     self.assertEqual(reason is None, allowed, reason)
+
+    def test_design_agents_write_all_docs_but_not_code_or_protected_paths(self) -> None:
+        allowed = (
+            "docs/prd.md",
+            "docs/epics/epic-01-login/stories.md",
+            "docs/epics/epic-01-login/ux-flow.md",
+            "docs/design.md",
+            "docs/design-variants/screens/home.html",
+            "docs/design-variants/drafts/home-draft1.html",
+            "docs/design-variants/boards/screen-states.html",
+            "docs/design-variants/README.md",
+            "docs/design-variants/index.html",
+            "docs/design-variants/prototype.html",
+        )
+        blocked = (
+            "src/app.ts",
+            "src/docs/Button.tsx",
+            "apps/docs/src/app.ts",
+            "app/src/main/java/Main.kt",
+            "tests/test_app.py",
+            "package.json",
+            "README.md",
+            "CLAUDE.md",
+            "hooks/file-guard.sh",
+            ".claude/settings.json",
+            ".dcness/boundary.json",
+            ".claude-plugin/plugin.json",
+            "docs/../src/app.ts",
+        )
+        with tempfile.TemporaryDirectory() as directory, external_boundary():
+            root = Path(directory)
+            for agent in ("ux-architect", "designer"):
+                for path in allowed:
+                    with self.subTest(agent=agent, path=path):
+                        self.assertIsNone(check_write_allowed(agent, path, cwd=root))
+                for path in blocked:
+                    with self.subTest(agent=agent, path=path):
+                        self.assertIsNotNone(check_write_allowed(agent, path, cwd=root))
 
     def test_write_zero_and_protected_paths_cannot_be_opened(self) -> None:
         protected = (
@@ -312,60 +340,200 @@ class WriteBoundaryTests(unittest.TestCase):
             self.assertIn("write-zero", reason or "")
 
 
-class UxArchitectEditBoundaryTests(unittest.TestCase):
-    """ux-architect 의 Edit 은 Write 와 같은 쓰기 허용 경로 안에서만 통과한다."""
+class DesignAgentEditBoundaryTests(unittest.TestCase):
+    """ux-architect·designer 의 Edit 은 Write 와 같은 쓰기 허용 경로 안에서만 통과한다."""
 
     def test_entrypoint_tools_include_edit(self) -> None:
-        text = (Path(__file__).resolve().parents[1] / "agents" / "ux-architect.md").read_text(
-            encoding="utf-8"
-        )
-        tools_line = next(line for line in text.splitlines() if line.startswith("tools:"))
-        tools = {tool.strip() for tool in tools_line.split(":", 1)[1].split(",")}
-        self.assertIn("Edit", tools)
+        agents = Path(__file__).resolve().parents[1] / "agents"
+        for name in ("ux-architect", "designer"):
+            with self.subTest(agent=name):
+                text = (agents / f"{name}.md").read_text(encoding="utf-8")
+                tools_line = next(line for line in text.splitlines() if line.startswith("tools:"))
+                tools = {tool.strip() for tool in tools_line.split(":", 1)[1].split(",")}
+                self.assertIn("Edit", tools)
 
-    def test_edit_hook_blocks_outside_allow_and_passes_inside(self) -> None:
+    def test_edit_hook_uses_the_write_boundary_from_root_and_subdirectory(self) -> None:
         import os
 
         from harness import hooks
         from harness.hooks import handle_pretooluse_file_op, handle_session_start
 
         cases = (
+            ("docs/prd.md", 0),
             ("docs/epics/epic-01-login/ux-flow.md", 0),
-            ("docs/design.md", 0),
-            ("docs/design-variants/screens/home.html", 0),
-            ("docs/design-variants/index.html", 1),
-            ("docs/ux-flow.md", 1),
-            ("docs/epics/epic-01-login/architecture.md", 1),
+            ("docs/design-variants/prototype.html", 0),
+            ("docs/design-variants/index.html", 0),
             ("src/app.ts", 1),
+            (".dcness/boundary.json", 1),
         )
         prev = os.getcwd()
         with tempfile.TemporaryDirectory() as repo_dir, tempfile.TemporaryDirectory() as base_dir:
             repo = Path(repo_dir).resolve()
             base = Path(base_dir)
             subprocess.run(["git", "init", "-q", str(repo)], check=True)
-            handle_session_start({"session_id": "sid-ux-edit"}, 12345, base_dir=base)
+            sub = repo / "docs/design-variants"
+            sub.mkdir(parents=True)
+            handle_session_start({"session_id": "sid-design-edit"}, 12345, base_dir=base)
             try:
-                os.chdir(repo)
-                for path, expected_rc in cases:
-                    with self.subTest(path=path), external_boundary(), \
-                            patch.object(hooks, "_record_guard_hit_safe"):
-                        rc = handle_pretooluse_file_op(
-                            {
-                                "session_id": "sid-ux-edit",
-                                "agent_type": "dcness:ux-architect",
-                                "tool_name": "Edit",
-                                "tool_input": {
-                                    "file_path": path,
-                                    "old_string": "a",
-                                    "new_string": "b",
-                                },
-                            },
-                            12345,
-                            base_dir=base,
-                        )
-                        self.assertEqual(rc, expected_rc)
+                for cwd in (repo, sub):
+                    os.chdir(cwd)
+                    for agent in ("ux-architect", "designer"):
+                        for path, expected_rc in cases:
+                            with self.subTest(cwd=cwd.name, agent=agent, path=path), \
+                                    external_boundary(), \
+                                    patch.object(hooks, "_record_guard_hit_safe"):
+                                rc = handle_pretooluse_file_op(
+                                    {
+                                        "session_id": "sid-design-edit",
+                                        "agent_type": f"dcness:{agent}",
+                                        "tool_name": "Edit",
+                                        "tool_input": {
+                                            "file_path": str(repo / path),
+                                            "old_string": "a",
+                                            "new_string": "b",
+                                        },
+                                    },
+                                    12345,
+                                    base_dir=base,
+                                )
+                                self.assertEqual(rc, expected_rc)
+                with external_boundary(), patch.object(hooks, "_record_guard_hit_safe"):
+                    rc = handle_pretooluse_file_op(
+                        {
+                            "session_id": "sid-design-edit",
+                            "agent_type": "dcness:designer",
+                            "tool_name": "Bash",
+                            "tool_input": {"command": "cd ../.. && echo x > README.md"},
+                        },
+                        12345,
+                        base_dir=base,
+                    )
+                    self.assertEqual(rc, 1)
             finally:
                 os.chdir(prev)
+
+
+class SubdirectoryWorkingFolderTests(unittest.TestCase):
+    """작업 폴더가 하위 폴더여도 그 폴더가 속한 worktree 루트를 기준으로 판단한다."""
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name).resolve()
+        self.main = base / "main"
+        self.worktree = self.main / ".claude/worktrees/current"
+        self.sibling = self.main / ".claude/worktrees/sibling"
+        self.other = base / "other"
+        git = ("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid")
+        for repo in (self.main, self.other):
+            subprocess.run([*git, "init", "-q", str(repo)], check=True)
+        subprocess.run(
+            [*git, "commit", "--allow-empty", "-q", "-m", "init"], cwd=self.main, check=True
+        )
+        for path in (self.worktree, self.sibling):
+            subprocess.run(
+                [*git, "worktree", "add", "-q", "-b", path.name, str(path)],
+                cwd=self.main,
+                check=True,
+            )
+        self.epic = self.worktree / "docs/epics/epic-01-login"
+        (self.epic / "impl").mkdir(parents=True)
+        self.variants = self.worktree / "docs/design-variants"
+        self.variants.mkdir()
+        (self.worktree / "src").mkdir()
+        boundary._BOUNDARY_ROOT_CACHE.clear()
+        guard = external_boundary()
+        guard.__enter__()
+        self.addCleanup(guard.__exit__, None, None, None)
+
+    def test_docs_are_writable_by_absolute_and_relative_path(self) -> None:
+        cases = (
+            ("ux-architect", self.variants, "../epics/epic-01-login/ux-flow.md"),
+            ("ux-architect", self.variants, "screens/home.html"),
+            ("designer", self.variants, "prototype.html"),
+            ("designer", self.epic, "../../prd.md"),
+            ("module-architect", self.epic / "impl", "15-story4.md"),
+            ("module-architect", self.epic / "impl", "../../../decisions/0043-x.md"),
+        )
+        for agent, cwd, relative in cases:
+            for path in (relative, str((cwd / relative).resolve())):
+                with self.subTest(agent=agent, path=path):
+                    self.assertIsNone(check_write_allowed(agent, path, cwd=cwd))
+
+    def test_paths_outside_the_worktree_stay_blocked(self) -> None:
+        for root in (self.main, self.sibling, self.other):
+            for agent in ("ux-architect", "designer", "module-architect"):
+                with self.subTest(root=root.name, agent=agent):
+                    self.assertIsNotNone(
+                        check_write_allowed(agent, str(root / "docs/prd.md"), cwd=self.variants)
+                    )
+        self.assertIsNotNone(
+            check_write_allowed("designer", "../../../sibling/docs/prd.md", cwd=self.variants)
+        )
+        # 메인 저장소에서 부른 agent 도 그 아래 놓인 worktree 는 고치지 못한다.
+        self.assertIsNotNone(
+            check_write_allowed("designer", str(self.worktree / "docs/prd.md"), cwd=self.main)
+        )
+
+    def test_code_and_protected_paths_stay_blocked(self) -> None:
+        for path in ("../../src/app.ts", "../../CLAUDE.md", "../../.dcness/boundary.json"):
+            with self.subTest(path=path):
+                self.assertIsNotNone(check_write_allowed("designer", path, cwd=self.variants))
+        # 하위 폴더에서도 루트 기준의 역할 경계가 그대로 적용된다.
+        self.assertIsNotNone(
+            check_write_allowed("build-worker", "src/x.py", cwd=self.worktree / "docs")
+        )
+        self.assertIsNotNone(
+            check_read_allowed("designer", "App.tsx", cwd=self.worktree / "src")
+        )
+
+    def test_root_override_applies_even_when_a_subdirectory_has_its_own(self) -> None:
+        for folder, payload in (
+            (self.worktree, {"designer": {"remove": [r"^docs/prd\.md$"]}}),
+            (self.variants, {"designer": {"add": [r"^src/"]}}),
+        ):
+            config = folder / ".dcness/boundary.json"
+            config.parent.mkdir()
+            config.write_text(json.dumps(payload), encoding="utf-8")
+        self.assertIsNotNone(check_write_allowed("designer", "../prd.md", cwd=self.variants))
+        self.assertIsNotNone(
+            check_write_allowed("designer", "../../src/app.ts", cwd=self.variants)
+        )
+
+    def test_bash_relative_write_follows_a_leading_cd(self) -> None:
+        cases = (
+            ("designer", self.variants, "cd ../.. && echo x > README.md", False),
+            ("designer", self.variants, "cd ../.. && echo x > docs/prd.md", True),
+            ("designer", self.variants, f"cd {self.worktree} && echo x > src/app.ts", False),
+            ("designer", self.variants, f"cd {self.sibling} && echo x > docs/prd.md", False),
+            ("designer", self.worktree, "cd docs/design-variants && echo x > index.html", True),
+            # 맨 앞의 cd 하나가 아니면 옮긴 위치를 추측하지 않는다.
+            ("designer", self.worktree, "cd docs && cd - && echo x > README.md", False),
+            ("designer", self.worktree, "cd docs/absent || echo x > README.md", False),
+            ("designer", self.worktree, "cd docs | echo x > README.md", False),
+            ("designer", self.worktree, "cd docs/absent; echo x > README.md", False),
+            ("designer", self.worktree, "cd docs/absent\necho x > README.md", False),
+            ("designer", self.worktree, "cd docs/absent && true || echo x > README.md", False),
+            ("designer", self.worktree, "python3 -c 'open(\"README.md\", \"w\")' && cd docs", False),
+            ("designer", self.worktree, "cd src && echo x > docs/prd.md", False),
+            ("build-worker", self.worktree / "src", "cd .. && echo x > package.json", False),
+            ("build-worker", self.worktree / "docs", f"cd {self.worktree} && echo x > src/a.ts", True),
+        )
+        for agent, cwd, command, allowed in cases:
+            with self.subTest(agent=agent, command=command):
+                paths = extract_bash_paths(command, follow_cd=True)
+                self.assertEqual(len(paths), 1)
+                reason = check_write_allowed(agent, paths[0], cwd=cwd, shell_context=True)
+                self.assertEqual(reason is None, allowed, reason)
+
+    def test_task_scope_is_matched_from_the_worktree_root(self) -> None:
+        cwd = self.worktree / "src"
+        scope = ("gradlew", "docs/runbook.md")
+        for path in ("../gradlew", str(self.worktree / "docs/runbook.md")):
+            with self.subTest(path=path):
+                self.assertIsNone(
+                    check_write_allowed("build-worker", path, cwd=cwd, task_scope_paths=scope)
+                )
 
 
 class ProjectOverrideTests(unittest.TestCase):

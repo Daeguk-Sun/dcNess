@@ -176,19 +176,16 @@ ALLOW_MATRIX: dict[str, tuple[str, ...]] = {
         r'(^|/)backlog\.md$',
         r'(^|/)trd\.md$',
     ),
+    # designer / ux-architect — 화면이 바뀌면 PRD·Story·ux-flow·목업·보드·프로토타입이 이어서
+    # 바뀌므로 docs/ 전체를 연다. 문서별 담당과 사용자 확인 기준은 권한이 아니라 agent 지침이 정한다.
+    # 루트(^) 앵커 — src/docs/·apps/docs/src 같은 앱 코드를 문서로 오인하지 않는다.
     "designer": (
-        r'^docs/design-variants/drafts/',
-        r'^docs/design-variants/prototype\.html$',
+        r'^docs/',
     ),
-    # ux-architect — 화면 플로우/와이어프레임 + design system token (agents/ux-architect 권한 경계).
-    # ux-flow 는 epic 단위가 canonical (docs/epics/.../ux-flow.md — /design 흐름).
-    # root docs/ux-flow.md legacy 폴백은 #810 에서 폐기. design.md 는 system-level token 영역.
-    # 산출물 위치·계층 SSOT = docs/plugin/deliverables-map.md.
-    # 확정 목업은 UX 개정 때 ux-flow 와 함께 맞춘다. 보드·입구·프로토타입·drafts 는 메인/designer 영역.
     "ux-architect": (
-        r'(^|/)docs/epics/[^/]+/ux-flow\.md$',  # epic 폴더 한정 (canonical — /design)
-        r'(^|/)docs/design\.md$',               # design system token (system-level 영역)
-        r'^docs/design-variants/screens/[^/]+\.html$',  # 확정 목업 (screens/<screen-id>.html)
+        r'^docs/',
+        r'(^|/)docs/epics/[^/]+/ux-flow\.md$',  # monorepo 패키지 안 docs/
+        r'(^|/)docs/design\.md$',
     ),
     # tech-reviewer — root/epic 기술 검토 결론 + 휘발 evidence/html.
     "tech-reviewer": (
@@ -205,9 +202,8 @@ ALLOW_MATRIX: dict[str, tuple[str, ...]] = {
 # ── 코드 agent 전용영역 deny (#694 codex P2) ───────────────────────
 # build-worker의 언어 중립 ALLOW 패턴(lib/·internal/·cmd/·
 # tests?/·spec/·test_*.py 등)은 re.search 라 docs/ 하위 동명 디렉토리(docs/internal/·
-# docs/spec/·docs/tests/)나 docs 안 테스트 파일명을 *우회 허용* 한다. docs/ 는 설계 agent,
-# docs/design-variants/ 는 설계 산출물이며 designer는 drafts와 prototype만 쓰므로
-# 코드 agent 의 write 를 ALLOW 검사보다 *먼저* 차단해 역할 경계를 지킨다.
+# docs/spec/·docs/tests/)나 docs 안 테스트 파일명을 *우회 허용* 한다. docs/ 는 설계 agent
+# 영역이므로 코드 agent 의 write 를 ALLOW 검사보다 *먼저* 차단해 역할 경계를 지킨다.
 # (기존 src/ 패턴의 docs/src/ 우회도 함께 닫힌다.)
 _CODE_AGENTS: frozenset = frozenset({"build-worker"})
 # 루트(^) 앵커 — monorepo 의 동명 app/package(apps/docs/src·packages/docs/src)를 문서로
@@ -340,13 +336,13 @@ _BOUNDARY_ROOT_CACHE: dict[str, Optional[str]] = {}
 
 
 def _git_worktree_toplevel(cwd: Path) -> Optional[Path]:
-    """현재 working tree 의 top-level (`git rev-parse --show-toplevel`) — boundary 탐색 상한.
+    """현재 working tree 의 top-level (`git rev-parse --show-toplevel`) — boundary 기준 폴더.
 
     `_resolve_project_root` 는 state 공유 목적으로 git common-dir parent(= main repo
     루트)를 돌려주는데, linked worktree(메인 체크아웃 밖에 둔 worktree)에선 그 루트가
-    worktree cwd 의 조상이 아니라 boundary.json 탐색 경계로 부적합하다 (#696 codex P2).
-    boundary.json 은 worktree-local 체크아웃 파일이므로, 현재 working tree top-level 까지
-    탐색해야 nested·linked worktree 양쪽에서 정확하고, 그 *위* 상위 워크스페이스·home 은
+    worktree cwd 의 조상이 아니라 boundary 기준으로 부적합하다 (#696 codex P2).
+    boundary.json 은 worktree-local 체크아웃 파일이므로, 현재 working tree top-level 을
+    기준으로 삼아야 nested·linked worktree 양쪽에서 정확하고, 그 *위* 상위 워크스페이스·home 은
     무시된다. git 아님·실패 시 None (호출부가 cwd 폴백).
     """
     key = str(cwd)
@@ -372,10 +368,29 @@ def _git_worktree_toplevel(cwd: Path) -> Optional[Path]:
     return top
 
 
+def _boundary_root(cwd: Path) -> Path:
+    """경로 검사의 기준 폴더 — cwd 가 속한 working tree 의 루트. git 밖이면 cwd.
+
+    메인이 Bash 로 하위 폴더에 들어간 채 sub-agent 를 재개하면 sub-agent 의 cwd 도 그 하위
+    폴더가 된다. cwd 를 그대로 루트로 보면 권한이 있는 문서도 막힌다. cwd 와 같은 표기(심볼릭
+    해소 전)의 조상을 돌려줘 호출부가 해소 전 경로끼리 비교할 수 있게 한다.
+    """
+    try:
+        top = _git_worktree_toplevel(cwd.resolve())
+        if top is not None:
+            absolute = cwd.absolute()
+            for candidate in (absolute, *absolute.parents):
+                if candidate.resolve() == top:
+                    return candidate
+    except (OSError, RuntimeError):
+        pass
+    return cwd
+
+
 def load_project_boundary_overrides(
     cwd: Optional[Path] = None,
 ) -> dict[str, dict[str, tuple[str, ...]]]:
-    """cwd 조상에서 `.dcness/boundary.json` 을 찾아 agent별 add/remove 패턴을 반환한다.
+    """worktree 루트의 `.dcness/boundary.json` 에서 agent별 add/remove 패턴을 반환한다.
 
     #696 — 외부 활성 프로젝트가 자기 레이아웃·정책을 직접 선언해 sub-agent write 경계를
     양방향으로 커스텀하는 메커니즘. 코어 ALLOW_MATRIX 는 합리적 기본값만 잡고, 무한한
@@ -395,33 +410,11 @@ def load_project_boundary_overrides(
     """
     if cwd is None:
         cwd = Path.cwd()
-    try:
-        cur = cwd.resolve()
-    except (OSError, RuntimeError):
-        return {}
-    # 탐색 범위를 현재 working tree top-level 까지로 제한 (#696 codex P2). 무한정 상위로
-    # 올라가면 현재 프로젝트 밖(상위 워크스페이스 / home)의 boundary.json 이 무관한 하위
-    # 프로젝트의 sub-agent write 경계를 silently 확장/축소해 file guard 를 약화한다.
-    # top-level 은 nested·linked worktree 양쪽에서 worktree-local 루트로 해소되므로, 하위
-    # 디렉토리에서도 worktree 루트 boundary.json 을 찾되 그 위는 무시한다. top-level 이
-    # cwd 조상이 아니면(git 아님·폴백·예외) cwd 자신만 검사한다.
-    root = _git_worktree_toplevel(cur)
-    if root is None:
-        root = cur
-    search_dirs: list[Path] = []
-    for d in (cur, *cur.parents):
-        search_dirs.append(d)
-        if d == root:
-            break
-    else:
-        search_dirs = [cur]
-    cfg_path: Optional[Path] = None
-    for d in search_dirs:
-        candidate = d / ".dcness" / "boundary.json"
-        if candidate.is_file():
-            cfg_path = candidate
-            break
-    if cfg_path is None:
+    # 경로 검사와 같은 기준(현재 working tree 루트)의 설정만 읽는다. 하위 폴더 설정을 먼저
+    # 읽으면 루트 설정의 remove 가 빠지고, 루트 위 설정을 읽으면 무관한 상위 워크스페이스가
+    # 경계를 바꾼다 (#696 codex P2).
+    cfg_path = _boundary_root(cwd) / ".dcness" / "boundary.json"
+    if not cfg_path.is_file():
         return {}
     try:
         data = json.loads(cfg_path.read_text(encoding="utf-8"))
@@ -483,9 +476,9 @@ def _effective_overrides(
 
 
 def _normalize(file_path: str, cwd: Optional[Path] = None) -> str:
-    """path 를 cwd 기준으로 resolve(`.`/`..`/심볼릭 해소) 후 cwd 상대로 환원.
+    """path 를 cwd 기준으로 resolve(`.`/`..`/심볼릭 해소) 후 working tree 루트 상대로 환원.
 
-    절대/상대 동일 정규화. cwd 밖(상위 탈출·외부 절대)이면 *절대경로* 를 반환한다 —
+    절대/상대 동일 정규화. 루트(`_boundary_root`) 밖(상위 탈출·외부 절대)이면 *절대경로* 를 반환한다 —
     호출부(check_write/read_allowed)의 cwd-밖 가드(`/` 시작)가 차단하게 (#694 codex P1).
     원본 문자열을 돌려주면 `lib/../../lib/x` 같은 중첩 .. 탈출이 ALLOW 패턴에 매칭되는
     우회가 생긴다.
@@ -507,12 +500,12 @@ def _normalize(file_path: str, cwd: Optional[Path] = None) -> str:
         base = p if p.is_absolute() else (cwd / p)
         resolved = base.resolve()
         try:
-            rel = str(resolved.relative_to(cwd.resolve()))
-            # cwd 자기 자신(rel == ".")엔 `/`를 붙이지 않는다 — 루트는 어떤 ALLOW 도 아니며
+            rel = str(resolved.relative_to(_boundary_root(cwd).resolve()))
+            # 루트 자기 자신(rel == ".")엔 `/`를 붙이지 않는다 — 루트는 어떤 ALLOW 도 아니며
             # `./` 오매칭을 막는다. resolve() 결과는 끝 `/`가 없으므로 슬래시 중복 없음.
             return rel + trailing if rel != "." else rel
         except ValueError:
-            # cwd 밖 — 절대경로 반환 (가드의 `/` 시작 체크가 차단). 끝 `/`는 무해(가드 우선).
+            # 루트 밖 — 절대경로 반환 (가드의 `/` 시작 체크가 차단). 끝 `/`는 무해(가드 우선).
             return str(resolved) + trailing
     except (OSError, ValueError, RuntimeError):
         # expanduser 가 home 미해결 시 RuntimeError — 원본 반환(`~` 시작은 가드가 차단).
@@ -641,18 +634,18 @@ def check_write_allowed(
 
     norm = _normalize(file_path, cwd)
 
-    # cwd 밖 경로 차단 (#694 codex P2) — _normalize 가 cwd 상대화에 성공하면 항상 cwd-내
-    # 상대경로다. `/`(절대 외부) 또는 `../`(상위 탈출)로 시작하면 cwd 밖이며, 이때 원본을
+    # 루트 밖 경로 차단 (#694 codex P2) — _normalize 가 루트 상대화에 성공하면 항상 루트 안
+    # 상대경로다. `/`(절대 외부) 또는 `../`(상위 탈출)로 시작하면 루트 밖이며, 이때 원본을
     # ALLOW 패턴에 먹이면 `../tests/x` 가 `(^|/)tests?/` 에 매칭되는 등 경계 우회가 생긴다.
-    # 절대외부·상위탈출·~home — 출처 무관 공통 차단. _normalize 가 cwd 상대화에 성공하면 항상
-    # cwd-내 상대경로이므로, `/`(절대 외부)·`..`/`../`(상위 탈출)·`~`(home, expanduser 잔존)로
+    # 절대외부·상위탈출·~home — 출처 무관 공통 차단. _normalize 가 루트 상대화에 성공하면 항상
+    # 루트 안 상대경로이므로, `/`(절대 외부)·`..`/`../`(상위 탈출)·`~`(home, expanduser 잔존)로
     # 시작하면 프로젝트 루트 밖이다 (#694 codex P1/P2). 원본을 ALLOW 패턴에 먹이면 `../tests/x`
     # 가 `(^|/)tests?/` 에 매칭되는 우회가 생긴다.
     if norm.startswith("/") or norm == ".." or norm.startswith("../") or norm.startswith("~"):
         # 임시 폴더(세션 임시 폴더 포함) 쓰기는 제품 파일을 바꾸지 않으므로 모든 agent 에 허용한다.
         # norm 은 심볼릭 해소 후 경로라 임시 폴더 안 링크로 프로젝트 파일을 가리켜도 여기 오지 않는다.
         # 프로젝트가 임시 폴더 안에 있으면 이웃 경로가 다른 작업 폴더일 수 있어 허용하지 않는다.
-        if _in_temp_dir(norm) and not _in_temp_dir(str((cwd or Path.cwd()).resolve())):
+        if _in_temp_dir(norm) and not _in_temp_dir(str(_boundary_root(cwd or Path.cwd()).resolve())):
             return None
         return (
             f"{agent} 경계 밖 경로 차단: `{norm}` — 프로젝트 루트 밖 write 금지 "
@@ -682,9 +675,10 @@ def check_write_allowed(
         deny = _CODE_AGENT_EXCLUSIVE_DENY
         task_scope_paths = tuple(task_scope_paths)
         files = {p.strip() for p in task_scope_paths if not p.strip().endswith("/") and not any(c in p for c in "*?")}
-        base = str(cwd or Path.cwd())
-        literal = os.path.relpath(os.path.abspath(os.path.join(base, file_path)), os.path.abspath(base))
-        if norm in files and literal in files and not _defines_task_scope(Path(base), norm):
+        base = cwd or Path.cwd()
+        root = _boundary_root(base)
+        literal = os.path.relpath(os.path.abspath(os.path.join(base, file_path)), os.path.abspath(root))
+        if norm in files and literal in files and not _defines_task_scope(root, norm):
             deny = tuple(p for p in deny if p != r'^docs/')
         matched = _matches_any(norm, deny)
         if matched:
@@ -1166,6 +1160,7 @@ _SHELL_ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.DOTALL)
 # 인용 여부와 무관하게 확장 결과가 그대로 한 단어인 값 — 단어 분리·glob·`~` 확장이 없다.
 _SHELL_LITERAL_WORD_RE = re.compile(r"[A-Za-z0-9_./@%+=:,-]+")
 _SHELL_DECLARE_WORDS = frozenset({"export", "readonly", "local", "declare", "typeset"})
+_SHELL_CHDIR_WORDS = frozenset({"cd", "pushd", "popd"})
 _SHELL_DYNAMIC_COMMANDS = frozenset({"eval", "source", "."})
 _SHELL_BACKGROUND_RE = re.compile(r"(?<!&)&(?!&)")
 _SHELL_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -1738,19 +1733,39 @@ def _expand_shell_vars(
     return _SHELL_VAR_RE.sub(lambda m: env.get(m.group(1) or m.group(2)) or "", path)
 
 
-def extract_bash_paths(command: str) -> list[str]:
+def _leading_cd(segments: list[tuple[list[str], str, str]]) -> str:
+    """`cd <경로> && ...` 로 시작하고 다른 폴더 이동이 없는 명령의 이동 위치. 그 밖에는 빈 문자열."""
+    if not segments or not _shell_vars_resolvable(segments):
+        return ""
+    moves = [argv for argv, _, _ in segments if argv[0] in _SHELL_CHDIR_WORDS]
+    first = segments[0][0]
+    # cd 가 실패하면 뒤 명령이 원래 폴더에서 실행될 수 있는 연결(`;`·줄바꿈·`||`)은 반영하지 않는다.
+    chained = all(op == "&&" for _, _, op in segments[:-1])
+    if moves != [first] or len(first) != 2 or first[0] != "cd" or not chained:
+        return ""
+    return "" if first[1].startswith("-") or set(first[1]) & set("$`") else first[1]
+
+
+def _after_cd(path: str, moved: str) -> str:
+    """`cd` 로 옮긴 폴더 기준의 상대경로를 명령 시작 폴더 기준으로 바꾼다."""
+    return path if path.startswith(("~", "$", "`")) else os.path.join(moved, path)
+
+
+def extract_bash_paths(command: str, *, follow_cd: bool = False) -> list[str]:
     """Bash command 안의 write target path 추출 (best-effort).
 
     이 함수는 file boundary 용이다. 따라서 `cat README.md > src/generated.ts` 에서
     `README.md` 같은 read operand 는 후보가 아니고, 실제 write target 인
     `src/generated.ts` 만 반환한다. python heredoc/`-c` 스크립트의 파일 쓰기 대상과
     같은 command 안에서 대입된 쉘 변수(`T=src/a.kt; sed -i .. "$T"`)도 푼다 (#1269).
+    follow_cd=True 면 명령 맨 앞의 `cd <경로>` 로 옮긴 위치를 상대경로에 반영한다.
     """
     if not any(re.search(ind, command) for ind in _BASH_WRITE_INDICATORS):
         return []
     paths: list[str] = []
     env: dict[str, Optional[str]] = {}
     segments = _split_shell_segments(_shell_tokens_for_paths(command))
+    moved = _leading_cd(segments) if follow_cd else ""
     resolvable = _shell_vars_resolvable(segments)
     rebound = (
         _shell_names_rebound_elsewhere(segments)
@@ -1762,7 +1777,7 @@ def extract_bash_paths(command: str) -> list[str]:
         argv, redirect_paths = _strip_redirections_for_paths(segment)
         # 이 segment 의 리다이렉션·인자는 대입 *전* 값으로 확장된다 — 대입은 다음 segment 부터.
         for path in redirect_paths + _command_write_targets(argv):
-            paths.append(_expand_shell_vars(path, env, rebound))
+            paths.append(_after_cd(_expand_shell_vars(path, env, rebound), moved))
         if resolvable:
             _update_shell_assignments(
                 argv,
@@ -1772,7 +1787,7 @@ def extract_bash_paths(command: str) -> list[str]:
                 or "|" in next_op
                 or bool(_SHELL_BACKGROUND_RE.search(next_op)),
             )
-    paths.extend(_python_write_analysis(command)[0])
+    paths.extend(_after_cd(path, moved) for path in _python_write_analysis(command)[0])
     seen: set[str] = set()
     deduped: list[str] = []
     for path in paths:
