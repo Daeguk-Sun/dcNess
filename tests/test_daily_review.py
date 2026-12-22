@@ -55,6 +55,13 @@ class DailyReviewTest(unittest.TestCase):
     def go(self):
         return daily.run(self.registry, self.state)
 
+    def test_table_rules_are_not_private_worker_text(self):
+        report = self.root / "worker.md"
+        report.write_text("|---|---|---|\n|고객|회사|주소|\n")
+        daily.reject_worker_quotes(self.draft + "\n|---|---|---|", {report})
+        with self.assertRaises(ValueError):
+            daily.reject_worker_quotes(self.draft + "\n|고객|회사|주소|", {report})
+
     def test_new_input_only_and_duplicate_across_days(self):
         self.go()
         self.go()
@@ -65,6 +72,18 @@ class DailyReviewTest(unittest.TestCase):
         self.go()
         self.assertEqual(self.model.call_count, 2)
         self.publish.assert_called_once()
+
+    def test_daily_and_manual_share_instructions_and_measurements(self):
+        self.assertIn((daily.ROOT / "docs/plugin/run-review.md").read_text(), daily.instructions())
+        from harness.run_review import source_index
+        expected = source_index(self.run)
+        def read(cwd, *args):
+            data = json.loads(next(cwd.rglob("timings.json")).read_text())
+            self.assertEqual(data["elapsed_s"], expected["elapsed_s"])
+            self.assertEqual(data["steps"], expected["steps"])
+            return daily.NONE
+        self.model.side_effect = read
+        self.go()
 
     def test_source_reads_original_and_counts_all_token_results(self):
         logs = self.run / "headless-logs"

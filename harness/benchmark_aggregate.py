@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
 """benchmark_aggregate.py — 여러 run(ledger.jsonl N개)을 가로질러 집계하는 fleet 레이어.
 
-#766. `run_review.py` 는 run 1개만 분석한다. 본 모듈은 그 위에 fleet 레이어를 얹어
-N run 을 한 번에 집계한다 — public benchmark (성공률/FAIL/escalate/waste) 표의 데이터
-소스. run_review 의 검증된 파싱(parse_steps / conclusion_enum / detect_wastes)을
-*재사용* 한다 (재발명 금지).
+기존 벤치마크와 비교하기 위한 패턴 집계는 이 도구에서만 사용한다.
 
 산출 지표
 --------
@@ -47,6 +44,179 @@ if str(_REPO_ROOT) not in sys.path:
 from harness import ledger  # noqa: E402
 from harness import run_review  # noqa: E402
 
+from harness.run_review import (  # noqa: E402
+    MUST_FIX_GATE_AGENTS, MUST_FIX_GHOST_PASS_ENUMS, StepRecord, _resolved_verdict,
+    _rounds_from_steps, unresolved_must_fix_flags,
+)
+
+
+@dataclass
+class WasteFinding:
+    pattern: str
+    severity: str  # HIGH / MEDIUM / LOW
+    step_idx: int
+    agent: str
+    detail: str
+    fix: str
+
+
+def detect_wastes(
+    steps: list[StepRecord],
+    invocations: Optional[list[dict]] = None,
+) -> list[WasteFinding]:
+    findings: list[WasteFinding] = []
+
+    # RETRY_SAME_FAIL — 연속 동일 FAIL enum
+    # 이슈 #302 #1: prose-only mode (#284) 정착 후 PROSE_LOGGED 가 표준 advance enum.
+    # 또한 같은 (agent, mode) 가 N task 순회 정상 호출 (예: module-architect × 4)
+    # 시 동일 enum 반복은 *retry 가 아닌 정상 호출* — prose 내용이 다르면 다른 step.
+    ADVANCE_ENUMS = {
+        "PASS",
+        "UX_FLOW_READY", "UX_FLOW_PATCHED", "UX_REFINE_READY",
+        "PROSE_LOGGED",  # #284 prose-only mode default sentinel
+    }
+    for i in range(1, len(steps)):
+        prev, cur = steps[i - 1], steps[i]
+        if prev.agent != cur.agent or prev.enum != cur.enum:
+            continue
+        if prev.enum in ADVANCE_ENUMS:
+            continue
+        # prose 내용이 *다르면* 같은 enum 이라도 다른 invocation (N task 순회 등)
+        # — retry 아님. prose_excerpt 가 동일할 때만 진짜 retry 후보.
+        prev_prose = prev.prose_full or prev.prose_excerpt
+        cur_prose = cur.prose_full or cur.prose_excerpt
+        if prev_prose and cur_prose and prev_prose != cur_prose:
+            continue
+        findings.append(WasteFinding(
+            pattern="RETRY_SAME_FAIL",
+            severity="MEDIUM",
+            step_idx=i,
+            agent=cur.agent,
+            detail=f"step {i-1}→{i} 동일 enum 반복: {cur.enum}",
+            fix=f"agents/{cur.agent}.md fail 전략 강화 또는 impl 보강",
+        ))
+
+    # build-worker prose는 구현 결과를 routing할 결론 enum이 필수다.
+    for s in steps:
+        if s.agent != "build-worker":
+            continue
+        if not s.prose_full:
+            continue  # prose 부재 시 검사 불가
+        if s.conclusion_enum:
+            continue  # 결론 enum 정상 있음
+        findings.append(WasteFinding(
+            pattern="MISSING_CONCLUSION_ENUM",
+            severity="MEDIUM",
+            step_idx=s.idx,
+            agent=s.agent,
+            detail=(
+                f"build-worker step {s.idx} prose 끝 결론 enum 부재 — "
+                "agents/build-worker.md 결론 계약 위반 "
+                "(PASS / SPEC_GAP_FOUND / TESTS_FAIL / VALIDATION_BLOCKED / "
+                "IMPLEMENTATION_ESCALATE 중 1)"
+            ),
+            fix=(
+                "build-worker 재호출 시 prompt 에 결론 enum 강제 의무 명시 또는 "
+                "메인 Claude 가 prose routing 결정 시 enum 부재 인지 + 재호출"
+            ),
+        ))
+
+    # MUST_FIX_GHOST — 게이트(리뷰어/검증자)가 PASS 결론을 내면서 prose 에 미해결
+    # MUST FIX 를 남긴 모순 (= 통과시키면 안 되는데 통과). issue #770: 옛 룰은
+    # `must_fix and 다음 step 존재` 만으로 위반 판정 → conveyor 의 정상 흐름
+    # (reviewer FAIL → build-worker fix → 재리뷰) + producer 의 고친-항목 재진술을
+    # 전수 오탐했다.
+    # 실측 41/41 false positive. 진짜 신호는 *게이트가 advance(PASS)하면서
+    # blocker 를 남긴* 경우뿐 — producer(build-worker)의 must_fix
+    # 와 reviewer 의 FAIL 은 정상. 마지막 step 미해결은 MUST_FIX_LEAK 담당이라 제외.
+    # 보고의 명시적 양수 개수만 사용하며 본문 인용이나 재리뷰 이력으로 지우지 않는다.
+    for i, s in enumerate(steps):
+        if not (s.must_fix and i + 1 < len(steps)):
+            continue
+        if s.agent not in MUST_FIX_GATE_AGENTS:
+            continue
+        verdict = _resolved_verdict(s)
+        if verdict not in MUST_FIX_GHOST_PASS_ENUMS:
+            continue
+        findings.append(WasteFinding(
+            pattern="MUST_FIX_GHOST",
+            severity="MEDIUM",
+            step_idx=i,
+            agent=s.agent,
+            detail=(
+                f"step {i} ({s.agent}) {verdict} 결론인데 MUST FIX 개수가 양수 — "
+                "결론과 개수의 일관성을 확인해야 합니다"
+            ),
+            fix=f"agents/{s.agent}.md 결론 일관성 — 미해결 MUST FIX 가 있으면 PASS 가 아니라 FAIL",
+        ))
+
+    # issue #383 B3 — MUST_FIX_LEAK. 마지막 step 의 must_fix=True (= caveat 신호)
+    # 는 MUST_FIX_GHOST 룰이 *다음 step 없음* 으로 skip → wastes 비어있는
+    # 회귀 발생 (jajang run-459cce99 impl-validator 케이스). 사용자에게 caveat
+    # 통지 누락 회피 위해 wastes 1+ 써서 회귀 차단.
+    # 마지막 보고의 양수 개수는 재리뷰 여부와 무관하게 미해결이다.
+    last = steps[-1] if steps else None
+    leak_rounds = _rounds_from_steps(steps) if steps else []
+    last_unresolved = bool(leak_rounds and unresolved_must_fix_flags(leak_rounds)[-1])
+    if last and last_unresolved:
+        # 체인 없는 게이트 PASS 는 GHOST 와 같은 "확인 필요" 수준이다. 그 케이스가
+        # 마지막 step 이라는 이유만으로 HIGH 가 되면 severity 가 위치에 따라 갈린다.
+        gate_pass_without_chain = (
+            last.agent in MUST_FIX_GATE_AGENTS
+            and leak_rounds[-1][3] in MUST_FIX_GHOST_PASS_ENUMS
+        )
+        findings.append(WasteFinding(
+            pattern="MUST_FIX_LEAK",
+            severity="MEDIUM" if gate_pass_without_chain else "HIGH",
+            step_idx=len(steps) - 1,
+            agent=last.agent,
+            detail=f"마지막 step ({last.agent}) must_fix=True — caveat 통지 의무",
+            fix="loop-procedure.md 의 7b — 주의사항 확인 분기 — 사용자 위임 + 메모리 candidate emit",
+        ))
+
+    # SPEC_GAP_LOOP — 현행 agent들의 SPEC_GAP_FOUND cycle 한도 초과
+    spec_gap_steps = [s for s in steps if _resolved_verdict(s) == "SPEC_GAP_FOUND"]
+    spec_gap_count = len(spec_gap_steps)
+    if spec_gap_count > 2:
+        gap_agent = spec_gap_steps[-1].agent
+        findings.append(WasteFinding(
+            pattern="SPEC_GAP_LOOP",
+            severity="MEDIUM",
+            step_idx=-1,
+            agent=gap_agent,
+            detail=f"SPEC_GAP_FOUND {spec_gap_count}회 — cycle 한도 2 초과",
+            fix="module-architect 보강 또는 사용자 위임",
+        ))
+
+    # issue #392 — EXTERNAL_VERIFIED_MISSING 폐기 (정신 위반 — 약속-실측 검사).
+
+    # issue #392 — PARTIAL_LOOP 폐기 (hardcoded ≥3 임계값 = 정신 위반).
+
+    # END_STEP_SKIP (DCN-CHG-20260430-37) — sub-agent invocation > ledger receipt.
+    # 메인 distract → end-step 호출 skip → receipt 누락. DCN-30-25 STEP COUNT WARN /
+    # DCN-30-33 STALE STEP WARN 의 사후 측정 보완.
+    if invocations:
+        from collections import Counter
+        inv_count_per_agent = Counter(i["agent"] for i in invocations)
+        step_count_per_agent = Counter(s.agent for s in steps)
+        for agent_name, inv_n in inv_count_per_agent.items():
+            step_n = step_count_per_agent.get(agent_name, 0)
+            # margin 1 — sub-agent self-recurse 등 false positive 회피.
+            if inv_n > step_n + 1:
+                findings.append(WasteFinding(
+                    pattern="END_STEP_SKIP",
+                    severity="HIGH",
+                    step_idx=-1,
+                    agent=agent_name,
+                    detail=f"{agent_name} invocations={inv_n} > steps={step_n} "
+                           f"(diff={inv_n-step_n}) — end-step 호출 누락 의심.",
+                    fix="commands/<skill>.md begin/end-step 1:1 의무 (DCN-30-25 / DCN-30-33). "
+                        "메인 distract 회피 — Agent 직후 즉시 end-step.",
+                ))
+
+    return findings
+
+
 # impl-validator FAIL 비율 — 현재 prose 결론의 FAIL만 센다.
 _PR_REVIEWER_FAIL = {"FAIL"}
 # FAIL 비율 분모 — 결론으로 인정하는 verdict 전체.
@@ -67,7 +237,7 @@ def _step_verdict(step) -> str:
 
 def _repo_path_for_run(run_dir: Path) -> Optional[Path]:
     """run_dir(...<repo>/.claude/harness-state/.sessions/<sid>/runs/<rid>)에서
-    repo root 추출 — build_report 의 invocation/cost 산출 입력."""
+    repo root 추출 — 호출 수 집계 입력."""
     for p in run_dir.parents:
         if p.name == ".claude":
             return p.parent
@@ -214,7 +384,7 @@ def aggregate_runs(
 ) -> FleetReport:
     """run_dir 목록(+ run 디렉토리가 삭제된 run 의 요약 기록)을 fleet 집계한다.
 
-    repo_override: build_report 의 invocation/cost 산출 기준 repo. 지정 시 모든 run 에
+    repo_override: 호출 수 집계 기준 repo. 지정 시 모든 run 에
     적용. **worktree 한계** — run_dir(ledger)은 git-common-dir 때문에 항상 main repo
     의 .claude/harness-state 아래 있지만, Claude 세션 JSONL 은 *실행 cwd*(worktree
     경로)로 키잉된다. 따라서 worktree run 은 run_dir 에서 repo 를 유추하면 세션 JSONL
@@ -234,7 +404,7 @@ def aggregate_runs(
     run_count = 0
     for run_dir in run_dirs:
         # 절대경로화 — 상대 sessions-root 로 호출되면 run_dir 도 상대라
-        # _repo_path_for_run 이 "." 를 반환, build_report→find_session_jsonls 의
+        # _repo_path_for_run 이 "." 를 반환, find_session_jsonls 의
         # Claude project key 인코딩이 어긋나 cost/invocation waste 가 누락된다.
         run_dir = Path(run_dir).resolve()
         run_count += 1
@@ -248,16 +418,10 @@ def aggregate_runs(
         pr_created_keys.update(created)
         pr_merged_keys.update(merged)
 
-        # build_report 재사용 — parse_steps + invocation 조립(window/repo_path) +
-        # detect_wastes 를 per-run review 와 동일하게 수행. 수동 parse_steps +
-        # detect_wastes 만 하면 invocation 의존 waste(END_STEP_SKIP 등)가 누락된다.
         repo_path = repo_override or _repo_path_for_run(run_dir) or run_dir
-        report = run_review.build_report(
-            run_dir,
-            Path(repo_path),
-            event_cutoff=event_cutoff,
-        )
-        for s in report.steps:
+        steps = run_review.parse_steps(run_dir, event_cutoff=event_cutoff)
+        invocations = run_review.session_invocations(steps, Path(repo_path))
+        for s in steps:
             verdict = _step_verdict(s)
             if verdict:
                 agent_conclusions[s.agent][verdict] += 1
@@ -265,7 +429,7 @@ def aggregate_runs(
                 if "ESCALATE" in verdict:
                     escalate_count += 1
 
-        for w in report.wastes:
+        for w in detect_wastes(steps, invocations):
             waste_counter[w.pattern] += 1
 
     # run 디렉토리가 삭제돼 요약 기록(`run-summaries.jsonl`)만 남은 run 도 같은 집계에 합친다.

@@ -10,6 +10,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
+from harness.ledger import candidate_identity
 from harness.session_state import transition
 
 
@@ -692,6 +693,7 @@ class CodexValidatorStepLifecycleTests(unittest.TestCase):
                     base_dir=state_base,
                     agent="impl-validator",
                     mode=None,
+                    **candidate_identity(project),
                 )
 
             prompt_file = tmp / "prompt.md"

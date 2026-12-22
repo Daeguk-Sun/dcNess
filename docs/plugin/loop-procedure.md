@@ -471,10 +471,7 @@ story 경계에서는 branch tip/base만 봉인하고 PR을 만들지 않는다.
 
 implementation chain 이 연 run 은 chain 출력의 값을 붙여 `DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid> "$HELPER" end-run` 으로 닫는다 ([run id 명시 전달](#run-id-명시-전달)).
 
-end-run 안전망 (`session_state.py`) 이 자동으로 `finalize-run --auto-review` 발사 → in-process `harness.run_review` → STATUS JSON + review.md.
-
-- review 결과는 `<run_dir>/review.md` 에 저장 + stderr `[REVIEW_READY] <path>` 신호 출력. 메인 Claude 가 [Step 8 — review 결과 인지](#step-8-review-결과-인지) 따라 세션에 그대로 출력 의무.
-- review.md 에는 `CLAUDE.md/AGENTS.md 현행화 후보` read-only 섹션이 포함된다. 이는 대표 workflow 종료 시 세션 학습 환류 후보를 보여주는 권고이며, CLAUDE.md/AGENTS.md 를 자동 수정하지 않는다.
+`finalize-run`을 생략하면 `end-run`이 실행 결과를 확인하고 저장한다.
 
 ### STATUS JSON 구조
 
@@ -533,32 +530,7 @@ worktree 처리도 사용자 결정.
 
 ---
 
-## Step 8 — review 결과 인지
-
-`--auto-review` stdout 자동 출력. 메인이 review 결과를 **세션에 직접 출력 — MUST**.
-
-수동 호출 (auto-review 없이 실행됐을 경우):
-```bash
-"$(dirname "$HELPER")/dcness-review" --run-id "$RUN_ID" --repo "$(pwd)"
-```
-
-skip 금지 — 사용자 보고 전 1회 의무.
-
-**세션에 직접 출력 — MUST**: Bash stdout 은 CC UI 에서 접힌 상태로 표시 (펼쳐야 보임). 리뷰 결과를 **텍스트 응답으로 그대로 복사**해서 출력한다.
-- 섹션 생략 / 축약 / 재배치 금지
-- 자체 해석 ("핵심은~", "정리하면~") 본문 사이 삽입 금지
-
-**개선점 코멘트 — MUST**: 리뷰 출력 끝에 메인 Claude 가 1~3줄 코멘트 추가.
-
-```
-💡 이번 run 개선점:
-- <이번 run 에서 발견된 반복 실수 / 낭비 요약>
-- <다음 run 에서 주의할 점>
-```
-
-review 리포트의 must-fix / waste finding / per-Agent metric 즉시 인지 + 다음 run 회귀 방지에 활용. review_main 실패 (예외) 시 helper stderr WARN — STATUS JSON 자체는 정상 출력. 메인이 사후 인지 후 수동 `dcness-review` 1회 재시도 권장.
-
----
+필요할 때 `/run-review`로 [실행 기록을 검토한다](run-review.md).
 
 ## run-ledger + receipt (resume / audit)
 
@@ -607,7 +579,5 @@ step 로그는 `ledger.jsonl` 의 `step_completed` event 로 단일화됐다. ru
 
 - 각 loop skill 의 `<skill>-routing.md` — 분기 규칙 / retry / escalate ([`impl-routing.md`](../../skills/impl/impl-routing.md) / [`design-routing.md`](../../skills/design/design-routing.md) / [`impl-loop-routing.md`](../../skills/impl-loop/impl-loop-routing.md) / [`ux-routing.md`](../../skills/ux/ux-routing.md) / [`tech-review-routing.md`](../../skills/tech-review/tech-review-routing.md)) · loop 진입 spec = 각 skill 의 `## Loop` contract
 - [`hooks.md`](hooks.md) — hook 시점·차단·우회 SSOT
-- 본 문서 [표준 1 step 시퀀스](#표준-1-step-시퀀스-per-agent-의무) + [Step 8 — review 결과 인지](#step-8-review-결과-인지) — echo / 자가점검 / REDO 분류 / 개선점 코멘트
 - `harness/session_state.py` — helper CLI (`begin-run` / `end-run` / `begin-step` / `end-step` / `finalize-run` / `run-dir` / `auto-resolve`)
-- `harness/run_review.py` — review 엔진 (`--auto-review` 호출 대상)
 - workflow skill 진입점 (input 정형화 + Loop 추천) — `skills/<skill>/SKILL.md` (예: impl-loop / design). 운영 보조 command 는 `commands/<command>.md`.

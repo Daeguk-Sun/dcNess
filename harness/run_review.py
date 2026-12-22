@@ -1,30 +1,11 @@
-"""run_review.py — dcness conveyor run 사후 분석 (RWHarness review skill 의 dcness 변환).
-
-데이터 소스:
-  1. `.sessions/{sid}/runs/{rid}/ledger.jsonl` — event 장부의 step_completed
-     (agent/mode/enum/must_fix/prose_excerpt/ts)
-  2. `.sessions/{sid}/runs/{rid}/<agent>[-<MODE>].md` — 각 step 의 전체 prose
-  3. CC session JSONL — run timeframe 내 cost/token (run-level coarse)
-
-산출물:
-  - markdown 리포트 (요약 / 호출 흐름 / 단계별 표 / 잘한 점 / 잘못한 점 / 수정 제안)
-
-사용:
-    python3 -m harness.run_review --run-id RID
-    python3 -m harness.run_review --story story-02-conversation
-    python3 -m harness.run_review --latest
-    python3 -m harness.run_review --list
-
-DCN-CHG-20260430-19.
-"""
+"""실행 기록을 조회하고 시작·완료 시각과 원문 위치를 반환한다."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
-from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
@@ -39,21 +20,6 @@ try:
 except Exception:
     def price_for(_model: str) -> dict:  # type: ignore
         return {"in": 15.0, "out": 75.0, "cw5": 18.75, "cw1h": 30.0, "cr": 1.50}
-
-# must_fix 는 저장 receipt가 아니라 prose SSOT에서 다시 계산한다.
-try:
-    from harness.session_state_fail_open import (
-        collect_fail_open_summary,
-        format_fail_open_warning,
-    )
-except Exception:
-    def collect_fail_open_summary(*_args, **_kwargs) -> dict:  # type: ignore
-        return {"total": 0}
-
-    def format_fail_open_warning(_summary: dict) -> str:  # type: ignore
-        return ""
-
-# ── 상수 ───────────────────────────────────────────────────────────────
 
 # sub-agent invocation 을 run step 에 연결할 때 쓰는 dcness agent 이름.
 DCNESS_AGENT_NAMES = {
@@ -158,6 +124,8 @@ def _rounds_from_steps(steps) -> list[tuple[str, Optional[str], bool, str]]:
         )
         for s in steps
     ]
+
+
 def _resolved_verdict(step) -> str:
     """현재 prose SSOT에서 추출한 step verdict."""
     return parse_report(step.prose_full or step.prose_excerpt, agent=step.agent).conclusion
@@ -174,7 +142,7 @@ class StepRecord:
     must_fix: bool
     prose_excerpt: str
     prose_full: str = ""
-    elapsed_s: int = 0  # ts diff to next step
+    elapsed_s: Optional[int] = None
     # DCN-CHG-20260430-20: per-Agent metrics from CC session JSONL toolUseResult.
     duration_ms: int = 0
     output_tokens: int = 0
@@ -193,28 +161,6 @@ class StepRecord:
     # 같은 run finding의 재발 판정 근거로 ledger prose_file 경로를 보존한다.
     prose_file: str = ""
 
-
-@dataclass
-class WasteFinding:
-    pattern: str
-    severity: str  # HIGH / MEDIUM / LOW
-    step_idx: int
-    agent: str
-    detail: str
-    fix: str
-
-
-# issue #394 — `NoteFinding` 신규. severity 없는 raw 알림 (결정 X).
-# TOOL_USE_OVERFLOW 처럼 hardcoded 임계값 있지만 사용자 요청에 따라
-# 보존된 패턴 — wastes 분리하고 "측정 noted" 섹션에 단순 알림 형식으로 표시.
-@dataclass
-class NoteFinding:
-    pattern: str
-    step_idx: int
-    agent: str
-    detail: str
-
-
 @dataclass
 class ContextAuditFinding:
     pattern: str
@@ -222,47 +168,6 @@ class ContextAuditFinding:
     source: str
     detail: str
     suggestion: str
-
-
-# issue #392 — `GoodFinding` dataclass 폐기. `detect_goods` 폐기와 정합.
-
-DEFAULT_RECURRENCE_THRESHOLD = 3
-
-_RECURRENCE_SUGGESTION = (
-    "자동 박제 없음. 재발 원인을 확인한 뒤 룰 추가, skill 박제, 또는 기존 룰 제거 "
-    "중 하나를 사용자 결정으로 분리합니다."
-)
-
-
-@dataclass
-class RecurrenceCandidate:
-    pattern: str
-    count: int
-    threshold: int
-    source: str
-    suggestion: str
-
-
-@dataclass
-class RunReport:
-    run_id: str
-    session_id: str
-    run_dir: Path
-    repo_path: Path = Path(".")
-    steps: list[StepRecord] = field(default_factory=list)
-    wastes: list[WasteFinding] = field(default_factory=list)
-    # issue #394 — notes: raw 측정 알림 (severity 없음).
-    notes: list[NoteFinding] = field(default_factory=list)
-    # issue #392 — `goods` field 폐기. `detect_goods` / `GoodFinding` 폐기와 정합.
-    total_cost_usd: float = 0.0
-    total_input_tokens: int = 0
-    total_output_tokens: int = 0
-    elapsed_s: int = 0
-    final_enum: str = ""
-    final_clean: bool = False
-    recurrence_checked: bool = False
-    recurrence_threshold: int = DEFAULT_RECURRENCE_THRESHOLD
-    recurrence_candidates: list[RecurrenceCandidate] = field(default_factory=list)
 
 
 def _read_context_doc(repo_path: Path, name: str) -> tuple[Path, str, bool]:
@@ -273,11 +178,7 @@ def _read_context_doc(repo_path: Path, name: str) -> tuple[Path, str, bool]:
         return path, "", False
 
 
-def audit_context_docs(
-    repo_path: Path,
-    *,
-    report: Optional["RunReport"] = None,
-) -> list[ContextAuditFinding]:
+def audit_context_docs(repo_path: Path) -> list[ContextAuditFinding]:
     """Return read-only CLAUDE.md/AGENTS.md freshness candidates.
 
     This intentionally reports candidates only. It never edits project-owned
@@ -341,42 +242,6 @@ def audit_context_docs(
             suggestion="AGENTS.md 는 규칙 재기술 대신 CLAUDE.md 를 SSOT 로 가리키는 얇은 안내로 정리할지 검토합니다.",
         ))
 
-    if report is not None:
-        waste_count = 0
-        for waste in report.wastes:
-            if waste.severity not in {"HIGH", "MEDIUM"}:
-                continue
-            findings.append(ContextAuditFinding(
-                pattern="RUN_REVIEW_WASTE_FEEDBACK",
-                severity="CANDIDATE",
-                source=f"run-review:{waste.agent}",
-                detail=(
-                    f"{waste.severity} {waste.pattern} at step {waste.step_idx}: "
-                    f"{waste.detail}"
-                ),
-                suggestion=(
-                    "반복될 운영 학습이면 CLAUDE.md/AGENTS.md 반영 후보입니다. "
-                    "특정 agent 습관이면 agent prompt 수정이 우선입니다."
-                ),
-            ))
-            waste_count += 1
-            if waste_count >= 5:
-                break
-        note_count = 0
-        for note in report.notes:
-            if note.pattern != "TOOL_USE_OVERFLOW":
-                continue
-            findings.append(ContextAuditFinding(
-                pattern="RUN_REVIEW_NOTE_FEEDBACK",
-                severity="INFO",
-                source=f"run-review:{note.agent}",
-                detail=f"{note.pattern} at step {note.step_idx}: {note.detail}",
-                suggestion="비용·도구 사용 문제가 반복되면 CLAUDE.md 의 cost-aware 운영 규칙 후보로 검토합니다.",
-            ))
-            note_count += 1
-            if note_count >= 5:
-                break
-
     return findings
 
 
@@ -384,12 +249,8 @@ def _md_cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
 
 
-def render_context_audit_section(
-    repo_path: Path,
-    *,
-    report: Optional["RunReport"] = None,
-) -> str:
-    findings = audit_context_docs(repo_path, report=report)
+def render_context_audit_section(repo_path: Path) -> str:
+    findings = audit_context_docs(repo_path)
     lines = [
         "## CLAUDE.md/AGENTS.md 현행화 후보",
         "",
@@ -452,6 +313,8 @@ def list_runs(sessions_root: Path) -> list[Path]:
 
 def find_run_dir(sessions_root: Path, run_id: Optional[str], use_latest: bool) -> Optional[Path]:
     if run_id:
+        if Path(run_id).name != run_id or run_id == "..":
+            return None
         for rd in list_runs(sessions_root):
             if rd.name == run_id:
                 return rd
@@ -470,58 +333,11 @@ def find_run_dir(sessions_root: Path, run_id: Optional[str], use_latest: bool) -
     return None
 
 
-def _sessions_root_for_run(run_dir: Path) -> Optional[Path]:
-    for parent in Path(run_dir).resolve().parents:
-        if parent.name == ".sessions":
-            return parent
-    return None
-
-
-def _build_recurrence_candidates(
-    current_wastes: list[WasteFinding],
-    run_dir: Path,
-    *,
-    threshold: int = DEFAULT_RECURRENCE_THRESHOLD,
-) -> list[RecurrenceCandidate]:
-    """Count current run waste patterns across finished runs in the same sessions root."""
-    threshold = max(int(threshold), 1)
-    target_patterns = {w.pattern for w in current_wastes}
-    if not target_patterns:
-        return []
-    sessions_root = _sessions_root_for_run(run_dir)
-    if sessions_root is None:
-        return []
-
-    counter: Counter = Counter()
-    for candidate_run_dir in list_runs(sessions_root):
-        steps = parse_steps(candidate_run_dir)
-        for waste in detect_wastes(steps):
-            if waste.pattern in target_patterns:
-                counter[waste.pattern] += 1
-
-    candidates: list[RecurrenceCandidate] = []
-    for pattern, count in sorted(counter.items(), key=lambda kv: (-kv[1], kv[0])):
-        if count < threshold:
-            continue
-        candidates.append(RecurrenceCandidate(
-            pattern=pattern,
-            count=count,
-            threshold=threshold,
-            source="run_review.waste",
-            suggestion=_RECURRENCE_SUGGESTION,
-        ))
-    return candidates
-
-
-# ── Step 파싱 ─────────────────────────────────────────────────────────
-
 def _parse_iso(ts: str) -> Optional[datetime]:
     try:
         return datetime.fromisoformat(ts.replace("Z", "+00:00"))
     except (ValueError, AttributeError):
         return None
-
-
 
 
 def parse_steps(
@@ -533,7 +349,8 @@ def parse_steps(
     from harness import ledger
 
     steps: list[StepRecord] = []
-    raw = ledger.read_step_completed_at(run_dir)
+    events = ledger.read_events_at(run_dir)
+    raw = list(_completed_steps(events))
     if event_cutoff is not None:
         raw = [
             rec
@@ -564,6 +381,7 @@ def parse_steps(
 
         steps.append(StepRecord(
             idx=idx,
+            elapsed_s=rec["elapsed_s"],
             ts=rec.get("ts", ""),
             agent=agent,
             mode=mode,
@@ -576,214 +394,66 @@ def parse_steps(
             prose_file=str(prose_file or ""),
         ))
 
-    # elapsed 계산 — 다음 step ts 와의 차이
-    for i in range(len(steps) - 1):
-        a = _parse_iso(steps[i].ts)
-        b = _parse_iso(steps[i + 1].ts)
-        if a and b:
-            steps[i].elapsed_s = int((b - a).total_seconds())
     return steps
 
 
-# ── Waste 탐지 ────────────────────────────────────────────────────────
+def _seconds(start, end):
+    a, b = _parse_iso(start), _parse_iso(end)
+    if not a or not b or (a.tzinfo is None) != (b.tzinfo is None) or b < a:
+        return None
+    return int((b - a).total_seconds())
 
-def detect_wastes(
-    steps: list[StepRecord],
-    invocations: Optional[list[dict]] = None,
-    repo_path: Optional[Path] = None,
-    window: Optional[tuple] = None,
-) -> list[WasteFinding]:
-    findings: list[WasteFinding] = []
 
-    # RETRY_SAME_FAIL — 연속 동일 FAIL enum
-    # 이슈 #302 #1: prose-only mode (#284) 정착 후 PROSE_LOGGED 가 표준 advance enum.
-    # 또한 같은 (agent, mode) 가 N task 순회 정상 호출 (예: module-architect × 4)
-    # 시 동일 enum 반복은 *retry 가 아닌 정상 호출* — prose 내용이 다르면 다른 step.
-    ADVANCE_ENUMS = {
-        "PASS",
-        "UX_FLOW_READY", "UX_FLOW_PATCHED", "UX_REFINE_READY",
-        "PROSE_LOGGED",  # #284 prose-only mode default sentinel
+def _completed_steps(events: list[dict]):
+    active = None
+    for row in events:
+        kind = row.get("event")
+        if kind == "step_started":
+            active = row
+        elif kind in ("step_aborted", "run_blocked", "run_started", "run_finished"):
+            active = None
+        elif kind == "step_completed":
+            elapsed = None
+            if active and all(active.get(k) == row.get(k) for k in ("agent", "mode")):
+                elapsed = _seconds(active.get("ts"), row.get("ts"))
+            yield dict(row, elapsed_s=elapsed)
+            active = None
+
+
+def timings(events: list[dict]) -> dict:
+    start = next((e.get("ts") for e in events if e.get("event") == "run_started"), None)
+    end = next((e.get("ts") for e in reversed(events) if e.get("event") == "run_finished"), None)
+    keys = ("agent", "mode", "elapsed_s", "prose_file")
+    return {
+        "elapsed_s": _seconds(start, end),
+        "steps": [{k: row.get(k) for k in keys} for row in _completed_steps(events)],
     }
-    for i in range(1, len(steps)):
-        prev, cur = steps[i - 1], steps[i]
-        if prev.agent != cur.agent or prev.enum != cur.enum:
-            continue
-        if prev.enum in ADVANCE_ENUMS:
-            continue
-        # prose 내용이 *다르면* 같은 enum 이라도 다른 invocation (N task 순회 등)
-        # — retry 아님. prose_excerpt 가 동일할 때만 진짜 retry 후보.
-        prev_prose = prev.prose_full or prev.prose_excerpt
-        cur_prose = cur.prose_full or cur.prose_excerpt
-        if prev_prose and cur_prose and prev_prose != cur_prose:
-            continue
-        findings.append(WasteFinding(
-            pattern="RETRY_SAME_FAIL",
-            severity="MEDIUM",
-            step_idx=i,
-            agent=cur.agent,
-            detail=f"step {i-1}→{i} 동일 enum 반복: {cur.enum}",
-            fix=f"agents/{cur.agent}.md fail 전략 강화 또는 impl 보강",
-        ))
-
-    # build-worker prose는 구현 결과를 routing할 결론 enum이 필수다.
-    for s in steps:
-        if s.agent != "build-worker":
-            continue
-        if not s.prose_full:
-            continue  # prose 부재 시 검사 불가
-        if s.conclusion_enum:
-            continue  # 결론 enum 정상 있음
-        findings.append(WasteFinding(
-            pattern="MISSING_CONCLUSION_ENUM",
-            severity="MEDIUM",
-            step_idx=s.idx,
-            agent=s.agent,
-            detail=(
-                f"build-worker step {s.idx} prose 끝 결론 enum 부재 — "
-                "agents/build-worker.md 결론 계약 위반 "
-                "(PASS / SPEC_GAP_FOUND / TESTS_FAIL / VALIDATION_BLOCKED / "
-                "IMPLEMENTATION_ESCALATE 중 1)"
-            ),
-            fix=(
-                "build-worker 재호출 시 prompt 에 결론 enum 강제 의무 명시 또는 "
-                "메인 Claude 가 prose routing 결정 시 enum 부재 인지 + 재호출"
-            ),
-        ))
-
-    # MUST_FIX_GHOST — 게이트(리뷰어/검증자)가 PASS 결론을 내면서 prose 에 미해결
-    # MUST FIX 를 남긴 모순 (= 통과시키면 안 되는데 통과). issue #770: 옛 룰은
-    # `must_fix and 다음 step 존재` 만으로 위반 판정 → conveyor 의 정상 흐름
-    # (reviewer FAIL → build-worker fix → 재리뷰) + producer 의 고친-항목 재진술을
-    # 전수 오탐했다.
-    # 실측 41/41 false positive. 진짜 신호는 *게이트가 advance(PASS)하면서
-    # blocker 를 남긴* 경우뿐 — producer(build-worker)의 must_fix
-    # 와 reviewer 의 FAIL 은 정상. 마지막 step 미해결은 MUST_FIX_LEAK 담당이라 제외.
-    # 보고의 명시적 양수 개수만 사용하며 본문 인용이나 재리뷰 이력으로 지우지 않는다.
-    for i, s in enumerate(steps):
-        if not (s.must_fix and i + 1 < len(steps)):
-            continue
-        if s.agent not in MUST_FIX_GATE_AGENTS:
-            continue
-        verdict = _resolved_verdict(s)
-        if verdict not in MUST_FIX_GHOST_PASS_ENUMS:
-            continue
-        findings.append(WasteFinding(
-            pattern="MUST_FIX_GHOST",
-            severity="MEDIUM",
-            step_idx=i,
-            agent=s.agent,
-            detail=(
-                f"step {i} ({s.agent}) {verdict} 결론인데 MUST FIX 개수가 양수 — "
-                "결론과 개수의 일관성을 확인해야 합니다"
-            ),
-            fix=f"agents/{s.agent}.md 결론 일관성 — 미해결 MUST FIX 가 있으면 PASS 가 아니라 FAIL",
-        ))
-
-    # issue #383 B3 — MUST_FIX_LEAK. 마지막 step 의 must_fix=True (= caveat 신호)
-    # 는 MUST_FIX_GHOST 룰이 *다음 step 없음* 으로 skip → wastes 비어있는
-    # 회귀 발생 (jajang run-459cce99 impl-validator 케이스). 사용자에게 caveat
-    # 통지 누락 회피 위해 wastes 1+ 써서 회귀 차단.
-    # 마지막 보고의 양수 개수는 재리뷰 여부와 무관하게 미해결이다.
-    last = steps[-1] if steps else None
-    leak_rounds = _rounds_from_steps(steps) if steps else []
-    last_unresolved = bool(leak_rounds and unresolved_must_fix_flags(leak_rounds)[-1])
-    if last and last_unresolved:
-        # 체인 없는 게이트 PASS 는 GHOST 와 같은 "확인 필요" 수준이다. 그 케이스가
-        # 마지막 step 이라는 이유만으로 HIGH 가 되면 severity 가 위치에 따라 갈린다.
-        gate_pass_without_chain = (
-            last.agent in MUST_FIX_GATE_AGENTS
-            and leak_rounds[-1][3] in MUST_FIX_GHOST_PASS_ENUMS
-        )
-        findings.append(WasteFinding(
-            pattern="MUST_FIX_LEAK",
-            severity="MEDIUM" if gate_pass_without_chain else "HIGH",
-            step_idx=len(steps) - 1,
-            agent=last.agent,
-            detail=f"마지막 step ({last.agent}) must_fix=True — caveat 통지 의무",
-            fix="loop-procedure.md 의 7b — 주의사항 확인 분기 — 사용자 위임 + 메모리 candidate emit",
-        ))
-
-    # SPEC_GAP_LOOP — 현행 agent들의 SPEC_GAP_FOUND cycle 한도 초과
-    spec_gap_steps = [s for s in steps if _resolved_verdict(s) == "SPEC_GAP_FOUND"]
-    spec_gap_count = len(spec_gap_steps)
-    if spec_gap_count > 2:
-        gap_agent = spec_gap_steps[-1].agent
-        findings.append(WasteFinding(
-            pattern="SPEC_GAP_LOOP",
-            severity="MEDIUM",
-            step_idx=-1,
-            agent=gap_agent,
-            detail=f"SPEC_GAP_FOUND {spec_gap_count}회 — cycle 한도 2 초과",
-            fix="module-architect 보강 또는 사용자 위임",
-        ))
-
-    # issue #392 — EXTERNAL_VERIFIED_MISSING 폐기 (정신 위반 — 약속-실측 검사).
-
-    # issue #394 — TOOL_USE_OVERFLOW 는 detect_notes 로 이동.
-    # issue #392 — PARTIAL_LOOP 폐기 (hardcoded ≥3 임계값 = 정신 위반).
-
-    # END_STEP_SKIP (DCN-CHG-20260430-37) — sub-agent invocation > ledger receipt.
-    # 메인 distract → end-step 호출 skip → receipt 누락. DCN-30-25 STEP COUNT WARN /
-    # DCN-30-33 STALE STEP WARN 의 사후 측정 보완.
-    if invocations:
-        from collections import Counter
-        inv_count_per_agent = Counter(i["agent"] for i in invocations)
-        step_count_per_agent = Counter(s.agent for s in steps)
-        for agent_name, inv_n in inv_count_per_agent.items():
-            step_n = step_count_per_agent.get(agent_name, 0)
-            # margin 1 — sub-agent self-recurse 등 false positive 회피.
-            if inv_n > step_n + 1:
-                findings.append(WasteFinding(
-                    pattern="END_STEP_SKIP",
-                    severity="HIGH",
-                    step_idx=-1,
-                    agent=agent_name,
-                    detail=f"{agent_name} invocations={inv_n} > steps={step_n} "
-                           f"(diff={inv_n-step_n}) — end-step 호출 누락 의심.",
-                    fix="commands/<skill>.md begin/end-step 1:1 의무 (DCN-30-25 / DCN-30-33). "
-                        "메인 distract 회피 — Agent 직후 즉시 end-step.",
-                ))
-
-    return findings
 
 
-# ── Good 탐지 ─────────────────────────────────────────────────────────
+def source_index(run_dir: Path) -> dict:
+    from harness import ledger
 
-def detect_notes(steps: list[StepRecord]) -> list[NoteFinding]:
-    """issue #394 — "측정 noted" raw 알림 (severity 없음).
-
-    사용자 요청: hardcoded 임계 유지하되 결정 X. 메인이 보고 자율 판단.
-
-    포함 패턴:
-    - TOOL_USE_OVERFLOW — tool_use_count ≥ 100
-    """
-    notes: list[NoteFinding] = []
-
-    # TOOL_USE_OVERFLOW — step 의 tool_use_count ≥ 100
-    for s in steps:
-        if not s.matched_invocation or s.tool_use_count < 100:
-            continue
-        notes.append(NoteFinding(
-            pattern="TOOL_USE_OVERFLOW",
-            step_idx=s.idx,
-            agent=s.agent,
-            detail=f"{s.agent} step {s.idx} tool_use_count={s.tool_use_count} (≥ 100, "
-                   "tool 사용 과다로 context overflow 위험)",
-        ))
-
-    return notes
+    events = ledger.read_events_at(run_dir)
+    started = next((e for e in events if e.get("event") == "run_started"), {})
+    sid = run_dir.parent.parent.name
+    main = next((p / f"{sid}.jsonl" for p in (Path.home() / ".claude/projects").glob("*")
+                 if (p / f"{sid}.jsonl").is_file()), None)
+    return {
+        "ledger": str(run_dir / "ledger.jsonl"),
+        "design_doc": started.get("design_doc"),
+        "main_session": str(main) if main else None,
+        **timings(events),
+    }
 
 
-# issue #392 — `detect_goods` 함수 + 5 good patterns 전체 폐기.
-# 사유: dcness 정신 정합 X — CLAUDE.md 의 dcness 강제 원칙 "임계값 hardcode 금지 + 자율 친화".
-# 본 함수의 5 patterns (ENUM_CLEAN / PROSE_ECHO_OK / DDD_PHASE_A / DEPENDENCY_CAUSAL /
-# EXTERNAL_VERIFIED_PRESENT) 모두 폐기. 잘한점 섹션은 review.md render 에서도 제거.
+def session_invocations(steps: list[StepRecord], repo_path: Path) -> list[dict]:
+    if steps:
+        first, last = _parse_iso(steps[0].ts), _parse_iso(steps[-1].ts)
+        if first and last:
+            return extract_agent_invocations(repo_path, (first - WINDOW_TS_PADDING, last + WINDOW_TS_PADDING))
+    return []
 
 
-# ── Per-Agent invocation extraction (DCN-CHG-20260430-20, Phase 2) ────
-
-
-# agent 이름 정규화 SSOT.
 from harness.agent_names import normalize_agent_type as _normalize_agent_type  # noqa: E402,F401
 
 
@@ -997,182 +667,7 @@ def compute_run_cost(run_dir: Path, repo_path: Path) -> tuple[float, int, int]:
 
 
 # ── Report 생성 ───────────────────────────────────────────────────────
-
-def render_report(report: RunReport) -> str:
-    lines = []
-    lines.append(f"# Run Review: {report.run_id}")
-    lines.append("")
-    lines.append("## 요약")
-    lines.append("| 항목 | 값 |")
-    lines.append("|---|---|")
-    lines.append(f"| run_id | `{report.run_id}` |")
-    lines.append(f"| session_id | `{report.session_id}` |")
-    lines.append(f"| step 수 | {len(report.steps)} |")
-    lines.append(f"| 소요 | {report.elapsed_s}s |")
-    lines.append(f"| 비용 (run window 내) | ${report.total_cost_usd:.4f} |")
-    lines.append(f"| input tokens | {report.total_input_tokens:,} |")
-    lines.append(f"| output tokens | {report.total_output_tokens:,} |")
-    lines.append(f"| 최종 enum | `{report.final_enum}` |")
-    lines.append(f"| clean 판정 | {'✅' if report.final_clean else '❌'} |")
-    lines.append("")
-
-    fail_open_warning = format_fail_open_warning(
-        collect_fail_open_summary(cwd=report.repo_path)
-    )
-    if fail_open_warning:
-        lines.append(fail_open_warning)
-        lines.append("")
-
-    # 호출 흐름 — issue #383 B4: prose 결론 enum 우선 표시.
-    # helper sentinel `PROSE_LOGGED` 는 prose-only mode 신호일 뿐 사용자 가독성 0.
-    # parse_steps 가 prose 본문 끝 결론을 추출 → 우선.
-    lines.append("## 호출 흐름")
-    lines.append("```")
-    for i, s in enumerate(report.steps):
-        marker = "└─" if i == len(report.steps) - 1 else "├─"
-        mode_str = f" [{s.mode}]" if s.mode else ""
-        flag = " ⚠️" if s.must_fix else ""
-        display_enum = s.conclusion_enum or "판정 불가"
-        # issue #1203 — elapsed 는 다음 step 과의 ts 차이라 마지막 step 은 계산 불가다.
-        elapsed_str = f"{s.elapsed_s}s" if i + 1 < len(report.steps) else "elapsed 미측정"
-        lines.append(f"{marker} {s.agent}{mode_str} ({elapsed_str}) → {display_enum}{flag}")
-    lines.append("```")
-    lines.append("")
-
-    # 단계별 표 (DCN-30-20: per-Agent metrics + DCN-30-24: local time 시작 컬럼
-    #            + DCN-CHG-20260430-39: tool_uses 컬럼 — TOOL_USE_OVERFLOW 가시성)
-    lines.append("## 단계별 상세")
-    lines.append("| # | 시작(local) | agent | mode | elapsed(s) | duration(s) | out_tok | total_tok | tool_uses | cost($) | enum | must_fix | prose줄 |")
-    lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
-    for pos, s in enumerate(report.steps):
-        line_count = len([
-            line for line in (s.prose_full or s.prose_excerpt).splitlines()
-            if line.strip()
-        ])
-        # issue #1203 — 0 은 "일하지 않았다" 로 읽힌다. 측정하지 못한 자리는 0 이 아니라
-        # `-` 로 구분한다. elapsed 는 다음 step 과의 ts 차이라 마지막 step 은 계산 불가고,
-        # invocation 이 매칭돼도 usage 가 비어 있으면 실제 0 이 아니라 미측정이다.
-        elapsed_str = str(s.elapsed_s) if pos + 1 < len(report.steps) else "-"
-        # metric 은 서로 독립적으로 빌 수 있다. duration 만 잡히고 usage 가 비는 경우가
-        # 실제로 있으므로 한 값이 있다고 나머지까지 0 으로 단정하지 않는다.
-        matched = s.matched_invocation
-        dur_s = f"{s.duration_ms / 1000:.0f}" if matched and s.duration_ms else "-"
-        out_tok = f"{s.output_tokens:,}" if matched and s.output_tokens else "-"
-        tot_tok = f"{s.total_tokens:,}" if matched and s.total_tokens else "-"
-        cost = f"{s.cost_usd:.4f}" if matched and s.cost_usd else "-"
-        if matched and s.tool_use_count:
-            # ≥ 100 시 **bold** — TOOL_USE_OVERFLOW 임계와 동일 (run_review.py:465)
-            tu_str = f"**{s.tool_use_count}**" if s.tool_use_count >= 100 else str(s.tool_use_count)
-        else:
-            tu_str = "-"
-        ts_local = "-"
-        ts_dt = _parse_iso(s.ts)
-        if ts_dt:
-            # UTC ISO → system local time (Mac 기본: 한국 KST)
-            ts_local = ts_dt.astimezone().strftime("%H:%M:%S")
-        # issue #383 B4 — prose 결론 enum 우선 표시 (sentinel fallback).
-        display_enum = s.conclusion_enum or "판정 불가"
-        lines.append(
-            f"| {s.idx} | {ts_local} | {s.agent} | {s.mode or '-'} | {elapsed_str} | "
-            f"{dur_s} | {out_tok} | {tot_tok} | {tu_str} | {cost} | "
-            f"`{display_enum}` | {'⚠️' if s.must_fix else ''} | {line_count} |"
-        )
-    lines.append("")
-
-    # issue #392 — "잘한 점" 섹션 폐기. detect_goods + GoodFinding 폐기와 정합.
-
-    # issue #394 — 측정 noted (TOOL_USE_OVERFLOW, severity 없음)
-    if report.notes:
-        lines.append("## ⚠️ 측정 noted (임계 도달 — 결정 X, 메인 자율 판단)")
-        for n in report.notes:
-            lines.append(f"- step {n.step_idx} {n.agent} `{n.pattern}` — {n.detail}")
-        lines.append("")
-
-    # issue #396 — 메인 인사이트 prompt (REVIEW_READY 시 메인 시야 진입)
-    # 메인 Claude 가 review.md 본 후 자연어 한 줄 평가 박는 매커니즘 안내.
-    # 미씀 = noop (자율 영역, 강제 X).
-
-    # 잘못한 점 (차단성 검출 — catastrophic / drift)
-    if report.wastes:
-        lines.append("## 잘못한 점 (Waste Findings)")
-        lines.append("| # | 심각도 | 패턴 | step | agent | 상세 | 수정 |")
-        lines.append("|---|---|---|---|---|---|---|")
-        sev_order = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
-        for i, w in enumerate(sorted(report.wastes, key=lambda x: sev_order.get(x.severity, 9)), 1):
-            lines.append(
-                f"| {i} | {w.severity} | `{w.pattern}` | {w.step_idx} | {w.agent} "
-                f"| {w.detail} | {w.fix} |"
-            )
-        lines.append("")
-    else:
-        lines.append("## 잘못한 점 — 없음 ✅")
-        lines.append("")
-
-    if report.recurrence_checked:
-        lines.append(f"## 재발 기반 개선 후보 (threshold {report.recurrence_threshold})")
-        lines.append("")
-        if report.recurrence_candidates:
-            lines.append("| pattern | count | suggestion |")
-            lines.append("|---|---:|---|")
-            for candidate in report.recurrence_candidates:
-                lines.append(
-                    f"| {candidate.pattern} | {candidate.count} | {candidate.suggestion} |"
-                )
-        else:
-            lines.append("(임계 도달 후보 없음 — GOOD 사례는 집계 대상이 아닙니다.)")
-        lines.append("")
-        lines.append("자동 수정 없음 — 후보 표면화까지만 수행하고 박제 여부는 사용자가 결정합니다.")
-        lines.append("")
-
-    lines.append(render_context_audit_section(report.repo_path, report=report))
-
-    return "\n".join(lines)
-
-
-# ── story(chain) 단위 집계 ────────────────────────────────────────────
-
-# `/impl-loop` 은 task 마다 run 을 따로 열고 각 run 을 `begin-run impl --design-doc
-# <impl task 경로>` 로 시작한다. 그래서 run 기록의 `design_doc` 과 impl task
-# frontmatter 의 `story` 가 이미 run 과 story 를 잇는다 (#1204). 새 상태 파일을
-# 만들지 않고 이 두 값만 읽는다.
 _DESIGN_DOC_ROOT_MARKER = "docs/epics/"
-
-
-@dataclass
-class StoryFinding:
-    """여러 run 에 걸쳐 같은 내용으로 반복된 finding 을 한 줄로 합친 결과."""
-
-    pattern: str
-    agent: str
-    detail: str
-    severity: str = ""
-    fix: str = ""
-    occurrences: int = 0
-    run_ids: list[str] = field(default_factory=list)
-
-
-@dataclass
-class StoryRunEntry:
-    run_id: str
-    session_id: str
-    entry_point: str
-    task_path: str
-    report: RunReport
-
-
-@dataclass
-class StoryReport:
-    story: str
-    repo_path: Path
-    runs: list[StoryRunEntry] = field(default_factory=list)
-    total_cost_usd: float = 0.0
-    total_input_tokens: int = 0
-    total_output_tokens: int = 0
-    total_elapsed_s: int = 0
-    total_steps: int = 0
-    clean_runs: int = 0
-    wastes: list[StoryFinding] = field(default_factory=list)
-    notes: list[StoryFinding] = field(default_factory=list)
 
 
 def _run_started_event(run_dir: Path) -> Optional[dict]:
@@ -1250,279 +745,6 @@ def find_story_runs(
     return sorted(matched, key=_run_start_sort_key)
 
 
-def _aggregate_findings(
-    entries: list[StoryRunEntry], attribute: str
-) -> list[StoryFinding]:
-    merged: dict[tuple, StoryFinding] = {}
-    for entry in entries:
-        for finding in getattr(entry.report, attribute):
-            severity = getattr(finding, "severity", "")
-            fix = getattr(finding, "fix", "")
-            key = (finding.pattern, severity, finding.agent, finding.detail)
-            current = merged.get(key)
-            if current is None:
-                current = StoryFinding(
-                    pattern=finding.pattern,
-                    agent=finding.agent,
-                    detail=finding.detail,
-                    severity=severity,
-                    fix=fix,
-                )
-                merged[key] = current
-            current.occurrences += 1
-            if entry.run_id not in current.run_ids:
-                current.run_ids.append(entry.run_id)
-    severity_order = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
-    return sorted(
-        merged.values(),
-        key=lambda item: (
-            severity_order.get(item.severity, 9),
-            -item.occurrences,
-            item.pattern,
-        ),
-    )
-
-
-def build_story_report(
-    sessions_root: Path, story: str, repo_path: Path
-) -> StoryReport:
-    """story 하나에 속한 run 들을 한 리포트로 합친다."""
-    entries: list[StoryRunEntry] = []
-    for run_dir in find_story_runs(sessions_root, story, repo_path):
-        report = build_report(run_dir, repo_path, include_recurrence=False)
-        event = _run_started_event(run_dir) or {}
-        doc = _resolve_design_doc(str(event.get("design_doc") or ""), repo_path)
-        task_path = ""
-        if doc is not None:
-            try:
-                task_path = doc.resolve().relative_to(repo_path.resolve()).as_posix()
-            except ValueError:
-                task_path = doc.as_posix()
-        entries.append(
-            StoryRunEntry(
-                run_id=report.run_id,
-                session_id=report.session_id,
-                entry_point=str(event.get("entry_point") or ""),
-                task_path=task_path,
-                report=report,
-            )
-        )
-    return StoryReport(
-        story=story,
-        repo_path=repo_path,
-        runs=entries,
-        total_cost_usd=sum(entry.report.total_cost_usd for entry in entries),
-        total_input_tokens=sum(entry.report.total_input_tokens for entry in entries),
-        total_output_tokens=sum(entry.report.total_output_tokens for entry in entries),
-        total_elapsed_s=sum(entry.report.elapsed_s for entry in entries),
-        total_steps=sum(len(entry.report.steps) for entry in entries),
-        clean_runs=sum(1 for entry in entries if entry.report.final_clean),
-        wastes=_aggregate_findings(entries, "wastes"),
-        notes=_aggregate_findings(entries, "notes"),
-    )
-
-
-def _render_story_findings(
-    findings: list[StoryFinding], *, with_severity: bool
-) -> list[str]:
-    lines: list[str] = []
-    if with_severity:
-        lines.append("| # | 심각도 | 패턴 | agent | 발생 run | 상세 | 수정 |")
-        lines.append("|---|---|---|---|---:|---|---|")
-    else:
-        lines.append("| # | 패턴 | agent | 발생 run | 상세 |")
-        lines.append("|---|---|---|---:|---|")
-    for index, finding in enumerate(findings, 1):
-        runs = ", ".join(f"`{run_id}`" for run_id in finding.run_ids)
-        count = f"{finding.occurrences} ({runs})"
-        if with_severity:
-            lines.append(
-                f"| {index} | {finding.severity} | `{finding.pattern}` | {finding.agent} "
-                f"| {count} | {finding.detail} | {finding.fix} |"
-            )
-        else:
-            lines.append(
-                f"| {index} | `{finding.pattern}` | {finding.agent} | {count} "
-                f"| {finding.detail} |"
-            )
-    return lines
-
-
-def render_story_report(report: StoryReport) -> str:
-    lines = [f"# Story Review: {report.story}", ""]
-    lines.append("## 요약")
-    lines.append("| 항목 | 값 |")
-    lines.append("|---|---|")
-    lines.append(f"| story | `{report.story}` |")
-    lines.append(f"| run 수 | {len(report.runs)} |")
-    lines.append(f"| step 수 | {report.total_steps} |")
-    lines.append(f"| 소요 합계 | {report.total_elapsed_s}s |")
-    lines.append(f"| 비용 합계 (run window 내) | ${report.total_cost_usd:.4f} |")
-    lines.append(f"| input tokens 합계 | {report.total_input_tokens:,} |")
-    lines.append(f"| output tokens 합계 | {report.total_output_tokens:,} |")
-    lines.append(f"| clean run | {report.clean_runs}/{len(report.runs)} |")
-    lines.append("")
-
-    if not report.runs:
-        lines.append(
-            f"`{report.story}` 에 속한 완료 run 이 없다. run 기록의 `design_doc` 이 "
-            "가리키는 impl task frontmatter 의 `story` 로 판정하므로, "
-            "`--list` 로 run 을 확인하거나 단일 run 을 `--run-id` 로 리뷰한다."
-        )
-        lines.append("")
-        return "\n".join(lines)
-
-    fail_open_warning = format_fail_open_warning(
-        collect_fail_open_summary(cwd=report.repo_path)
-    )
-    if fail_open_warning:
-        lines.append(fail_open_warning)
-        lines.append("")
-
-    lines.append("## run 내역")
-    lines.append(
-        "| # | run_id | entry point | impl task | step | 소요(s) | 비용($) | 최종 enum | clean |"
-    )
-    lines.append("|---|---|---|---|---:|---:|---:|---|---|")
-    for index, entry in enumerate(report.runs, 1):
-        lines.append(
-            f"| {index} | `{entry.run_id}` | {entry.entry_point or '—'} "
-            f"| {entry.task_path or '—'} | {len(entry.report.steps)} "
-            f"| {entry.report.elapsed_s} | {entry.report.total_cost_usd:.4f} "
-            f"| `{entry.report.final_enum}` "
-            f"| {'✅' if entry.report.final_clean else '❌'} |"
-        )
-    lines.append("")
-
-    lines.append("## 호출 흐름 (story 순서)")
-    lines.append("```")
-    for entry in report.runs:
-        header = f"{entry.run_id}"
-        if entry.task_path:
-            header += f"  ({entry.task_path})"
-        lines.append(header)
-        if not entry.report.steps:
-            lines.append("  └─ step 없음")
-            continue
-        for step_index, step in enumerate(entry.report.steps):
-            marker = "└─" if step_index == len(entry.report.steps) - 1 else "├─"
-            mode_str = f" [{step.mode}]" if step.mode else ""
-            flag = " ⚠️" if step.must_fix else ""
-            display_enum = step.conclusion_enum or "판정 불가"
-            elapsed_str = (
-                f"{step.elapsed_s}s"
-                if step_index + 1 < len(entry.report.steps)
-                else "elapsed 미측정"
-            )
-            lines.append(
-                f"  {marker} {step.agent}{mode_str} ({elapsed_str}) → {display_enum}{flag}"
-            )
-    lines.append("```")
-    lines.append("")
-
-    if report.wastes:
-        lines.append("## 잘못한 점 (story 집계 · 중복 제거)")
-        lines.extend(_render_story_findings(report.wastes, with_severity=True))
-    else:
-        lines.append("## 잘못한 점 — 없음 ✅")
-    lines.append("")
-
-    if report.notes:
-        lines.append("## ⚠️ 측정 noted (story 집계 · 중복 제거)")
-        lines.extend(_render_story_findings(report.notes, with_severity=False))
-        lines.append("")
-
-    lines.append(render_context_audit_section(report.repo_path))
-
-    return "\n".join(lines)
-
-
-# ── 실행 ──────────────────────────────────────────────────────────────
-
-def build_report(
-    run_dir: Path,
-    repo_path: Path,
-    *,
-    include_recurrence: bool = False,
-    recurrence_threshold: int = DEFAULT_RECURRENCE_THRESHOLD,
-    event_cutoff: Optional[datetime] = None,
-) -> RunReport:
-    steps = parse_steps(run_dir, event_cutoff=event_cutoff)
-
-    # DCN-CHG-20260430-20: per-Agent invocation 매칭 — wastes 탐지 *전*에 enrichment.
-    invocations: list[dict] = []
-    window: Optional[tuple] = None
-    if steps:
-        first_ts = _parse_iso(steps[0].ts)
-        last_ts = _parse_iso(steps[-1].ts)
-        if first_ts and last_ts:
-            # issue #383 B1 — window padding. step.ts = end-step 호출 시각.
-            # sub-agent TUR ts 는 end-step 호출 직전 (= first_ts 보다 약간 이전).
-            # padding 없이 [first_ts, last_ts] 로 잡으면 첫 step TUR 가 *항상*
-            # window 밖으로 필터아웃되어 구조적으로 첫 step metric 누락.
-            # 실측 run에서 sub-agent 완료 시각과 first step 시각이 8초 어긋난 사례.
-            window = (first_ts - WINDOW_TS_PADDING, last_ts + WINDOW_TS_PADDING)
-            invocations = extract_agent_invocations(repo_path, window)
-            assign_invocations_to_steps(steps, invocations)
-
-    wastes = detect_wastes(
-        steps, invocations=invocations, repo_path=repo_path,
-        window=window,
-    )
-    notes = detect_notes(steps)  # issue #394 — TOOL_USE_OVERFLOW raw 알림
-    # issue #392 — detect_goods 호출 폐기.
-    cost, in_tok, out_tok = compute_run_cost(run_dir, repo_path)
-
-    elapsed = 0
-    if len(steps) >= 2:
-        a = _parse_iso(steps[0].ts)
-        b = _parse_iso(steps[-1].ts)
-        if a and b:
-            elapsed = int((b - a).total_seconds())
-
-    # issue #383 B4 — final_enum 표시도 conclusion 우선. clean 판정 로직 자체는
-    # has_must_fix / has_ambiguous (= helper sentinel 기반) 그대로 — 의미 변경 없음.
-    final_enum = ""
-    if steps:
-        final_enum = steps[-1].conclusion_enum or "판정 불가"
-    has_must_fix = any(unresolved_must_fix_flags(_rounds_from_steps(steps)))
-    has_ambiguous = any(not s.conclusion_enum or s.enum == "AMBIGUOUS" for s in steps)
-    final_clean = bool(
-        final_enum and not has_must_fix and not has_ambiguous
-        and len([w for w in wastes if w.severity == "HIGH"]) == 0
-    )
-    recurrence_threshold = max(int(recurrence_threshold), 1)
-    recurrence_candidates = (
-        _build_recurrence_candidates(
-            wastes,
-            run_dir,
-            threshold=recurrence_threshold,
-        )
-        if include_recurrence
-        else []
-    )
-
-    sid = run_dir.parent.parent.name
-    return RunReport(
-        run_id=run_dir.name,
-        session_id=sid,
-        run_dir=run_dir,
-        repo_path=repo_path,
-        steps=steps,
-        wastes=wastes,
-        notes=notes,
-        total_cost_usd=cost,
-        total_input_tokens=in_tok,
-        total_output_tokens=out_tok,
-        elapsed_s=elapsed,
-        final_enum=final_enum,
-        final_clean=final_clean,
-        recurrence_checked=include_recurrence,
-        recurrence_threshold=recurrence_threshold,
-        recurrence_candidates=recurrence_candidates,
-    )
-
-
 def _detect_sessions_root(cwd: Path) -> Optional[Path]:
     """`.claude/harness-state/.sessions/` 위치 자동 탐지 (현재 dir + .git common parent)."""
     cur = cwd / ".claude" / "harness-state" / ".sessions"
@@ -1553,18 +775,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     p.add_argument("--run-id", help="명시 run_id")
     p.add_argument(
         "--story",
-        help="story 하나에 속한 run 전체를 한 리포트로 분석 (impl task frontmatter story 값)",
+        help="같은 story에 속한 실행 원문과 시간 조회",
     )
     p.add_argument("--latest", action="store_true", help="최신 run 분석")
     p.add_argument("--list", action="store_true", help="run list 만 출력")
     p.add_argument("--repo", default=".", help="저장소 cwd (default: cwd)")
     p.add_argument("--limit", type=int, default=10, help="--list 시 최대 개수")
-    p.add_argument(
-        "--recurrence-threshold",
-        type=int,
-        default=DEFAULT_RECURRENCE_THRESHOLD,
-        help="재발 개선 후보로 표면화할 동일 waste pattern 반복 임계값 (기본 3)",
-    )
     p.add_argument(
         "--context-audit",
         action="store_true",
@@ -1583,9 +799,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 2
 
     if args.story:
-        story_report = build_story_report(sessions_root, args.story, repo_path)
-        print(render_story_report(story_report))
-        return 0 if story_report.runs else 1
+        runs = find_story_runs(sessions_root, args.story, repo_path)
+        for run in runs:
+            print(json.dumps(source_index(run), ensure_ascii=False))
+        return 0 if runs else 1
 
     if args.list:
         runs = list_runs(sessions_root)[:args.limit]
@@ -1602,13 +819,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(f"[run-review] run_dir 미탐지 (run_id={args.run_id})", file=sys.stderr)
         return 2
 
-    report = build_report(
-        run_dir,
-        repo_path,
-        include_recurrence=True,
-        recurrence_threshold=args.recurrence_threshold,
-    )
-    print(render_report(report))
+    print(json.dumps(source_index(run_dir), ensure_ascii=False))
     return 0
 
 

@@ -169,13 +169,17 @@ def build_design_record(run_dir: Path, repo_path: Optional[Path] = None) -> Opti
         return None
 
     repo_root = resolve_repo_root(repo_path) if repo_path else resolve_repo_root()
-    report = run_review.build_report(run_dir, repo_root)
-    started_at = _event_ts(events, "run_started") or (report.steps[0].ts if report.steps else "")
+    steps = run_review.parse_steps(run_dir)
+    run_review.assign_invocations_to_steps(steps, run_review.session_invocations(steps, repo_root))
+    cost, input_tokens, output_tokens = run_review.compute_run_cost(run_dir, repo_root)
+    clean = bool(steps) and all(s.conclusion_enum and s.enum != "AMBIGUOUS" for s in steps)
+    clean = clean and not any(run_review.unresolved_must_fix_flags(run_review._rounds_from_steps(steps)))
+    started_at = _event_ts(events, "run_started") or (steps[0].ts if steps else "")
     finished_at = (
         _event_ts(events, "run_finished", last=True)
-        or (report.steps[-1].ts if report.steps else "")
+        or (steps[-1].ts if steps else "")
     )
-    units = _unit_records(report.steps)
+    units = _unit_records(steps)
     finding_totals: Counter[str] = Counter()
     for unit in units:
         finding_totals.update(unit["finding_classes"])
@@ -188,21 +192,21 @@ def build_design_record(run_dir: Path, repo_path: Optional[Path] = None) -> Opti
     return {
         "schema_version": SCHEMA_VERSION,
         "record_type": "design_run",
-        "run_id": report.run_id,
-        "session_id": report.session_id,
+        "run_id": run_dir.name,
+        "session_id": run_dir.parent.parent.name,
         "entry_point": "design",
         "stage": _design_stage(events),
         "started_at": started_at,
         "finished_at": finished_at,
         "duration_s": _duration_s(started_at, finished_at),
-        "step_count": len(report.steps),
-        "final_verdict": report.final_enum,
-        "clean": report.final_clean,
+        "step_count": len(steps),
+        "final_verdict": (steps[-1].conclusion_enum or "판정 불가") if steps else "",
+        "clean": clean,
         "finding_classes": dict(finding_totals),
         "revalidation_cycles": revalidation_cycles,
-        "total_input_tokens": report.total_input_tokens,
-        "total_output_tokens": report.total_output_tokens,
-        "total_cost_usd": report.total_cost_usd,
+        "total_input_tokens": input_tokens,
+        "total_output_tokens": output_tokens,
+        "total_cost_usd": cost,
         "units": units,
     }
 

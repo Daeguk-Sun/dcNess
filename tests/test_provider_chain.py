@@ -12,6 +12,7 @@ from pathlib import Path
 
 from harness import ledger
 from harness.prev_tasks import append as append_previous_task
+from harness.ledger import candidate_identity
 from harness.session_state import transition
 from tests.claude_stream_stub import write_claude_text_stub
 
@@ -1611,6 +1612,7 @@ class ClaudeValidatorStepLifecycleTests(unittest.TestCase):
                 transition(
                     sid, "step_started", run_id=rid, base_dir=state_base,
                     agent="impl-validator", mode=None,
+                    **candidate_identity(project),
                 )
 
             prompt_file = tmp / "prompt.md"

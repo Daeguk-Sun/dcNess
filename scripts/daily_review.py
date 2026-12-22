@@ -21,6 +21,7 @@ else:
     from loop_diagnose import DEFAULT_PROJECTS_FILE, _load_projects, _parse_ts
 
 from harness.report_conclusion import parse_report
+from harness.run_review import timings
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "Daeguk-Sun/dcNess"
@@ -215,6 +216,7 @@ def collect_run(log, session, seen, out, private):
         return None
     out.mkdir(parents=True)
     (out / log.name).write_bytes(blob)
+    (out / "timings.json").write_text(json.dumps(timings(events), ensure_ascii=False))
     for row in events:
         if row.get("event") in ("blocked", "boundary_block_accepted"):
             for field in ("reason", "blocked_reason", "raw_log", "blocked_raw_log"):
@@ -291,10 +293,15 @@ def issue_context(folder, history, previous):
     return index + sorted(titles)
 
 
+def instructions():
+    return "\n".join((ROOT / path).read_text() for path in (
+        "docs/plugin/run-review.md", "scripts/daily_review.md",
+    ))
+
+
 def analyze(folder, titles):
     brief = (ROOT / "skills/to-issue/templates/issue-brief.md").read_text()
-    instructions = (ROOT / "scripts/daily_review.md").read_text()
-    prompt = f"{instructions}\n\n{brief}\n\n이미 등록한 이슈(닫힌 이슈 포함)\n" + "\n".join(titles)
+    prompt = f"{instructions()}\n\n{brief}\n\n이미 등록한 이슈(닫힌 이슈 포함)\n" + "\n".join(titles)
     output = command(
         [
             "claude",
@@ -331,7 +338,7 @@ def title_key(title):
 def reject_worker_quotes(answer, private):
     template = (ROOT / "skills/to-issue/templates/issue-brief.md").read_text().casefold()
     fields = tuple(s.partition("{{")[0].strip() for s in template.splitlines() if s.startswith("**"))
-    public = template + "\n" + (ROOT / "scripts/daily_review.md").read_text().casefold()
+    public = template + "\n" + instructions().casefold()
 
     def normalize(line):
         text = " ".join(line.casefold().strip().lstrip("- >").strip('`"').split())
@@ -346,7 +353,7 @@ def reject_worker_quotes(answer, private):
             continue
         with path.open(errors="replace") as stream:
             for line in map(normalize, stream):
-                if not line or line not in text or line in public or RUN.fullmatch(line):
+                if line not in text or not any(c.isalnum() for c in line) or line in public or RUN.fullmatch(line):
                     continue
                 # Match complete quotations and embedded phrases/identifiers.
                 # A lone CLI word or number in surrounding prose is not a quote.
