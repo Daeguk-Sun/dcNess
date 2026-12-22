@@ -24,8 +24,9 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = "Daeguk-Sun/dcNess"
 STATE = DEFAULT_PROJECTS_FILE.parent / "daily-review"
 NONE = "결론: 없음"
-RUN = re.compile(r"(?<![A-Za-z0-9_])run-[0-9a-f]{8}(?![A-Za-z0-9_])")
+RUN = re.compile(r"(?<![A-Za-z0-9])run-[0-9a-f]{8}(?![A-Za-z0-9])")
 PRIVATE = re.compile(
+    r"(?:[\w.-]+/)+[\w.-]+\.[a-z0-9]+|"
     r"(?<![\w-])--[a-z0-9][\w-]*(?:=|[ \t]+(?=[a-z0-9_./'\"]+))|"
     r"(?:passw(?:or)?d|passphrase|secret|credential|api[_ -]?key|access[_ -]?key|authorization|비밀번호|비밀키)|"
     r"""(?:token|auth|cookie)['"\s]*[:=]|"""
@@ -91,7 +92,7 @@ def conversation(session, events, out):
         return
 
 
-def collect(projects, seen, folder):
+def collect(projects, seen, folder, private):
     inputs = {}
     failed = False
     run_ids = set()
@@ -107,7 +108,7 @@ def collect(projects, seen, folder):
             if run.name in run_ids:
                 raise ValueError("실행 번호가 겹쳐 원문을 구분할 수 없습니다.")
             try:
-                item = collect_run(log, session, seen, out)
+                item = collect_run(log, session, seen, out, private)
             except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
                 # One incomplete project must not stall the other projects.
                 if out.exists():
@@ -164,7 +165,7 @@ def worker_block_evidence(events):
     return notes
 
 
-def collect_run(log, session, seen, out):
+def collect_run(log, session, seen, out, private):
     run = log.parent
     if log.resolve() != log:
         raise ValueError("연결된 실행 경로는 사용할 수 없습니다.")
@@ -179,6 +180,13 @@ def collect_run(log, session, seen, out):
         return None
     out.mkdir(parents=True)
     (out / log.name).write_bytes(blob)
+    # These values are only compared locally, never attached to a proposal.
+    for row in events:
+        if row.get("event") in ("blocked", "boundary_block_accepted"):
+            for field in ("reason", "blocked_reason", "raw_log", "blocked_raw_log"):
+                value = row.get(field)
+                if isinstance(value, str) and value.strip():
+                    private.add(value.strip().casefold())
     evidence = worker_block_evidence(events)
     for row in events:
         if row.get("event") != "step_completed":
@@ -247,13 +255,16 @@ def title_key(title):
     return digest(re.sub(r"\W+", "", title.casefold()).encode())
 
 
-def proposal(answer, sources, projects):
+def proposal(answer, sources, projects, private):
     title, sep, body = answer.partition("\n")
     body = body.strip()
     if not sep or not title.startswith("[task] ") or not body.startswith("## Issue Brief"):
         raise ValueError("Issue Brief 형식을 확인할 수 없습니다.")
+    folded = answer.casefold()
+    if any(value in folded for value in private):
+        raise ValueError("차단 기록 원문이 포함돼 게시하지 않았습니다.")
     if PRIVATE.search(answer) or any(
-        len(p.name) >= 3 and p.name.casefold() in answer.casefold()
+        len(p.name) >= 3 and p.name.casefold() in folded
         for p in projects
         if p.name.casefold() != "dcness"
     ):
@@ -325,7 +336,8 @@ def run(registry, state, preview=False):
                 if not preview:
                     save(record, prior)
                     pending.unlink()
-        inputs = collect(projects, set(prior["seen"]), Path(tmp))
+        private = set()
+        inputs = collect(projects, set(prior["seen"]), Path(tmp), private)
         if not inputs:
             return "새로 완료된 실행이 없습니다."
         if history is None:
@@ -339,7 +351,7 @@ def run(registry, state, preview=False):
         answer = NONE if posted else analyze(Path(tmp), sorted(titles))
         result = f"{len(inputs)}건 분석. 새 후보가 없습니다."
         if not answer or answer.splitlines()[-1].strip() != NONE:
-            title, body = proposal(answer, inputs, projects)
+            title, body = proposal(answer, inputs, projects, private)
             key = title_key(title)
             if key not in {title_key(t) for t in titles}:
                 if not preview:
