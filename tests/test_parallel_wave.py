@@ -81,7 +81,8 @@ class ParseContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for path in ("qa/ios/", "shared/schemas/app.db/1.json", "src/a__b.py"):
-                for suffix in ("", "#설명", "  # note", " (입력/출력)", " (설명. 버전 1.2 유지)", " (note) # more"):
+                for suffix in ("", "#설명", "  # note", " (입력/출력)", " (이슈 #12 대응)",
+                               " (v1.2 지원)", " (설명. 버전 1.2 유지)", " (note) # more"):
                     with self.subTest(path=path, suffix=suffix):
                         bullet = f"- `{path}`{suffix}"
                         doc = write_task(root, "01-task.md", "depends_on: []", bullet)
@@ -92,12 +93,29 @@ class ParseContractTests(unittest.TestCase):
 
     def test_literal_routing_segments_and_root_files_are_valid_at_launch(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
+            for name in ("Dockerfile", "gradlew"):
+                (Path(directory) / name).touch()
             for path in ("app/[id]/page.tsx", "app/(group)/page.tsx", "routes/+page.svelte",
                          "routes/$name.tsx", "Dockerfile", "gradlew"):
                 for bullet in (f"- {path}", f"- `{path}` (구현)"):
                     with self.subTest(bullet=bullet):
                         doc = write_task(Path(directory), "01-task.md", "depends_on: []", bullet)
                         self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {path})
+
+    def test_unmarked_words_need_file_evidence_before_parallel_or_worker_start(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for word in ("미정", "없음", "TBD", "pending"):
+                with self.subTest(word=word):
+                    doc = write_task(root, "01-task.md", "depends_on: []", f"- {word}")
+                    self.assertTrue(parse_impl_task(doc).scope_ambiguous)
+                    with self.assertRaisesRegex(ValueError, "01-task.md:"):
+                        parse_impl_task(doc, check_scope=True)
+            for bullet in ("- `buildfile` (신규)", "- ./buildfile", "- `buildfile`\n---"):
+                doc = write_task(root, "01-task.md", "depends_on: []", bullet)
+                self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {"buildfile"})
+                normalize_scope_file(doc)
+                self.assertEqual(parse_impl_task(doc, check_scope=True).scope_paths, {"buildfile"})
 
     def test_invalid_or_duplicate_lists_identify_the_document_and_line(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -114,6 +132,7 @@ class ParseContractTests(unittest.TestCase):
         for line in (
             "- src/a.py (src/b.py)", "- src/a.py (또는 `src/b.py`)",
             "- src/a.py src/b.py", "- src/a.py (설명) src/b.py",
+            "- qa/ (배포/ 제외)", "- qa/ (Dockerfile 제외)", "- qa/ (except cache)",
             "- qa/ (`snapshot.001` 제외)", "- qa/ (snapshot.001 제외)",
             "- .//src/", "- src/a.py (.env)", "- `src/a`, `src/b` (설명)",
             "- src/a.py (미완성", "- src/a.py(설명)", "- src/a.py (../other/)",

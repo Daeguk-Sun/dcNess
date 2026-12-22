@@ -681,7 +681,7 @@ def check_write_allowed(
     if agent in _CODE_AGENTS:
         deny = _CODE_AGENT_EXCLUSIVE_DENY
         task_scope_paths = tuple(task_scope_paths)
-        files = {p.strip() for p in task_scope_paths if not p.strip().endswith("/") and not any(c in p for c in "*?[")}
+        files = {p.strip() for p in task_scope_paths if not p.strip().endswith("/") and not any(c in p for c in "*?")}
         base = str(cwd or Path.cwd())
         literal = os.path.relpath(os.path.abspath(os.path.join(base, file_path)), os.path.abspath(base))
         if norm in files and literal in files and not _defines_task_scope(Path(base), norm):

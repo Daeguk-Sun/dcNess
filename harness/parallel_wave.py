@@ -312,28 +312,43 @@ def _normalize_path(token: str) -> str:
     return t
 
 
-def _scope_bullet_path(line: str, *, allow_note: bool = True) -> Optional[str]:
+def _scope_bullet_path(
+    line: str, *, doc: Optional[Path] = None, allow_note: bool = True
+) -> Optional[str]:
     """Only an explicit path, optionally followed by one explanatory note."""
     if not line.startswith("-"):
         return None
-    item = _strip_inline_comment(line[1:]).strip()
-    match = re.fullmatch(r"(`[^`]+`|[^\s`]+)(?:\s+\(([^()]+)\))?", item)
+    match = re.fullmatch(
+        r"(`[^`]+`|[^\s`#]+)(?:\s+\(([^()]+)\))?\s*(?:#.*)?", line[1:].strip()
+    )
     if not match:
         return None
     path, note = match.groups()
     # A second path may be an alternative or an exclusion. Never drop it.
     if note:
         # A numeric version is not a filename; keep tokens like name.001 intact.
-        words = re.sub(r"(?<![\w.])\d+(?:\.\d+)+(?![\w.])", "", note)
-        if not allow_note or re.search(r"[`\\*]|[a-zA-Z0-9_.-]/|/[\w.-]*\.|\.[\w-]+", words):
+        words = re.sub(r"(?<![\w.])[vV]?\d+(?:\.\d+)+(?![\w.])", "", note)
+        if not allow_note or re.search(r"[`\\*]|[a-zA-Z0-9_.-]/|/(?:\s|$)|\.[\w-]+", words):
+            return None
+        # The scope format cannot express exceptions. Never normalize a
+        # restriction into an unrestricted directory or glob.
+        if re.search(r"제외|금지|\b(?:except|exclud\w*|without)\b", note, re.I):
             return None
     token = _normalize_path(path.strip("`"))
-    if not _is_path_like(token) or ".." in Path(token).parts:
+    if not _is_path_like(token):
         return None
+    # Bare words can be placeholders. A new extensionless file needs an
+    # explicit path (`name` or ./name); existing root files need no markup.
+    if not any(mark in path for mark in ("/", ".", "`")):
+        if doc is None:
+            return None
+        root = next((p for p in doc.resolve().parents if (p / ".git").exists()), doc.parent)
+        if not (root / token).is_file():
+            return None
     return token
 
 
-def _parse_scope(text: str, *, check_doc: Optional[Path] = None) -> tuple[frozenset[str], bool]:
+def _parse_scope(text: str, doc: Path, strict: bool) -> tuple[frozenset[str], bool]:
     """Planning falls back to serial. At launch, identify unreadable scope entries."""
     paths: set[str] = set()
     heading = 0
@@ -343,8 +358,8 @@ def _parse_scope(text: str, *, check_doc: Optional[Path] = None) -> tuple[frozen
         item = line.strip()
         if re.fullmatch(r"#{2,3}\s+수정\s*허용", item):
             if heading:
-                if check_doc is not None:
-                    raise ValueError(f"{check_doc}:{number} 수정 허용 목록이 중복됐습니다.")
+                if strict:
+                    raise ValueError(f"{doc}:{number} 수정 허용 목록이 중복됐습니다.")
                 return frozenset(), True
             heading = number
             in_scope = True
@@ -353,18 +368,20 @@ def _parse_scope(text: str, *, check_doc: Optional[Path] = None) -> tuple[frozen
             in_scope = False
         if not in_scope or not item or item.startswith(">"):
             continue
-        path = _scope_bullet_path(item)
+        if re.fullmatch(r"-{3,}", item):
+            continue
+        path = _scope_bullet_path(item, doc=doc)
         if path:
             paths.add(path)
-        elif check_doc is not None:
+        elif strict:
             raise ValueError(
-                f"{check_doc}:{number} 수정 허용 경로를 확인할 수 없습니다. "
-                "계획서에 경로를 한 줄에 하나씩 적고 설명은 # 뒤로 옮기세요."
+                f"{doc}:{number} 수정 허용 경로를 확인할 수 없습니다. "
+                "실제로 수정할 경로만 한 줄에 하나씩 백틱으로 감싸서 적으세요."
             )
         else:
             ambiguous = True
-    if check_doc is not None and heading and not paths:
-        raise ValueError(f"{check_doc}:{heading} 수정 허용 목록이 비어 있습니다.")
+    if strict and heading and not paths:
+        raise ValueError(f"{doc}:{heading} 수정 허용 목록이 비어 있습니다.")
     return frozenset(paths), ambiguous or not paths
 
 
@@ -410,6 +427,8 @@ def normalize_scope_text(text: str) -> tuple[str, list[dict]]:
         if not candidate:
             continue
         indent = raw[: len(raw) - len(raw.lstrip())]
+        if "/" not in candidate and "." not in candidate:
+            candidate = f"`{candidate}`"
         replacement = f"{indent}- {candidate}"
         if replacement != raw:
             out[idx] = replacement
@@ -457,7 +476,7 @@ def parse_impl_task(path: str | Path, *, check_scope: bool = False) -> ImplTask:
     text = p.read_text(encoding="utf-8")
     fm_lines = _extract_frontmatter_lines(text)
     depends_on = _parse_depends_on(fm_lines)
-    scope_paths, scope_ambiguous = _parse_scope(text, check_doc=p if check_scope else None)
+    scope_paths, scope_ambiguous = _parse_scope(text, p, check_scope)
     force_serial = (
         _parse_parallel_marker(fm_lines)
         or _scope_inherent_high_risk(scope_paths)
