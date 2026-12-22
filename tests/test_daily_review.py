@@ -170,6 +170,16 @@ class DailyReviewTest(unittest.TestCase):
                 self.go()
         self.publish.assert_not_called()
 
+    def test_blocked_file_names_are_private_even_without_the_reason(self):
+        start, block, _ = self.worker_events()
+        for path in ("internal-release.yaml", "x/Dockerfile", "Makefile"):
+            self.events[1:-1] = [start, dict(block, reason=f"{path}: blocked by worker boundary")]
+            self.save()
+            self.model.return_value = self.draft + " " + path
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                daily.run(self.registry, self.state, preview=True)
+        self.publish.assert_not_called()
+
     def test_no_publication_with_unverified_source_or_private_details(self):
         for tail in (
             "secretproject",

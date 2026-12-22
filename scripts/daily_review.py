@@ -187,7 +187,14 @@ def collect_run(log, session, seen, out, private):
             for field in ("reason", "blocked_reason", "raw_log", "blocked_raw_log"):
                 value = row.get(field)
                 if isinstance(value, str):
-                    private.update(line.strip().casefold() for line in value.splitlines() if line.strip())
+                    for line in value.casefold().splitlines():
+                        if line.strip():
+                            private.add(line.strip())
+                        # Both worker wrappers record one "path: reason" per violation.
+                        if field == "reason" and row.get("category") == "worker_boundary":
+                            path, sep, _ = line.partition(": ")
+                            if sep and path.strip():
+                                private.add(path.strip())
     evidence = worker_block_evidence(events)
     for row in events:
         if row.get("event") != "step_completed":
