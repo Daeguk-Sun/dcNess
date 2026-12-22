@@ -2275,25 +2275,23 @@ class ImplementationChainTests(unittest.TestCase):
 
             self.assertEqual(subprocess.run(["git", "log", "-1", "--format=%s"], cwd=project,
                                            capture_output=True, text=True).stdout, "docs\n")
-            if tracked:
-                crashed = subprocess.run(result.args, env=dict(env, EDIT_PLAN="crash"),
-                                         capture_output=True, text=True)
-                self.assertNotEqual(crashed.returncode, 0)
-                self.assertIn("docs/api.md", plan.read_text())
+            crashed = subprocess.run(result.args, env=dict(env, EDIT_PLAN="crash"),
+                                     capture_output=True, text=True)
+            self.assertNotEqual(crashed.returncode, 0)
+            self.assertIn("docs/api.md", plan.read_text())
             # The main agent requests a repair. Removing the accidental file
             # must not hide the committed edit that still needs a plan change.
             retry = subprocess.run(result.args, capture_output=True, env=env, text=True)
             self.assertEqual(retry.returncode, 1, retry.stderr)
-            self.assertIn("docs/epics/task/plan.md" if tracked else "docs/api.md", retry.stderr)
+            self.assertIn("docs/epics/task/plan.md", retry.stderr)
             self.assertFalse((project / "hooks/catastrophic-gate.sh").exists())
             self.assertFalse(helper_args.exists())
             plan.write_text("### 수정 허용\n- docs/api.md\n- src/generated.py\n")
-            if tracked:
-                tamper = subprocess.run(result.args, env=dict(env, EDIT_PLAN="1"), capture_output=True, text=True)
-                self.assertEqual(tamper.returncode, 1, tamper.stderr)
-                self.assertIn("docs/epics/task/plan.md", tamper.stderr)
-                self.assertFalse(helper_args.exists())
-                plan.write_text("### 수정 허용\n- src/generated.py\n- docs/api.md\n")
+            tamper = subprocess.run(result.args, env=dict(env, EDIT_PLAN="1"), capture_output=True, text=True)
+            self.assertEqual(tamper.returncode, 1, tamper.stderr)
+            self.assertIn("docs/epics/task/plan.md", tamper.stderr)
+            self.assertFalse(helper_args.exists())
+            plan.write_text("### 수정 허용\n- src/generated.py\n- docs/api.md\n")
             fixed = subprocess.run(result.args, capture_output=True, env=env, text=True)
             self.assertEqual(fixed.returncode, 0, fixed.stderr)
             self.assertEqual((project / "src/generated.py").read_text(), "preserved\n")

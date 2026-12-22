@@ -789,13 +789,16 @@ for index, event in enumerate(events):
         "run_finished",
     }:
         last_terminal = index
+from harness.session_state import worker_plan_snapshot
+
+# Save the plan the main session actually supplied, even when untracked.
+_, plan = worker_plan_snapshot(sid, rid, git_state=bool(block))
+print(plan or "-")
 if block and "guard_base" in block:
     if (not started or last_started <= last_terminal
             or any(e.get("agent") != agent or (e.get("mode") or "") != mode for e in (block, started))
             or block.get("provider") not in ("codex-headless", "claude-headless")):
         sys.exit("boundary repair requires the same active worker step")
-    from harness.session_state import worker_plan_snapshot
-    _, plan = worker_plan_snapshot(sid, rid)
     if plan == block.get("denied_plan"):
         plan = ""
     print(":".join(("repair", block["provider"], block["guard_base"], plan, block["raw_log"])))
@@ -845,6 +848,8 @@ else:
         print("missing")
 PY
   )" || return $?
+  START_PLAN="${state%%$'\n'*}"
+  state="${state#*$'\n'}"
   case "$state" in
     repair:*)
       IFS=: read -r _ RESUME_PROVIDER REPAIR_BASE REPAIR_PLAN REPAIR_LOG <<< "$state"
@@ -924,6 +929,7 @@ report_untracked_remaining() {
   printf '%s\n' "$remaining" >&2
 }
 
+START_PLAN=""
 REPAIR_LOG=""
 REPAIR_BASE=""
 REPAIR_PLAN=""
@@ -1131,19 +1137,24 @@ record_boundary_block() {
   local reason="$3"
   [ -n "$RESOLVED_SID" ] && [ -n "$RESOLVED_RID" ] || return 0
   PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
-    python3 - "$RESOLVED_SID" "$RESOLVED_RID" "$AGENT" "$MODE" "$stage" "$raw_log" "$reason" "$stage_initial_head" "$REPAIR_PLAN" <<'PY' || exit 1
+    python3 - "$RESOLVED_SID" "$RESOLVED_RID" "$AGENT" "$MODE" "$stage" "$raw_log" "$reason" "$stage_initial_head" "$REPAIR_PLAN" "$START_PLAN" "$REPAIR_LOG" <<'PY' || exit 1
 import sys
 from harness.session_state import transition, worker_plan_snapshot
 
 sid, rid, agent, mode, provider, raw_log, reason = sys.argv[1:8]
 _, current_plan = worker_plan_snapshot(sid, rid)
+if sys.argv[11]:
+    changed = current_plan != sys.argv[9]
+else:
+    _, content = worker_plan_snapshot(sid, rid, git_state=False)
+    changed = content != sys.argv[10]
 transition(
     sid,
     "run_blocked",
     run_id=rid,
     category="worker_boundary",
     guard_base=sys.argv[8],
-    denied_plan=current_plan if current_plan != sys.argv[9] else "",
+    denied_plan=current_plan if changed else "",
     agent=agent,
     mode=mode or None,
     provider=provider,
@@ -1220,7 +1231,7 @@ run_headless_stage() {
     } >> "$log"
 
     : > "$STAGE_CONCLUSION_FILE"
-    DCNESS_REPAIR_PLAN="$REPAIR_PLAN" DCNESS_BOUNDARY_RECHECK="$REPAIR_LOG" \
+    DCNESS_START_PLAN="$START_PLAN" DCNESS_REPAIR_PLAN="$REPAIR_PLAN" DCNESS_BOUNDARY_RECHECK="$REPAIR_LOG" \
       DCNESS_MUTATION_BASE_HEAD="$stage_initial_head" \
       DCNESS_RECOVERY_OWNER=implementation-chain \
       DCNESS_PHASE_EVIDENCE_REQUIRED="$phase_evidence_required" \

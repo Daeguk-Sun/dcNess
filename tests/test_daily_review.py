@@ -158,20 +158,26 @@ class DailyReviewTest(unittest.TestCase):
         report.write_text('- 고객사 가상상사 정산번호 A218\n가상상사_정산번호_A218\n결론: VALIDATION_BLOCKED\n')
         logs = self.run / 'headless-logs'
         logs.mkdir()
-        (logs / 'worker.log').write_text('2\n## Issue Brief\n**Acceptance criteria:**\n담당자 가상대리 요청번호 AX712\n')
+        (logs / 'worker.log').write_text(
+            'codex\ntokens used\n2\n## Issue Brief\n**IssueType:** task\n**Priority:** major\n'
+            '**Acceptance criteria:**\n담당자 가상대리 요청번호 AX712\n'
+        )
         worker = dict(agent="build-worker", provider="claude-headless", prose_file=str(report))
         self.events[1:-1] = [
             dict(worker, event="step_completed", sha256=daily.digest(report.read_bytes())),
             dict(worker, event="blocked", category="headless_validation_blocked"),
         ]
         self.save()
-        for line in ('고객사 가상상사 정산번호 A218', '기록은 가상상사_정산번호_A218 입니다.', '담당자 가상대리 요청번호 AX712',
+        for line in ('고객사 가상상사 정산번호 A218', '기록은 가상상사_정산번호_A218 입니다.',
+                     '기록은 가상상사_정산번호_A218입니다.', '담당자 가상대리 요청번호 AX712를 확인했습니다.', '담당자 가상대리 요청번호 AX712',
                      '검증 기록에 담당자 가상대리 요청번호 AX712 문구가 있습니다.'):
             self.model.return_value = self.draft + '\n- ' + line
             with self.subTest(line=line), self.assertRaises(ValueError):
                 self.go()
         self.publish.assert_not_called()
-        self.model.return_value = self.draft
+        self.model.return_value = self.draft + (
+            "\n**IssueType:** task\n**Priority:** major\nCodex 실행의 tokens used 합계를 확인했습니다."
+        )
         self.go()
         self.publish.assert_called_once()
 

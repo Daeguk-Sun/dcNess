@@ -333,8 +333,9 @@ def reject_worker_quotes(answer, private):
         return " ".join(line.casefold().strip().lstrip("- >").strip('`"').split())
 
     template = (ROOT / "skills/to-issue/templates/issue-brief.md").read_text().casefold()
+    fields = tuple(s.partition("{{")[0] for s in template.splitlines() if s.startswith("**"))
     lines = {normalize(s) for s in answer.splitlines()}
-    lines = {line for line in lines if line and line not in template}
+    lines = {s for s in lines if s and s not in template and not s.startswith(fields)}
     text = "\n".join(lines)
     for path in private:
         if not isinstance(path, Path):
@@ -344,12 +345,11 @@ def reject_worker_quotes(answer, private):
                 line = normalize(raw)
                 if not line or line not in text or line in template:
                     continue
-                # Only compare complete messages and identifiers inside prose.
-                # A count or heading alone does not identify a source quotation.
-                if line in lines or (
-                    any(c.isalpha() for c in line) and not line.endswith(":")
-                    and re.search(r"(?<!\w)" + re.escape(line) + r"(?!\w)", text)
-                ):
+                # A full quoted line, an embedded identifier or a multi-part message.
+                # A CLI label alone inside a sentence does not identify a quotation.
+                words = re.findall(r"[^\W_]+", line)
+                identifier = any(c.isalpha() for c in line) and any(c.isdigit() for c in line)
+                if line in lines or identifier or len(words) >= 3:
                     raise ValueError("검증 중단 원문이 포함돼 게시하지 않았습니다.")
 
 

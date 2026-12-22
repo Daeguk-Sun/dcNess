@@ -477,11 +477,15 @@ else:
     paths |= git_paths("ls-files", "--cached")
     if subprocess.run(["git", "rev-parse", "--verify", "--quiet", "HEAD"], stdout=subprocess.DEVNULL).returncode == 0:
         paths |= git_paths("ls-tree", "-r", "--name-only", "HEAD")
-if sid and rid and os.environ.get("DCNESS_REPAIR_PLAN"):
+if sid and rid and os.environ.get("DCNESS_START_PLAN"):
     from harness.session_state import worker_plan_snapshot
 
-    plan, stamp = worker_plan_snapshot(sid, rid)
-    if stamp == os.environ["DCNESS_REPAIR_PLAN"]:
+    repair = bool(os.environ.get("DCNESS_BOUNDARY_RECHECK"))
+    plan, stamp = worker_plan_snapshot(sid, rid, git_state=repair)
+    expected = os.environ["DCNESS_REPAIR_PLAN" if repair else "DCNESS_START_PLAN"]
+    if plan and (not stamp or stamp != expected):
+        print("BLOCK\t" + json.dumps(f"{plan}: worker cannot change its plan", ensure_ascii=False)[1:-1])
+    elif plan and repair:
         paths.discard(plan)
 # Untracked, unstaged, uncommitted files never enter the project history, and
 # build tools (compiler daemons, caches) create them without the worker. Only
