@@ -326,15 +326,15 @@ def _scope_bullet_path(line: str, *, allow_note: bool = True) -> Optional[str]:
     if note:
         # A numeric version is not a filename; keep tokens like name.001 intact.
         words = re.sub(r"(?<![\w.])[vV]?\d+(?:\.\d+)+", "", note)
-        # Slash-separated abbreviations are common in prose. Other slash
-        # tokens may name another path, even if it lacks an extension.
-        words = re.sub(r"(?<![\w/])[A-Z가-힣]+/[A-Z가-힣]+(?![\w/])", "", words)
+        # Keep Korean word pairs and leading abbreviations in prose.
+        # Do not strip standalone ASCII paths or nested path segments.
+        words = re.sub(r"(?<!\S)[가-힣]+/[가-힣]+(?=\s|$)|^[A-Z]+/[A-Z]+(?=\s+\S)", "", words)
         if not allow_note or re.search(r"[`\\*/]|\.[\w-]+", words):
             return None
         # The scope format cannot express exceptions. Never normalize a
         # restriction into an unrestricted directory or glob.
         broad = path.rstrip("`").endswith("/") or "*" in path
-        if broad and re.search(r"제외|\b(?:except|exclud\w*|without)\b", note, re.I):
+        if broad and re.fullmatch(r"\S+\s+제외|(?:except|excluding|without)\s+\S+", note.strip(), re.I):
             return None
     raw = path.strip("`")
     token = _normalize_path(raw)

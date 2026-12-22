@@ -82,7 +82,8 @@ class ParseContractTests(unittest.TestCase):
             root = Path(directory)
             for path in ("qa/ios/", "shared/schemas/app.db/1.json", "src/a__b.py"):
                 for suffix in ("", "#설명", "  # note", " (입력/출력)", " (이슈 #12 대응)",
-                               " (v1.2 지원)", " (설명. 버전 1.2 유지)", " (note) # more"):
+                               " (v1.2 지원)", " (중복 제외 로직 검증)", " (설명. 버전 1.2 유지)",
+                               " (내용 보존 — 삭제/변경 금지)", " (note) # more"):
                     with self.subTest(path=path, suffix=suffix):
                         bullet = f"- `{path}`{suffix}"
                         doc = write_task(root, "01-task.md", "depends_on: []", bullet)
@@ -172,6 +173,7 @@ class ParseContractTests(unittest.TestCase):
         for line in (
             "- src/a.py (src/b.py)", "- src/a.py (또는 `src/b.py`)",
             "- src/a.py src/b.py", "- src/a.py (설명) src/b.py",
+            "- qa/a.py (또는 QA/README)", "- qa/a.py (QA/README)",
             "- qa/build.py (또는 qa/tools/gradlew)", "- qa/build.py (또는 qa/gradlew)",
             "- qa/ (배포/ 제외)", "- qa/ (Dockerfile 제외)", "- qa/ (except cache)",
             "- qa/ (`snapshot.001` 제외)", "- qa/ (snapshot.001 제외)",

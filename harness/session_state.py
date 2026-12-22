@@ -1394,9 +1394,9 @@ def impl_scope_paths_for_run(
 ) -> tuple[str, ...]:
     """Return normalized `### 수정 허용` paths for the active impl run.
 
-    Missing or stale plans intentionally yield no extra authority. If a task
-    mixes exact paths with ambiguous prose, only the exact parsed paths are
-    reused; ambiguity never widens authority.
+    Launch checks the entire list before starting the worker. At write time
+    we re-read only explicit paths, so missing or unreadable entries give
+    no additional authority.
     """
     try:
         slot = _slot_for_run(session_id, run_id, base_dir=base_dir)
