@@ -27,7 +27,6 @@ NONE = "결론: 없음"
 RUN = re.compile(r"(?<![A-Za-z0-9])run-[0-9a-f]{8}(?![A-Za-z0-9])")
 PRIVATE = re.compile(
     r"[\w.$@+\[\]()-]+/(?:[\w.$@+\[\]()-]+/)*[\w.$@+\[\]()-]+\.[a-z0-9]+|"
-    r"[a-z_.@+$\[(][\w.$@+\[\]()-]+/[\w.$@+\[\]()-]+|"
     r"(?<![\w-])--[a-z0-9][\w-]*(?:=|[ \t]+(?=[a-z0-9_./'\"]+))|"
     r"(?:passw(?:or)?d|passphrase|secret|credential|api[_ -]?key|access[_ -]?key|authorization|비밀번호|비밀키)|"
     r"""(?:token|auth|cookie)['"\s]*[:=]|"""
@@ -166,6 +165,35 @@ def worker_block_evidence(events):
     return notes
 
 
+def private_block_values(text):
+    """Keep the worker's path and reason local, even when quoted separately."""
+    for line in text.casefold().splitlines():
+        if not line.strip():
+            continue
+        yield line.strip()
+        path, sep, detail = line.partition(": ")
+        if sep and path.strip() and detail.strip():
+            yield path.strip()
+            yield detail.strip()
+
+
+def worker_log_violations(log):
+    """Both worker wrappers append path: reason lines at the end of the log.
+    The provider can quote earlier attempts, so only keep the final section.
+    """
+    details = None
+    with log.open(errors="replace") as stream:
+        for line in stream:
+            if line.strip() == "----- MUTATION-TIME BOUNDARY GUARD -----":
+                details = set()
+            elif details is not None and line.strip():
+                if ": " in line:
+                    details.update(private_block_values(line))
+                else:
+                    details = None
+    return details or set()
+
+
 def collect_run(log, session, seen, out, private):
     run = log.parent
     if log.resolve() != log:
@@ -181,21 +209,14 @@ def collect_run(log, session, seen, out, private):
         return None
     out.mkdir(parents=True)
     (out / log.name).write_bytes(blob)
-    # These values are only compared locally, never attached to a proposal.
     for row in events:
         if row.get("event") in ("blocked", "boundary_block_accepted"):
             for field in ("reason", "blocked_reason", "raw_log", "blocked_raw_log"):
                 value = row.get(field)
                 if isinstance(value, str):
-                    for line in value.casefold().splitlines():
-                        if line.strip():
-                            private.add(line.strip())
-                        # Both worker wrappers record one "path: reason" per violation.
-                        if field == "reason" and row.get("category") == "worker_boundary":
-                            path, sep, _ = line.partition(": ")
-                            if sep and path.strip():
-                                private.add(path.strip())
+                    private.update(private_block_values(value))
     evidence = worker_block_evidence(events)
+    has_block = bool(evidence)
     for row in events:
         if row.get("event") != "step_completed":
             continue
@@ -221,7 +242,12 @@ def collect_run(log, session, seen, out, private):
     logs = run / "headless-logs"
     if logs.is_dir() and not logs.is_symlink():
         for source in logs.glob("*.log"):
-            copy_file(source, out / source.name)
+            target = out / source.name
+            copy_file(source, target)
+            # The chain records one generic reason. Every attempt's actual
+            # violations are in the worker log, not just the last attempt.
+            if has_block:
+                private.update(worker_log_violations(target))
     conversation(session, events, out)
     return key, evidence
 

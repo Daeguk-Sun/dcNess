@@ -160,7 +160,7 @@ class DailyReviewTest(unittest.TestCase):
             self.save()
             with self.assertRaises(ValueError):
                 self.go()
-        self.events[1:-1] = [start, dict(block, reason="first line\ntest fixture process stopped")]
+        self.events[1:-1] = [start, dict(block, reason="deploy/Dockerfile: first line\ntest fixture process stopped")]
         self.save()
         for extra in ("run-deadbeef", "_run-deadbeef_", "/private/log",
                       "work/data/check.log", "test fixture process stopped",
@@ -168,6 +168,37 @@ class DailyReviewTest(unittest.TestCase):
             self.model.return_value = self.draft + " " + extra
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 self.go()
+        self.publish.assert_not_called()
+
+    def test_provider_and_verdict_comparisons_do_not_look_like_leaked_paths(self):
+        self.events[1:-1] = self.worker_events()
+        self.save()
+        self.model.return_value = self.draft + " Claude/Codex 결과와 PASS/FAIL 판정을 비교했습니다."
+        daily.run(self.registry, self.state, preview=True)
+        self.publish.assert_called_once()
+
+    def test_chain_block_keeps_paths_in_worker_logs_private_across_attempts(self):
+        start, block, _ = self.worker_events()
+        logs = self.run / "headless-logs"
+        logs.mkdir()
+        for n, path in enumerate(("build-private.yml", "x/Runfile", "deploy/Dockerfile")):
+            log = logs / f"worker-{n}.log"
+            log.write_text(
+                "----- MUTATION-TIME BOUNDARY GUARD -----\n"
+                "quoted.txt: 확인할 수치\noutput\n"
+                f"----- MUTATION-TIME BOUNDARY GUARD -----\n{path}: local details\n"
+            )
+        self.events[1:-1] = [
+            start, dict(block, reason="mutation-time boundary recovery exhausted", raw_log=str(log)),
+        ]
+        self.save()
+        daily.run(self.registry, self.state, preview=True)
+        self.publish.assert_called_once()
+        self.publish.reset_mock()
+        for text in ("build-private.yml", "x/Runfile", "deploy/Dockerfile", "local details"):
+            self.model.return_value = self.draft + " " + text
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                daily.run(self.registry, self.state, preview=True)
         self.publish.assert_not_called()
 
     def test_blocked_file_names_are_private_even_without_the_reason(self):
