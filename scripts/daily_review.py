@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import fcntl
 import hashlib
 import json
@@ -27,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = "Daeguk-Sun/dcNess"
 STATE = DEFAULT_PROJECTS_FILE.parent / "daily-review"
 NONE = "결론: 없음"
-RUN = re.compile(r"(?<![A-Za-z0-9])run-[0-9a-f]{8}(?![A-Za-z0-9])")
+RUN = re.compile(r"(?<![A-Za-z0-9])run-[0-9a-f]{8}(?:-[0-9]+)?(?![A-Za-z0-9])")
 PRIVATE = re.compile(
     r"[\w.$@+\[\]()-]+/(?:[\w.$@+\[\]()-]+/)*[\w.$@+\[\]()-]+\.[a-z0-9]+|"
     r"(?<![\w-])--[a-z0-9][\w-]*(?:=|[ \t]+(?=[a-z0-9_./'\"]+))|"
@@ -98,18 +99,22 @@ def conversation(session, events, out):
 def collect(projects, seen, folder, private):
     inputs = {}
     failed = False
-    run_ids = set()
+    logs = [sorted((p / ".claude/harness-state/.sessions").glob("*/runs/*/ledger.jsonl"))
+            for p in projects]
+    counts = Counter(log.parent.name for group in logs for log in group)
+    serial: Counter[str] = Counter()
     for number, project in enumerate(projects):
         context = folder / f"project-{number}"
-        base = project / ".claude/harness-state/.sessions"
-        for log in sorted(base.glob("*/runs/*/ledger.jsonl")):
+        for log in logs[number]:
             run = log.parent
             session = run.parent.parent.name
-            if not RUN.fullmatch(run.name) or not re.fullmatch("[a-zA-Z0-9_-]+", session):
+            if not re.fullmatch("run-[0-9a-f]{8}", run.name) or not re.fullmatch("[a-zA-Z0-9_-]+", session):
                 continue
-            out = context / run.name
-            if run.name in run_ids:
-                raise ValueError("실행 번호가 겹쳐 원문을 구분할 수 없습니다.")
+            label = run.name
+            if counts[label] > 1:
+                serial[label] += 1
+                label = f"{label}-{serial[label]}"
+            out = context / label
             try:
                 run_private = set()
                 item = collect_run(log, session, seen, out, run_private)
@@ -126,8 +131,7 @@ def collect(projects, seen, folder, private):
             if item:
                 private.update(run_private)
                 key, evidence = item
-                inputs[key] = (run.name, evidence)
-                run_ids.add(run.name)
+                inputs[key] = (label, evidence)
         if context.exists() and any(context.iterdir()):
             source = project / ".claude/harness-state/guard-telemetry.jsonl"
             if source.is_file() and source.resolve() == source:
@@ -353,7 +357,11 @@ def reject_worker_quotes(answer, private):
             continue
         with path.open(errors="replace") as stream:
             for line in map(normalize, stream):
-                if line not in text or not any(c.isalnum() for c in line) or line in public or RUN.fullmatch(line):
+                if not line or line not in text or line in public or RUN.fullmatch(line):
+                    continue
+                # Markdown table delimiters have no cell contents.
+                if "|" in line and all(re.fullmatch(":?-+:?", cell.strip())
+                                       for cell in line.strip("|").split("|")):
                     continue
                 # Match complete quotations and embedded phrases/identifiers.
                 # A lone CLI word or number in surrounding prose is not a quote.

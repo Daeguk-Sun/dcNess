@@ -183,7 +183,7 @@ PRD + stories.md + tech-review 상태 확인 완료.
 
 ### 대표 종료 audit trigger — CLAUDE.md/AGENTS.md 후보
 
-`/spec` 은 helper 기반 run 이 아니므로 `end-run` 자동 review 가 없다. Step 12 안내를 끝낸 직후 메인이 기존 `/run-review` 유틸리티의 context audit 옵션을 1회 실행해 CLAUDE.md/AGENTS.md 현행화 후보만 read-only 로 출력한다.
+Step 12 안내를 끝낸 직후 메인이 기존 `/run-review` 유틸리티의 context audit 옵션을 1회 실행해 CLAUDE.md/AGENTS.md 현행화 후보만 read-only 로 출력한다.
 
 ```bash
 "$PLUGIN_ROOT/scripts/dcness-review" --context-audit --repo "$PROJECT_ROOT"

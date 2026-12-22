@@ -1,7 +1,7 @@
 # Loop Execution Procedure (메인 Claude loop 실행 절차)
 
 > **Status**: ACTIVE
-> **단일 목적**: **"메인 Claude 가 lifecycle hook/helper 기반 loop 실행 절차를 운전하는 법"** — `begin-run → [ Agent lifecycle 또는 wrapper step → echo·평가 ] ×N → end-run → review echo`. dcness loop 공통 골격(복붙·drift 차단) + `harness/session_state.py` helper CLI 의 유일 사용 매뉴얼.
+> **단일 목적**: **"메인 Claude 가 lifecycle hook/helper 기반 loop 실행 절차를 운전하는 법"** — `begin-run → [ Agent lifecycle 또는 wrapper step → echo·평가 ] ×N → end-run`. dcness loop 공통 골격(복붙·drift 차단) + `harness/session_state.py` helper CLI 의 유일 사용 매뉴얼.
 > **이건 여기 없음 (각 진본)**: loop 진입 spec (entry_point / task_list / advance / expected_steps) = 해당 skill 의 `## Loop` contract + 본문 (예: impl-task-loop = [`skills/impl-loop/SKILL.md`](../../skills/impl-loop/SKILL.md)). 결론→다음 호출·retry·escalate 분기 규칙 = 각 `<skill>-routing.md`. 순서 차단 훅 = [`hooks.md`](hooks.md#catastrophic-gatesh). 용어 기준 = [`terms.md`](terms.md). 브랜치·커밋·PR·트레일러 규칙 = [`git-spec.md`](git-spec.md).
 
 ---
@@ -515,7 +515,6 @@ worktree 진입 시 [worktree 분기](#worktree-분기-action-루프-한정) 의
 
 📝 메모리 후보 (#149):
 - <주의사항 발생 사유의 회고 — feedback / project type 후보. 다음 세션 회귀 방지용>
-- <waste finding 의 반복 패턴 (예: END_STEP_SKIP 2회 이상)>
 - <impl-validator NICE TO HAVE 중 자주 등장하는 항목>
 - 후보 없음 시 "없음" 1줄
 
@@ -524,7 +523,7 @@ worktree 진입 시 [worktree 분기](#worktree-분기-action-루프-한정) 의
 
 worktree 처리도 사용자 결정.
 
-**메모리 후보 의무 (#149)**: 주의사항 발생 = 회귀 방지 신호. prose 본문에만 적고 끝내면 다음 세션에서 동일 주의사항 재발. 메인은 위 양식의 *📝 메모리 후보* 섹션을 *반드시* emit (없으면 "없음" 명시) — 사용자가 저장 여부 결정. 양식 없이 7b 보고 종료 = 룰 위반. 7a (clean) 도 review report 의 waste finding 이 있으면 같은 양식 적용.
+**메모리 후보 의무 (#149)**: 주의사항 발생 = 회귀 방지 신호. prose 본문에만 적고 끝내면 다음 세션에서 동일 주의사항 재발. 메인은 위 양식의 *📝 메모리 후보* 섹션을 *반드시* emit (없으면 "없음" 명시) — 사용자가 저장 여부 결정. 양식 없이 7b 보고 종료 = 룰 위반.
 
 **yolo 시**: `has_must_fix == false` + enum unexpected 만 (FAIL 1건 등) → 자동 7a 시도. `has_must_fix` 또는 `has_ambiguous` true → yolo 도 7b. yolo 라도 메모리 후보 양식은 emit (사용자 위임 X — 본인이 저장 후 진행).
 

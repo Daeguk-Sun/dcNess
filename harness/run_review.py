@@ -154,12 +154,11 @@ class StepRecord:
     # issue #383 B4 — prose 본문 끝 결론 enum.
     # prose-only mode helper sentinel = `PROSE_LOGGED` → agent prose
     # 결론 줄 값만 표시하며 구형 보고는 판정 불가로 표시한다.
-    # 을 표시 단계에서 추출. 부재 시 빈 문자열 (= sentinel 그대로 표시 fallback).
     conclusion_enum: str = ""
     # 결론 줄을 읽지 못한 사유 (결론 줄 공통 판정의 오류 문구). 읽었으면 빈 문자열.
     conclusion_error: str = ""
-    # 같은 run finding의 재발 판정 근거로 ledger prose_file 경로를 보존한다.
     prose_file: str = ""
+
 
 @dataclass
 class ContextAuditFinding:
@@ -315,18 +314,14 @@ def find_run_dir(sessions_root: Path, run_id: Optional[str], use_latest: bool) -
     if run_id:
         if Path(run_id).name != run_id or run_id == "..":
             return None
-        for rd in list_runs(sessions_root):
-            if rd.name == run_id:
-                return rd
-        # ledger에 아직 step이 없는 부분 완료 run도 명시 ID로는 탐색한다.
-        for sid_dir in sessions_root.iterdir():
-            runs_dir = sid_dir / "runs"
-            if not runs_dir.is_dir():
-                continue
-            cand = runs_dir / run_id
-            if cand.is_dir():
-                return cand
-        return None
+        from harness.session_state import auto_detect_session_id
+
+        matches = [p / "runs" / run_id for p in sessions_root.iterdir()
+                   if (p / "runs" / run_id / "ledger.jsonl").is_file()]
+        if len(matches) == 1:
+            return matches[0]
+        sid = auto_detect_session_id(base_dir=sessions_root.parent)
+        return next((p for p in matches if p.parent.parent.name == sid), None)
     if use_latest:
         runs = list_runs(sessions_root)
         return runs[0] if runs else None

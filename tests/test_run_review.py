@@ -558,6 +558,24 @@ class ContextAuditTests(unittest.TestCase):
                 )
 
 class RunListTests(unittest.TestCase):
+    def test_explicit_run_id_never_selects_an_unrelated_session_on_collision(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            rid = "run-a1234567"
+            one, two = [
+                _make_run_dir(tmp, sid, rid, [
+                    {"ts": "2026-04-30T10:00:00", "agent": "engineer", "enum": "PASS",
+                     "must_fix": False, "prose_excerpt": "x"}
+                ]) for sid in ("sid-1", "sid-2")
+            ]
+            with patch("harness.session_state.auto_detect_session_id") as detect:
+                for owner in (one, two):
+                    detect.return_value = owner.parent.parent.name
+                    self.assertEqual(find_run_dir(one.parents[2], rid, False), owner)
+                detect.return_value = ""
+                self.assertIsNone(find_run_dir(one.parents[2], rid, False))
+
     def test_list_and_find(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)

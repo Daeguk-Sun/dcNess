@@ -57,10 +57,35 @@ class DailyReviewTest(unittest.TestCase):
 
     def test_table_rules_are_not_private_worker_text(self):
         report = self.root / "worker.md"
-        report.write_text("|---|---|---|\n|고객|회사|주소|\n")
+        report.write_text("|---|---|---|\n|고객|회사|주소|\n| 🔑 | !%#&*$! |\n")
         daily.reject_worker_quotes(self.draft + "\n|---|---|---|", {report})
         with self.assertRaises(ValueError):
             daily.reject_worker_quotes(self.draft + "\n|고객|회사|주소|", {report})
+
+        with self.assertRaises(ValueError):
+            daily.reject_worker_quotes(self.draft + "\n| 🔑 | !%#&*$! |", {report})
+
+    def test_colliding_runs_keep_separate_evidence_and_are_processed_once(self):
+        import shutil
+        other = self.run.parents[2] / "second-session" / "runs" / self.run.name
+        shutil.copytree(self.run, other)
+        review = other / self.prose.name
+        review.write_text("결론: PASS\nMUST FIX: 0\n")
+        self.events[1].update(prose_file=str(review), sha256=daily.digest(review.read_bytes()))
+        (other / self.log.name).write_text("".join(json.dumps(e) + "\n" for e in self.events))
+
+        def check(folder, titles):
+            names = sorted(p.name for p in folder.glob("project-*/run-*"))
+            self.assertEqual(names, ["run-12345678-1", "run-12345678-2"])
+            return self.draft.replace(self.run.name, names[1])
+        self.model.side_effect = check
+        self.go()
+        self.go()
+        self.model.assert_called_once()
+        body = self.publish.call_args.args[1]
+        self.assertIn("결론: PASS", body)
+        self.assertNotIn("결론: FAIL", body)
+        self.assertNotIn("second-session", body)
 
     def test_new_input_only_and_duplicate_across_days(self):
         self.go()
