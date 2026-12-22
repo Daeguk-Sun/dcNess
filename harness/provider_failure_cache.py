@@ -30,7 +30,6 @@ NON_CACHEABLE_CATEGORIES = frozenset(
         "idle_timeout",
         "empty_output",
         "boundary_violation",
-        "tdd_guard",
         "phase_evidence",
         "interrupt",
         "network_transient",

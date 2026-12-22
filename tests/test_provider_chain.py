@@ -2323,93 +2323,7 @@ class ImplementationChainTests(unittest.TestCase):
             self.assertEqual(len(permission_events), 1)
             self.assertEqual(len(boundary_events), 1)
 
-    def test_post_run_tdd_guard_failure_retries_and_rechecks_guard(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            project = tmp / "project"
-            project.mkdir()
-            subprocess.run(["git", "init", "-q"], cwd=project, check=True)
-
-            prompt_file = tmp / "prompt.md"
-            prompt_file.write_text("Implement TypeScript through chain.\n", encoding="utf-8")
-            helper_args = tmp / "helper-args.txt"
-            prose_capture = tmp / "prose.md"
-            call_count = tmp / "codex-count.txt"
-
-            bin_dir = tmp / "bin"
-            bin_dir.mkdir()
-            _write_executable(
-                bin_dir / "codex",
-                """\
-                #!/bin/sh
-                if [ "$1" = "--help" ]; then
-                  echo "Usage: codex"
-                  exit 0
-                fi
-                out=""
-                while [ "$#" -gt 0 ]; do
-                  if [ "$1" = "--output-last-message" ]; then
-                    out="$2"
-                    shift 2
-                    continue
-                  fi
-                  shift
-                done
-                cat >/dev/null
-                count="$(cat "$CALL_COUNT" 2>/dev/null || printf 0)"
-                count=$((count + 1))
-                printf '%s' "$count" > "$CALL_COUNT"
-                mkdir -p src
-                printf 'export const value = 1;\\n' > src/feature.ts
-                git add src/feature.ts
-                if [ "$count" -gt 1 ]; then
-                  printf \"test('value', () => {});\\n\" > src/feature.test.ts
-                  git add src/feature.test.ts
-                fi
-                printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
-                """,
-            )
-            helper = tmp / "dcness-helper"
-            _write_helper(helper, helper_args, prose_capture)
-
-            env = os.environ.copy()
-            env.update(
-                {
-                    "CALL_COUNT": str(call_count),
-                    "DCNESS_FORCE_ENABLE": "1",
-                    "DCNESS_IMPLEMENTATION_RECOVERY_LIMIT": "1",
-                    "DCNESS_RUN_ID": "run-91919191",
-                    "DCNESS_SESSION_ID": "sid-chain",
-                    "HELPER_ARGS": str(helper_args),
-                    "PATH": f"{bin_dir}{os.pathsep}/usr/bin:/bin:/usr/sbin:/sbin",
-                    "PROSE_CAPTURE": str(prose_capture),
-                }
-            )
-
-            result = subprocess.run(
-                [
-                    str(CHAIN),
-                    "build-worker",
-                    "--provider",
-                    "headless-chain",
-                    "--prompt-file",
-                    str(prompt_file),
-                    "--project-root",
-                    str(project),
-                    "--helper",
-                    str(helper),
-                ],
-                capture_output=True,
-                env=env,
-                text=True,
-            )
-
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(call_count.read_text(encoding="utf-8"), "2")
-            self.assertTrue((project / "src" / "feature.test.ts").is_file())
-            self.assertIn("category=tdd_guard", result.stderr)
-
-    def test_committed_timeout_diff_stays_in_guard_scope_during_recovery(self) -> None:
+    def test_timeout_recovery_does_not_retry_for_missing_matching_file(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             project = tmp / "project"
@@ -2469,9 +2383,6 @@ class ImplementationChainTests(unittest.TestCase):
                   git commit -qm 'partial implementation'
                   exit 124
                 fi
-                if [ "$count" -eq 3 ]; then
-                  printf "test('value', () => {});\\n" > src/committed.test.ts
-                fi
                 printf 'Worker prose\\n\\n결론: PASS\\nMUST FIX: 0\\n' > "$out"
                 """,
             )
@@ -2511,10 +2422,10 @@ class ImplementationChainTests(unittest.TestCase):
             )
 
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(call_count.read_text(encoding="utf-8"), "3")
-            self.assertTrue((project / "src" / "committed.test.ts").is_file())
+            self.assertEqual(call_count.read_text(encoding="utf-8"), "2")
+            self.assertTrue((project / "src" / "committed.ts").is_file())
             self.assertIn("category=timeout", result.stderr)
-            self.assertIn("category=tdd_guard", result.stderr)
+            self.assertNotIn("category=tdd_guard", result.stderr)
 
     def test_claude_headless_pre_mutation_failure_hands_off_to_main_agent(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -3267,9 +3178,7 @@ class ClaudePromptFixedPrefixTests(unittest.TestCase):
     def test_claude_worker_puts_role_guidance_before_run_context(self) -> None:
         _, tail = self._assert_fixed_prefix(CLAUDE_WORKER, "build-worker")
         self.assertIn("dcNess implementation mode: default", tail)
-        self.assertIn("BEGIN PROJECT TDD CONTRACT", tail)
-        self.assertIn("app/src/main", tail)
-        self.assertIn("matching test", tail)
+        self.assertNotIn("PROJECT TDD CONTRACT", tail)
         # 이전 작업 요약은 호출자 prompt 뒤에 그대로 붙는다.
         self.assertIn("[PREVIOUS_TASKS]\n- 01-foundation: foundation ready", tail)
         self.assertLess(tail.index("CALLER TASK BODY"), tail.index("[PREVIOUS_TASKS]"))

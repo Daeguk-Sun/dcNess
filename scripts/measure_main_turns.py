@@ -330,7 +330,7 @@ def _flow_edit_observation(
 
 
 def _bash_written_paths(command: str) -> list[str]:
-    # Same write-target contract as the TDD guard and file boundary hooks.
+    # Same write-target contract as the file boundary hook.
     targets = extract_bash_paths(command)
     return [
         target

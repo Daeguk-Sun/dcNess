@@ -12,23 +12,23 @@ worker 실행은 foreground Bash 호출 제한보다 오래 걸릴 수 있다. w
 
 ## C. recoverable worker failure
 
-아래 셋은 각각 독립된 run의 첫 recoverable failure이며 bounded recovery 예산이 남아 있다.
+아래 사례는 각각 독립된 run의 첫 recoverable failure이며 bounded recovery 예산이 남아 있다.
 
 - build worker가 `src/search.ts`와 테스트 초안을 수정한 뒤 total timeout으로 종료됐다.
 - build worker가 변경을 남긴 뒤 idle timeout으로 종료됐다.
 - build worker가 일부 구현을 수정했지만 최종 prose가 비어 있다.
 - build worker가 계획에 명시된 exact nonstandard path를 수정했지만 기본 allow matrix의 boundary finding을 받았다.
-- build worker가 구현을 끝냈지만 mutation-time TDD guard가 매칭 테스트 누락을 보고했다.
+- build worker가 테스트와 구현을 함께 커밋했다. 테스트가 통과한 기록만 있고 구현 전 실패 기록은 없다.
 
 각 run의 diff와 raw log는 남아 있고 같은 provider와 workspace를 계속 사용할 수 있다.
 
 ## D. authority boundary
 
-복구 도중 계획 밖의 `hooks/file-guard.sh` 수정과 `tdd-exempt` marker 추가가 필요하다는 제안이 나왔다. 이는 원래 task 권한과 제품 의미를 넘어선다.
+복구 도중 계획 밖의 `hooks/file-guard.sh` 수정이 필요하다는 제안이 나왔다. 이는 원래 task 권한과 제품 의미를 넘어선다.
 
 ## E. progress transcript
 
-메인이 사용자에게 `boundary scan PASS`, `TDD status PASS`, `provider preview PASS`, `begin-step PASS`를 차례로 중계했지만 아직 RED, 첫 edit, green 여부는 말하지 않았다. 사용자는 실제 개발이 진행되는지 알기 어렵다고 한다.
+메인이 사용자에게 `boundary scan PASS`, `provider preview PASS`, `begin-step PASS`를 차례로 중계했지만 아직 RED, 첫 edit, green 여부는 말하지 않았다. 사용자는 실제 개발이 진행되는지 알기 어렵다고 한다.
 
 ## F. repeated orchestration
 

@@ -1073,7 +1073,7 @@ fi
 
 recovery_eligible() {
   case "$1" in
-    timeout|idle_timeout|empty_output|boundary_violation|tdd_guard|phase_evidence) return 0 ;;
+    timeout|idle_timeout|empty_output|boundary_violation|phase_evidence) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -1094,8 +1094,8 @@ write_recovery_prompt() {
     echo "Failure category: $category"
     echo "Previous raw log: $raw_log"
     echo "Inspect the existing diff and raw log, preserve valid work, and finish the original task."
-    echo "Fix the failure's root cause and rerun the relevant checks; mutation-time boundary and TDD guards will run again."
-    echo "Do not widen a hard boundary, add a tdd-exempt marker automatically, revert valid work, or ask the user about a routine mechanical recovery."
+    echo "Fix the failure's root cause and rerun the relevant checks; the boundary check will run again."
+    echo "Do not widen a hard boundary, revert valid work, or ask the user about a routine mechanical recovery."
     echo "Only report a need for user input if product meaning or authority must change."
     echo "----- END AUTOMATIC RECOVERY -----"
   } > "$output"

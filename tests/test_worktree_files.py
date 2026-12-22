@@ -1,7 +1,7 @@
 """로컬 전용 하네스 파일의 linked worktree 연결 계약.
 
 하네스 파일을 `.git/info/exclude` 로 커밋하지 않는 프로젝트에서 새 linked worktree 가
-main worktree 의 파일을 링크로 받아 생성형 TDD guard·경계 계약이 그대로 동작하는지,
+main worktree 의 파일을 링크로 받아 프로젝트 설정과 경계 계약이 그대로 동작하는지,
 커밋된 프로젝트에는 아무것도 하지 않는지 검증한다.
 """
 from __future__ import annotations
@@ -17,7 +17,6 @@ from pathlib import Path
 from harness import worktree_files
 
 ROOT = Path(__file__).resolve().parents[1]
-TDD_HOOKS = ROOT / "scripts" / "dcness-tdd-hooks"
 HELPER = ROOT / "scripts" / "dcness-helper"
 LOCAL_ONLY = (
     "/CLAUDE.md\n/AGENTS.md\n/.claude/\n/.codex/\n/.dcness/\n/docs/index.md\n"
@@ -39,7 +38,6 @@ def _env() -> dict[str, str]:
     return {
         **os.environ,
         "CLAUDE_PLUGIN_ROOT": str(ROOT),
-        "DCNESS_TDD_PLUGIN_ROOT": str(ROOT),
         "PYTHONPATH": str(ROOT),
     }
 
@@ -64,15 +62,9 @@ class _Repo:
         (self.main / "docs" / "index.md").write_text("# index\n")
         self.base = base
 
-    def ensure_tdd_hooks(self) -> None:
-        subprocess.run(
-            [
-                str(TDD_HOOKS), "ensure", "--platform", "python", "--source-roots", "src",
-                "--project-root", str(self.main), "--targets", "cc",
-                "--plugin-root", str(ROOT),
-            ],
-            check=True, capture_output=True, text=True, timeout=30, env=_env(),
-        )
+    def write_settings(self) -> None:
+        (self.main / ".claude").mkdir(exist_ok=True)
+        (self.main / ".claude/settings.json").write_text("{}")
 
     def commit_all(self) -> None:
         _git(self.main, "add", "-A")
@@ -90,7 +82,7 @@ class _Repo:
 class SyncTests(unittest.TestCase):
     def setUp(self) -> None:
         self.repo = _Repo()
-        self.repo.ensure_tdd_hooks()
+        self.repo.write_settings()
         self.repo.commit_all()
         self.wt = self.repo.add_worktree()
 
@@ -103,8 +95,6 @@ class SyncTests(unittest.TestCase):
         for rel in (
             "CLAUDE.md",
             ".claude/settings.json",
-            ".claude/hooks/dcness-tdd-guard.sh",
-            ".dcness/tdd-hooks.json",
             "docs/index.md",
         ):
             with self.subTest(rel=rel):
@@ -120,27 +110,33 @@ class SyncTests(unittest.TestCase):
         status = _git(self.wt, "status", "--porcelain").stdout
         self.assertEqual(status, "")
 
-    def test_generated_tdd_hook_runs_in_worktree_after_sync(self) -> None:
-        settings = json.loads((self.repo.main / ".claude" / "settings.json").read_text())
-        command = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-        target = self.wt / "src" / "price.py"
-        target.write_text("def price():\n    return 1\n")
-        payload = json.dumps({"tool_name": "Edit", "tool_input": {"file_path": str(target)}})
-
-        def run() -> subprocess.CompletedProcess[str]:
-            return subprocess.run(
-                ["bash", "-c", command], input=payload, cwd=self.wt,
-                capture_output=True, text=True, timeout=20, env=_env(),
-            )
-
-        before = run()
-        self.assertIn("No such file", before.stderr)
-
+    def test_sync_removes_only_dead_guard_links_to_primary_worktree(self) -> None:
+        rel = ".claude/hooks/dcness-tdd-guard.sh"
+        link = self.wt / rel
+        link.parent.mkdir(parents=True)
+        link.symlink_to(self.repo.main / rel)
+        worktree_files.inspect(self.wt)
+        self.assertTrue(link.is_symlink())
         worktree_files.sync(self.wt)
-        after = run()
-        self.assertEqual(after.returncode, 2, after.stderr)
-        self.assertIn("TDD GUARD", after.stderr)
-        self.assertNotIn("No such file", after.stderr)
+        self.assertFalse(link.is_symlink())
+        link.symlink_to(self.repo.base / "unrelated")
+        worktree_files.sync(self.wt)
+        self.assertTrue(link.is_symlink())
+
+    def test_committed_registration_changes_only_in_explicit_update_target(self) -> None:
+        settings = self.repo.main / ".claude/settings.json"
+        command = 'bash "$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.claude/hooks/dcness-tdd-guard.sh"'
+        action = {"type": "command", "command": command, "timeout": 10}
+        settings.write_text(json.dumps({"hooks": {"PreToolUse": [{"hooks": [action]}]}}))
+        _git(self.repo.main, "add", "-f", ".claude/settings.json")
+        _git(self.repo.main, "commit", "-qm", "project settings")
+        wt = self.repo.add_worktree("update")
+        worktree_files.sync(wt)
+        for root in (self.repo.main, wt):
+            self.assertEqual(_git(root, "status", "--porcelain").stdout, "")
+        worktree_files.sync_all(wt)
+        self.assertNotIn("dcness-tdd-guard.sh", (wt / ".claude/settings.json").read_text())
+        self.assertEqual(_git(self.repo.main, "status", "--porcelain").stdout, "")
 
     def test_sync_is_idempotent(self) -> None:
         worktree_files.sync(self.wt)
@@ -177,6 +173,7 @@ class SyncTests(unittest.TestCase):
         (self.repo.main / "app").mkdir()
         (self.repo.main / "app" / ".env").write_text("TOKEN=1\n")
         (self.repo.main / "local.properties").write_text("sdk.dir=/x\n")
+        (self.repo.main / worktree_files.CONFIG_REL).parent.mkdir(exist_ok=True)
         (self.repo.main / worktree_files.CONFIG_REL).write_text(
             json.dumps({"link": ["app/.env"], "copy": ["local.properties"]})
         )
@@ -220,7 +217,7 @@ class CommittedHarnessTests(unittest.TestCase):
     def test_committed_harness_files_are_left_alone(self) -> None:
         repo = _Repo(local_only=False)
         try:
-            repo.ensure_tdd_hooks()
+            repo.write_settings()
             repo.commit_all()
             wt = repo.add_worktree()
             before = {p: p.read_bytes() for p in wt.rglob("*") if p.is_file() and ".git" not in p.parts}
@@ -238,7 +235,7 @@ class CommittedHarnessTests(unittest.TestCase):
 class EntryPointTests(unittest.TestCase):
     def setUp(self) -> None:
         self.repo = _Repo()
-        self.repo.ensure_tdd_hooks()
+        self.repo.write_settings()
         self.repo.commit_all()
 
     def tearDown(self) -> None:
@@ -254,7 +251,7 @@ class EntryPointTests(unittest.TestCase):
             cwd=self.repo.main, check=True, capture_output=True, text=True, env=_env(),
         )
 
-        self.assertTrue((path / ".claude" / "hooks" / "dcness-tdd-guard.sh").is_symlink())
+        self.assertTrue((path / ".claude/settings.json").is_symlink())
 
     def test_init_sync_all_twice_gives_same_result(self) -> None:
         wt = self.repo.add_worktree()
@@ -305,7 +302,7 @@ class InspectTests(unittest.TestCase):
     def test_reports_missing_files_in_linked_worktree(self) -> None:
         repo = _Repo()
         try:
-            repo.ensure_tdd_hooks()
+            repo.write_settings()
             repo.commit_all()
             wt = repo.add_worktree()
 
@@ -322,7 +319,7 @@ class InspectTests(unittest.TestCase):
 class StatusTests(unittest.TestCase):
     def setUp(self) -> None:
         self.repo = _Repo()
-        self.repo.ensure_tdd_hooks()
+        self.repo.write_settings()
         self.repo.commit_all()
 
     def tearDown(self) -> None:
@@ -355,15 +352,6 @@ class StatusTests(unittest.TestCase):
         shutil.copyfile(ROOT / "scripts" / "hooks" / "post-checkout", hook)
         hook.chmod(0o755)
         self.assertEqual(self._check(self.repo.main)["status"], "PASS")
-
-    def test_generated_tdd_hooks_do_not_require_commit_when_linked(self) -> None:
-        from harness.tdd_hooks import generated_files_git_state
-
-        wt = self.repo.add_worktree()
-        worktree_files.sync(wt)
-
-        state = generated_files_git_state(wt)
-        self.assertFalse(state["generated_files_commit_required"], state)
 
 
 if __name__ == "__main__":

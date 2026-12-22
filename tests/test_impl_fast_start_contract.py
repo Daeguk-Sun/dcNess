@@ -171,7 +171,6 @@ class ImplFastStartContractTests(unittest.TestCase):
                 patch(
                     "harness.boundary_suggestions.collect_boundary_suggestions"
                 ) as boundary_scan,
-                patch("harness.tdd_hooks.inspect_installation") as tdd_scan,
             ):
                 for _ in range(2):
                     self.assertIsNone(
@@ -184,7 +183,6 @@ class ImplFastStartContractTests(unittest.TestCase):
                     )
 
             boundary_scan.assert_not_called()
-            tdd_scan.assert_not_called()
 
     def test_task_scope_is_reused_as_mutation_time_authority(self) -> None:
         source = self.read("harness/agent_boundary.py")
@@ -276,15 +274,15 @@ class ImplFastStartContractTests(unittest.TestCase):
             )
         )
 
-    def test_headless_workers_receive_canonical_phase_and_tdd_contracts(self) -> None:
+    def test_headless_workers_receive_canonical_phase_contract_only(self) -> None:
         for wrapper in (
             self.read("scripts/dcness-codex-worker"),
             self.read("scripts/dcness-claude-worker"),
         ):
             with self.subTest(wrapper=wrapper[:40]):
                 self.assertIn("CANONICAL_RUN_DIR", wrapper)
-                self.assertIn("TDD_PROMPT_GUIDANCE", wrapper)
-                self.assertIn("PROJECT TDD CONTRACT", wrapper)
+                self.assertNotIn("TDD_PROMPT_GUIDANCE", wrapper)
+                self.assertNotIn("PROJECT TDD CONTRACT", wrapper)
                 self.assertIn("build-test.md", wrapper)
                 self.assertIn("phase_evidence", wrapper)
 

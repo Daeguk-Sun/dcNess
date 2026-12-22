@@ -12,8 +12,7 @@
 
 ## 먼저 볼 파일
 
-- [test_hooks.py](test_hooks.py), [test_tdd_guard.py](test_tdd_guard.py),
-  [test_generated_tdd_hooks.py](test_generated_tdd_hooks.py): hook과 TDD guard.
+- [test_hooks.py](test_hooks.py), [test_tdd_retirement.py](test_tdd_retirement.py): 훅과 이전 설치본 정리.
 - [test_agent_boundary.py](test_agent_boundary.py), [test_agent_routing.py](test_agent_routing.py):
   agent 권한 경계와 routing 판정.
 - [test_signal_io.py](test_signal_io.py), [test_run_review.py](test_run_review.py):

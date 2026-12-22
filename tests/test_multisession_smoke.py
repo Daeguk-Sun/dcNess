@@ -171,7 +171,7 @@ class BashPipelineSmokeTests(unittest.TestCase):
         self.assertIn("[dcness 활성 확인]", ctx)
         self.assertIn("catastrophic-gate", ctx)
         self.assertIn("file-guard", ctx)
-        self.assertIn("tdd-guard", ctx)
+        self.assertNotIn("tdd-guard", ctx)
         self.assertNotIn("stop-end-run", ctx)
         self.assertIn("docs/index.md", ctx)
         self.assertIn("docs/index.md` 가 없으므로", ctx)

@@ -27,8 +27,8 @@
   [wave_board.py](wave_board.py): 병렬 작업과 merge 순서 보호.
 - [context_docs.py](context_docs.py): 활성 프로젝트 `CLAUDE.md` seed, migration, audit helper.
 - [efficiency/](efficiency/): 세션 토큰·캐시·비용 read-only 분석.
-- [tdd_hooks.py](tdd_hooks.py), [guard_core.py](guard_core.py),
-  [guard_telemetry.py](guard_telemetry.py): TDD guard 실행, guard 공통 판정 계약, guard 실행 기록.
+- [guard_core.py](guard_core.py),
+  [guard_telemetry.py](guard_telemetry.py): guard 공통 판정 계약, guard 실행 기록.
 - [ledger.py](ledger.py), [run_review.py](run_review.py), [chain_view.py](chain_view.py):
   step/run 기록 원장과 그 기록을 읽는 `/run-review`·run-chain 진단.
 - [product_journey.py](product_journey.py), [epic_outcome.py](epic_outcome.py):
@@ -53,7 +53,6 @@ flowchart LR
   hooksdir["hooks/*.sh"] --> hooks_py["hooks.py"]
   wrappers["scripts/dcness-*"] --> state["session_state.py"]
   hooks_py --> boundary["agent_boundary.py"]
-  hooks_py --> tdd["tdd_hooks.py"]
   state <--> cli["session_state_cli.py"]
   hooks_py --> state
   state <--> ledger["ledger.py"]
