@@ -529,7 +529,7 @@ class SessionCliLifecycleContractTests(unittest.TestCase):
         self.assertEqual(rc, 0, stderr.getvalue())
         self.assertNotIn("--acceptance-required", stderr.getvalue())
 
-    def test_finalize_run_emits_status_persists_snapshot_and_chains_review(self) -> None:
+    def test_finalize_run_emits_status_persists_snapshot_without_generating_a_review(self) -> None:
         source = self._complete("impl-validator", 'MUST FIX 없음\n\n결론: PASS\nMUST FIX: 0\n')
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             self.assertEqual(
@@ -544,31 +544,23 @@ class SessionCliLifecycleContractTests(unittest.TestCase):
                 0,
             )
 
-        def fake_review(argv: list[str]) -> int:
-            self.assertEqual(argv[:2], ["--run-id", self.rid])
-            print('review complete\n\n결론: PASS\nMUST FIX: 0\n')
-            return 0
-
         stdout = StringIO()
         stderr = StringIO()
-        with patch("harness.run_review.main", side_effect=fake_review), redirect_stdout(
-            stdout
-        ), redirect_stderr(stderr):
+        with redirect_stdout(stdout), redirect_stderr(stderr):
             rc = finalize._cli_finalize_run(
                 SimpleNamespace(expected_steps=2, auto_review=True)
             )
 
         self.assertEqual(rc, 0)
-        status_text = stdout.getvalue().split("\n\n--- /run-review", 1)[0]
-        status = json.loads(status_text)
+        status = json.loads(stdout.getvalue())
         self.assertEqual(status["step_count"], 1)
         self.assertFalse(status["has_must_fix"])
         self.assertIn("STEP COUNT WARN", stderr.getvalue())
-        self.assertIn("[REVIEW_READY]", stderr.getvalue())
+        self.assertNotIn("[REVIEW_READY]", stderr.getvalue())
         slot = session_state.read_live(self.sid)["active_runs"][self.rid]
         self.assertIsNotNone(slot["finalized_at"])
         review = session_state.run_dir(self.sid, self.rid) / "review.md"
-        self.assertIn("review complete", review.read_text(encoding="utf-8"))
+        self.assertFalse(review.exists())
 
     @patch.dict(
         os.environ,

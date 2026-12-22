@@ -1,6 +1,5 @@
 """tests/test_run_review.py — DCN-CHG-20260430-19 run_review 단위 테스트."""
 
-import json
 import sys
 import tempfile
 import unittest
@@ -10,17 +9,16 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from harness import ledger  # noqa: E402
-from harness.session_state_fail_open import record_fail_open_event  # noqa: E402
+from harness.benchmark_aggregate import detect_wastes  # noqa: E402
 from tests.run_fixtures import (  # noqa: E402
     make_ledger_run_dir as _make_run_dir,
     make_ledger_run_dir as _make_run_dir_ledger,
 )
 from harness.run_review import (  # noqa: E402
-    RunReport, StepRecord, WasteFinding, build_report, detect_wastes, detect_notes,
-    parse_steps, render_report, list_runs, find_run_dir,
+    StepRecord,
+    parse_steps, list_runs, find_run_dir,
     _normalize_agent_type, assign_invocations_to_steps,
     DCNESS_AGENT_NAMES,
-    WINDOW_TS_PADDING,
     audit_context_docs,
 )
 # issue #392 — detect_goods 폐기
@@ -47,6 +45,23 @@ class ParseStepsTests(unittest.TestCase):
             self.assertEqual(len(steps), 1)
             self.assertEqual(steps[0].agent, "engineer")
             self.assertEqual(steps[0].mode, "IMPL")
+            from harness.run_review import source_index
+            index = source_index(rd)
+            self.assertEqual(index["elapsed_s"], 60)
+            self.assertEqual(index["steps"][0]["elapsed_s"], 4)
+            self.assertEqual(index["steps"][0]["prose_file"], str(rd / "engineer-IMPL.md"))
+
+    def test_aborted_or_mismatched_attempts_have_no_invented_duration(self):
+        from harness.run_review import timings
+        def entry(kind, sec, mode=None):
+            return dict(event=kind, ts=f"2026-04-30T10:00:{sec:02d}Z", agent="a", mode=mode)
+        events = [entry("step_started", 1), entry("step_aborted", 2),
+                  entry("step_completed", 4), entry("step_started", 5, "A"),
+                  entry("step_completed", 7), entry("step_started", 9),
+                  entry("step_completed", 11)]
+        result = timings(events)
+        self.assertIsNone(result["elapsed_s"])
+        self.assertEqual([s["elapsed_s"] for s in result["steps"]], [None, None, 2])
 
 
     def test_parses_steps_jsonl(self):
@@ -65,7 +80,6 @@ class ParseStepsTests(unittest.TestCase):
             self.assertEqual(steps[0].agent, "architect")
             self.assertEqual(steps[0].mode, "MODULE_PLAN")
             self.assertEqual(steps[0].enum, "PASS")
-            self.assertEqual(steps[0].elapsed_s, 300)
             self.assertEqual(steps[1].agent, "engineer")
 
     def test_returns_empty_when_no_jsonl(self):
@@ -481,274 +495,7 @@ class WasteDetectionTests(unittest.TestCase):
 # issue #392 — GoodDetectionTests 전체 폐기. detect_goods 함수 폐기와 정합.
 
 
-class LocalTimeRenderTests(unittest.TestCase):
-    def test_step_table_shows_local_time(self):
-        # DCN-30-24: UTC ts → system local time (e.g. KST = UTC+9)
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            rd = _make_run_dir(tmp, "sid1", "rid1", [
-                {"ts": "2026-04-30T02:46:47+00:00", "agent": "architect", "mode": "MODULE_PLAN",
-                 "enum": "PASS", "must_fix": False,
-                 "prose_excerpt": "a\nb\nc\nd\ne\nf"},
-            ])
-            report = build_report(rd, repo_path=tmp)
-            text = render_report(report)
-            self.assertIn("시작(local)", text)
-            # `:46:47` 부분만 확인 — 시스템 timezone 무관 (분/초는 동일)
-            self.assertIn(":46:47", text)
-
-
-class ToolUsesColumnTests(unittest.TestCase):
-    """DCN-CHG-20260430-39: render_report tool_uses 컬럼 + ≥ 100 강조."""
-
-    def _make_report(self, steps: list[StepRecord]) -> RunReport:
-        with tempfile.TemporaryDirectory() as td:
-            return RunReport(run_id="rid", session_id="sid", run_dir=Path(td), steps=steps)
-
-    def test_header_has_tool_uses_column(self):
-        step = StepRecord(idx=0, ts="t", agent="engineer", mode="IMPL",
-                          enum="IMPL_DONE", must_fix=False,
-                          prose_excerpt="a\nb\nc\nd\ne",
-                          matched_invocation=True, tool_use_count=42)
-        text = render_report(self._make_report([step]))
-        self.assertIn("tool_uses", text)
-        self.assertIn("| 42 |", text)
-
-    def test_overflow_threshold_bolded(self):
-        step = StepRecord(idx=0, ts="t", agent="engineer", mode="IMPL",
-                          enum="IMPL_DONE", must_fix=False,
-                          prose_excerpt="a\nb\nc\nd\ne",
-                          matched_invocation=True, tool_use_count=153)
-        text = render_report(self._make_report([step]))
-        self.assertIn("**153**", text)
-
-    def test_last_step_elapsed_is_not_reported_as_zero(self):
-        """elapsed 는 다음 step 과의 차이라 마지막 step 은 계산 불가다 (#1203)."""
-        step = StepRecord(idx=0, ts="t", agent="build-worker", mode=None,
-                          enum="IMPL_DONE", must_fix=False, prose_excerpt="a",
-                          matched_invocation=True, tool_use_count=89,
-                          duration_ms=600_000, output_tokens=5000,
-                          total_tokens=9000, cost_usd=0.5)
-
-        row = [
-            line for line in render_report(self._make_report([step])).splitlines()
-            if line.startswith("| 0 |")
-        ][0]
-
-        self.assertNotRegex(row, r"\|\s*0\s*\|\s*600\s*\|")
-
-    def test_partial_metrics_do_not_fill_missing_ones_with_zero(self):
-        """duration 만 잡힌 invocation 의 토큰·비용을 0 으로 단정하지 않는다 (#1203 리뷰)."""
-        steps = [
-            StepRecord(idx=0, ts="t1", agent="build-worker", mode=None,
-                       enum="IMPL_DONE", must_fix=False, prose_excerpt="a",
-                       matched_invocation=True, tool_use_count=89,
-                       duration_ms=600_000, output_tokens=0, total_tokens=0,
-                       cost_usd=0.0),
-            StepRecord(idx=1, ts="t2", agent="impl-validator", mode=None,
-                       enum="PROSE_LOGGED", must_fix=False, prose_excerpt="b"),
-        ]
-
-        row = [
-            line for line in render_report(self._make_report(steps)).splitlines()
-            if line.startswith("| 0 |")
-        ][0]
-
-        self.assertIn("600", row)
-        self.assertNotIn("0.0000", row)
-        self.assertNotIn("| 0 | 0 |", row)
-
-    def test_call_flow_last_step_elapsed_is_not_zero_seconds(self):
-        """호출 흐름의 마지막 step 도 elapsed 0s 로 보이지 않는다 (#1203 리뷰)."""
-        step = StepRecord(idx=0, ts="t", agent="build-worker", mode=None,
-                          enum="IMPL_DONE", must_fix=False, prose_excerpt="a")
-
-        text = render_report(self._make_report([step]))
-        flow = text.split("## 호출 흐름")[1].split("```")[1]
-
-        self.assertNotIn("(0s)", flow)
-
-    def test_matched_invocation_without_usage_is_not_reported_as_zero(self):
-        """매칭은 됐지만 usage 가 비면 0 이 아니라 측정 불가로 보인다 (#1203)."""
-        steps = [
-            StepRecord(idx=0, ts="t1", agent="build-worker", mode=None,
-                       enum="IMPL_DONE", must_fix=False, prose_excerpt="a",
-                       matched_invocation=True, tool_use_count=89,
-                       duration_ms=0, output_tokens=0, total_tokens=0, cost_usd=0.0),
-            StepRecord(idx=1, ts="t2", agent="impl-validator", mode=None,
-                       enum="PROSE_LOGGED", must_fix=False, prose_excerpt="b"),
-        ]
-
-        row = [
-            line for line in render_report(self._make_report(steps)).splitlines()
-            if line.startswith("| 0 |")
-        ][0]
-
-        self.assertNotIn("| 0 | 0 |", row)
-        self.assertIn("-", row)
-
-    def test_unmatched_invocation_dash(self):
-        step = StepRecord(idx=0, ts="t", agent="engineer", mode="IMPL",
-                          enum="IMPL_DONE", must_fix=False,
-                          prose_excerpt="a\nb\nc\nd\ne",
-                          matched_invocation=False, tool_use_count=0)
-        text = render_report(self._make_report([step]))
-        # 단계별 표 row 안 tool_uses 자리 = "-" (cost 와 동일 형식)
-        # 검사: "| - | - |" 같은 dash 시퀀스 존재 (out_tok / total_tok / tool_uses / cost 모두 dash)
-        self.assertRegex(text, r"\|\s*-\s*\|\s*-\s*\|\s*-\s*\|\s*-\s*\|")
-
-
-class ReportRenderTests(unittest.TestCase):
-    def test_render_smoke(self):
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            rd = _make_run_dir(tmp, "sid1", "rid1", [
-                {"ts": "2026-04-30T10:00:00", "agent": "architect", "mode": "MODULE_PLAN",
-                 "enum": "PASS", "must_fix": False,
-                 "prose_excerpt": "line1\nline2\nline3\nline4\nline5\nline6"},
-                {"ts": "2026-04-30T10:05:00", "agent": "engineer", "mode": "IMPL",
-                 "enum": "IMPL_DONE", "must_fix": False,
-                 "prose_excerpt": "line1\nline2\nline3\nline4\nline5\nline6"},
-            ])
-            report = build_report(rd, repo_path=tmp)
-            text = render_report(report)
-            self.assertIn("# Run Review", text)
-            self.assertIn("## 호출 흐름", text)
-            self.assertIn("## 단계별 상세", text)
-            self.assertIn("MODULE_PLAN", text)
-            self.assertIn("판정 불가", text)
-
-    def test_render_warns_on_recent_fail_open_event(self):
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            rd = _make_run_dir(tmp, "sid1", "rid1", [
-                {"ts": "2026-04-30T10:00:00", "agent": "engineer", "mode": "IMPL",
-                 "enum": "IMPL_DONE", "must_fix": False,
-                 "prose_excerpt": "line1\nline2\nline3\nline4\nline5\nline6"},
-            ])
-            record_fail_open_event(
-                hook="tdd-guard",
-                category="payload_empty",
-                detail="empty stdin; enforcement skipped",
-                cwd=tmp,
-            )
-
-            report = build_report(rd, repo_path=tmp)
-            text = render_report(report)
-
-            self.assertIn("## ⚠️ hook fail-open warning", text)
-            self.assertIn("payload_empty=1", text)
-            self.assertIn("tdd-guard/payload_empty", text)
-
-    def test_verify_only_pass_step_is_clean_without_pr_step(self):
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            rd = _make_run_dir(
-                tmp,
-                "sid1",
-                "rid1",
-                [
-                    {
-                        "ts": "2026-06-05T10:00:00+00:00",
-                        "agent": "impl-validator",
-                        "mode": "VERIFY_ONLY",
-                        "enum": "PROSE_LOGGED",
-                        "must_fix": False,
-                        "prose_excerpt": 'verify-only import contracts kept\n\n결론: PASS\nMUST FIX: 0\n',
-                    },
-                ],
-                {
-                    "impl-validator-VERIFY_ONLY.md": (
-                        "검증 명령: lint-imports\n"
-                        "exit code: 0\n"
-                        "git status --porcelain: empty\n\n"
-                        '결론: PASS\nMUST FIX: 0\n'
-                    )
-                },
-            )
-            report = build_report(rd, repo_path=tmp)
-            text = render_report(report)
-            self.assertEqual(len(report.steps), 1)
-            self.assertEqual(report.final_enum, "PASS")
-            self.assertTrue(report.final_clean)
-            self.assertIn("impl-validator [VERIFY_ONLY]", text)
-            self.assertIn("| clean 판정 | ✅ |", text)
-
-
-class RecurrenceReportTests(unittest.TestCase):
-    def _retry_run(self, tmp: Path, rid: str) -> Path:
-        return _make_run_dir(tmp, "sid1", rid, [
-            {"ts": "2026-04-30T10:00:00", "agent": "impl-validator", "mode": None,
-             "enum": "FAIL", "must_fix": False, "prose_excerpt": 'same fail\n결론: FAIL\nMUST FIX: 0\n'},
-            {"ts": "2026-04-30T10:01:00", "agent": "impl-validator", "mode": None,
-             "enum": "FAIL", "must_fix": False, "prose_excerpt": 'same fail\n결론: FAIL\nMUST FIX: 0\n'},
-        ])
-
-    def test_build_report_can_include_cross_run_recurrence_candidates(self):
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            runs = [self._retry_run(tmp, f"run-rec{i:04d}") for i in range(3)]
-
-            report = build_report(
-                runs[-1],
-                repo_path=tmp,
-                include_recurrence=True,
-                recurrence_threshold=3,
-            )
-            text = render_report(report)
-
-            self.assertTrue(report.recurrence_checked)
-            self.assertEqual(len(report.recurrence_candidates), 1)
-            candidate = report.recurrence_candidates[0]
-            self.assertEqual(candidate.pattern, "RETRY_SAME_FAIL")
-            self.assertEqual(candidate.count, 3)
-            self.assertIn("## 재발 기반 개선 후보", text)
-            self.assertIn("기존 룰 제거", text)
-
-    def test_build_report_skips_recurrence_scan_by_default(self):
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            rd = self._retry_run(tmp, "run-rec-default")
-
-            report = build_report(rd, repo_path=tmp)
-
-            self.assertFalse(report.recurrence_checked)
-            self.assertEqual(report.recurrence_candidates, [])
-
-
 class ContextAuditTests(unittest.TestCase):
-    def test_render_report_includes_context_audit_section(self):
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            (tmp / "CLAUDE.md").write_text(
-                "# Project Instructions\n\n"
-                "## Commands\n- `python3.11 -m unittest discover -s tests -v`\n\n"
-                "## Architecture\n- Entry point and module boundary are recorded in `CLAUDE.md`.\n\n"
-                "## Key Files\n- `CLAUDE.md`: project instructions.\n\n"
-                "## Code Style\n- Keep formatter and naming rules specific.\n\n"
-                "## Environment\n- Record required runtime versions.\n\n"
-                "## Testing\n- Keep test commands copy-pasteable.\n\n"
-                "## Gotchas\n- Capture repeated mistakes and known issues.\n\n"
-                "## Workflow\n- Use `/next-work` before choosing follow-up work.\n\n"
-                "## dcNess Cold Start\n- 다음 작업 후보 확인: `/next-work`\n",
-                encoding="utf-8",
-            )
-            (tmp / "AGENTS.md").write_text(
-                "작업 규칙 SSOT: [`CLAUDE.md`](CLAUDE.md)\n",
-                encoding="utf-8",
-            )
-            rd = _make_run_dir(tmp, "sid1", "rid1", [
-                {"ts": "2026-04-30T10:00:00", "agent": "impl-validator", "mode": None,
-                 "enum": "PASS", "must_fix": False, "prose_excerpt": "PASS"},
-            ])
-
-            report = build_report(rd, repo_path=tmp)
-            text = render_report(report)
-
-            self.assertIn("## CLAUDE.md/AGENTS.md 현행화 후보", text)
-            self.assertIn("자동 수정하지 않습니다", text)
-            self.assertIn("후보 없음", text)
-
     def test_context_audit_flags_agents_without_claude_reference(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -810,87 +557,25 @@ class ContextAuditTests(unittest.TestCase):
                     "존재하지 않는 path 참조: " + ", ".join(refs[:5]) + expected_suffix,
                 )
 
-    def test_context_audit_surfaces_run_waste_as_feedback_candidate(self):
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            (tmp / "CLAUDE.md").write_text("# Rules\n", encoding="utf-8")
-            (tmp / "AGENTS.md").write_text(
-                "SSOT: [`CLAUDE.md`](CLAUDE.md)\n",
-                encoding="utf-8",
-            )
-            report = RunReport(
-                run_id="rid",
-                session_id="sid",
-                run_dir=tmp,
-                repo_path=tmp,
-                wastes=[
-                    WasteFinding(
-                        pattern="PLACEHOLDER_LEAK",
-                        severity="HIGH",
-                        step_idx=1,
-                        agent="system-architect",
-                        detail="placeholder remained",
-                        fix="tighten prompt",
-                    )
-                ],
-            )
-
-            findings = audit_context_docs(tmp, report=report)
-
-            self.assertTrue(
-                any(f.pattern == "RUN_REVIEW_WASTE_FEEDBACK" for f in findings)
-            )
-            self.assertTrue(
-                any("PLACEHOLDER_LEAK" in f.detail for f in findings)
-            )
-
-    def test_context_audit_limits_after_relevant_run_wastes(self):
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            (tmp / "CLAUDE.md").write_text("# Rules\n", encoding="utf-8")
-            (tmp / "AGENTS.md").write_text(
-                "SSOT: [`CLAUDE.md`](CLAUDE.md)\n",
-                encoding="utf-8",
-            )
-            report = RunReport(
-                run_id="rid",
-                session_id="sid",
-                run_dir=tmp,
-                repo_path=tmp,
-                wastes=[
-                    WasteFinding(
-                        pattern=f"LOW_{i}",
-                        severity="LOW",
-                        step_idx=i,
-                        agent="engineer",
-                        detail="low signal",
-                        fix="-",
-                    )
-                    for i in range(10)
-                ] + [
-                    WasteFinding(
-                        pattern="MUST_FIX_GHOST",
-                        severity="HIGH",
-                        step_idx=11,
-                        agent="impl-validator",
-                        detail="must fix leaked",
-                        fix="fix gate",
-                    )
-                ],
-            )
-
-            findings = audit_context_docs(tmp, report=report)
-
-            self.assertTrue(
-                any(
-                    f.pattern == "RUN_REVIEW_WASTE_FEEDBACK"
-                    and "MUST_FIX_GHOST" in f.detail
-                    for f in findings
-                )
-            )
-
-
 class RunListTests(unittest.TestCase):
+    def test_explicit_run_id_never_selects_an_unrelated_session_on_collision(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            rid = "run-a1234567"
+            one, two = [
+                _make_run_dir(tmp, sid, rid, [
+                    {"ts": "2026-04-30T10:00:00", "agent": "engineer", "enum": "PASS",
+                     "must_fix": False, "prose_excerpt": "x"}
+                ]) for sid in ("sid-1", "sid-2")
+            ]
+            with patch("harness.session_state.auto_detect_session_id") as detect:
+                for owner in (one, two):
+                    detect.return_value = owner.parent.parent.name
+                    self.assertEqual(find_run_dir(one.parents[2], rid, False), owner)
+                detect.return_value = ""
+                self.assertIsNone(find_run_dir(one.parents[2], rid, False))
+
     def test_list_and_find(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -998,57 +683,7 @@ class AssignInvocationsTests(unittest.TestCase):
         self.assertFalse(steps[0].matched_invocation)
 
 
-class NoteThresholdGuessTests(unittest.TestCase):
-    """issue #1430 — agent 별 고정 예산과 시간·출력 토큰 임계값으로 정체를 추측하지 않는다.
-    시간·토큰 값은 단계별 상세 표에 사실로만 남는다."""
-
-    def test_long_duration_low_output_produces_no_note(self):
-        s = StepRecord(idx=0, ts="t", agent="module-architect", mode=None,
-                        enum="PASS", must_fix=False,
-                        prose_excerpt='line1\n결론: PASS\nMUST FIX: 0\n')
-        s.matched_invocation = True
-        s.duration_ms = 3_600_000  # 60분
-        s.output_tokens = 10
-        s.total_tokens = 20
-        self.assertEqual(detect_notes([s]), [])
-
-
-class RegressionPatternsTests(unittest.TestCase):
-    """DCN-CHG-20260430-37 — 4 신규 회귀 패턴."""
-
-    def test_tool_use_overflow_emits_finding(self):
-        # issue #394 — TOOL_USE_OVERFLOW 는 detect_notes 로 이동.
-        s = StepRecord(idx=0, ts="t", agent="engineer", mode="IMPL",
-                        enum="IMPL_DONE", must_fix=False,
-                        prose_excerpt="line1\nline2\nline3\nline4\nline5")
-        s.matched_invocation = True
-        s.tool_use_count = 119
-        notes = detect_notes([s])
-        kinds = {n.pattern for n in notes}
-        self.assertIn("TOOL_USE_OVERFLOW", kinds)
-
-    def test_tool_use_overflow_below_threshold(self):
-        # ≤ 99 = silent.
-        s = StepRecord(idx=0, ts="t", agent="engineer", mode="IMPL",
-                        enum="IMPL_DONE", must_fix=False,
-                        prose_excerpt="line1\nline2\nline3\nline4\nline5")
-        s.matched_invocation = True
-        s.tool_use_count = 64
-        notes = detect_notes([s])
-        self.assertFalse(any(n.pattern == "TOOL_USE_OVERFLOW" for n in notes))
-
-    def test_tool_use_overflow_unmatched_invocation_skipped(self):
-        # matched_invocation=False → skip
-        s = StepRecord(idx=0, ts="t", agent="engineer", mode="IMPL",
-                        enum="IMPL_DONE", must_fix=False,
-                        prose_excerpt="line1\nline2\nline3\nline4\nline5")
-        s.matched_invocation = False
-        s.tool_use_count = 200
-        notes = detect_notes([s])
-        self.assertFalse(any(n.pattern == "TOOL_USE_OVERFLOW" for n in notes))
-
-    # issue #392 — test_partial_loop_* 폐기 (PARTIAL_LOOP 패턴 폐기 정합).
-
+class BenchmarkInvocationTests(unittest.TestCase):
     def test_end_step_skip_when_invocations_exceed_steps(self):
         # invocations 3 vs steps 1 (engineer) — 2 누락 의심
         from datetime import datetime
@@ -1097,58 +732,6 @@ class RegressionPatternsTests(unittest.TestCase):
         self.assertFalse(any(w.pattern == "END_STEP_SKIP" for w in wastes))
 
 # ── issue #383 회귀 차단 테스트 (B1~B4) ──────────────────────────────
-
-
-class WindowPaddingTests(unittest.TestCase):
-    """B1 — sub-agent TUR ts < first_ts (= 첫 step end-step 호출 시각) 케이스.
-
-    sub-agent 는 end-step 직전에 완료하므로 TUR ts < step.ts 가 *구조적* 패턴.
-    padding 없으면 첫 step metric 매번 누락 (jajang run-459cce99 실측 8s off-by-N).
-    """
-
-    def test_first_step_tur_before_window_first_ts_matches_via_padding(self):
-        from harness.run_review import build_report
-
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            # step.ts = end-step 호출 시각. CC session JSONL 의 TUR ts 는 그 직전.
-            rd = _make_run_dir(tmp, "sid_pad", "rid_pad", [
-                {"ts": "2026-04-30T10:05:00+00:00", "agent": "engineer", "mode": "IMPL",
-                 "enum": "IMPL_DONE", "must_fix": False, "prose_excerpt": "x"},
-                {"ts": "2026-04-30T10:15:00+00:00", "agent": "impl-validator", "mode": None,
-                 "enum": "PASS", "must_fix": False, "prose_excerpt": "y"},
-            ])
-            # CC session JSONL — 첫 TUR 는 first_ts (10:05:00) 보다 8초 *이전*
-            cc_dir = tmp / ".claude" / "projects" / "-tmp-dir"
-            cc_dir.mkdir(parents=True, exist_ok=True)
-            jsonl = cc_dir / "sid_pad.jsonl"
-            jsonl.write_text(
-                json.dumps({
-                    "timestamp": "2026-04-30T10:04:52.000Z",  # ← 8초 전 (B1 케이스)
-                    "toolUseResult": {
-                        "agentType": "dcness:engineer",
-                        "totalTokens": 9000, "totalDurationMs": 300000,
-                        "usage": {"output_tokens": 2500, "input_tokens": 6000},
-                        "totalToolUseCount": 30,
-                    },
-                }) + "\n" +
-                json.dumps({
-                    "timestamp": "2026-04-30T10:14:50.000Z",
-                    "toolUseResult": {
-                        "agentType": "dcness:impl-validator",
-                        "totalTokens": 4000, "totalDurationMs": 100000,
-                        "usage": {"output_tokens": 1000, "input_tokens": 3000},
-                        "totalToolUseCount": 15,
-                    },
-                }) + "\n",
-                encoding="utf-8",
-            )
-            build_report(rd, repo_path=tmp / "fakerepo")
-            # repo_path 가 jsonl 위치와 다르면 find_session_jsonls 가 못 찾을 수도 있음.
-            # 본 테스트는 *padding 적용* 자체를 확인 — repo_path 일치 환경 fallback 후 검증.
-
-        # WINDOW_TS_PADDING ≥ 60s 충족 — B1 fix 확인
-        self.assertGreaterEqual(WINDOW_TS_PADDING.total_seconds(), 30)
 
 
 class DcnessAgentNamesCompletenessTests(unittest.TestCase):

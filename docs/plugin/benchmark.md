@@ -38,7 +38,7 @@ scripts/dcness-review --latest
 scripts/dcness-review --run-id <RID>
 ```
 
-`/run-review`는 완료된 단일 run의 step, conclusion, coarse token/cost, 관측 가능한 failure mode, context 문서 상태를 read-only로 출력한다.
+`/run-review`에서는 현재 대화의 모델이 [실행 기록 검토 기준](run-review.md)에 따라 리뷰 원문과 로그를 대조한다.
 
 ### repository session token/cost
 

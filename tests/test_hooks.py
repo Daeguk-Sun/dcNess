@@ -343,7 +343,7 @@ class RunCompletionTests(unittest.TestCase):
             self.assertEqual(len(ledger.read_step_completed(self.sid, self.rid)), 4)
             from harness.run_review import list_runs
             completed = run_dir(self.sid, self.rid)
-            self.assertTrue((completed / "review.md").exists())
+            self.assertFalse((completed / "review.md").exists())
             self.assertIn(completed, list_runs(completed.parents[2]))
 
 

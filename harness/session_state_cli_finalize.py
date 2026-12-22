@@ -370,45 +370,6 @@ def _cli_finalize_run(args: Any) -> int:
     except Exception:  # nosec B110
         pass
 
-    # DCN-CHG-20260430-29: --auto-review flag — in-process /run-review chained.
-    # 메인 Claude 가 finalize-run 호출만 하면 review 자동 piggy-back. 의도적 skip 불가.
-    # SessionEnd 훅 reject (cross-session run false positive 우려).
-    if getattr(args, "auto_review", False):
-        print()
-        print("--- /run-review (auto) ---")
-        try:
-            import io
-            from harness import run_review as _rv  # lazy import (test mock 용이)
-            _buf = io.StringIO()
-            _old_stdout = sys.stdout
-            sys.stdout = _buf
-            try:
-                _rv.main(["--run-id", rid, "--repo", str(Path.cwd())])
-            except SystemExit:
-                pass
-            finally:
-                sys.stdout = _old_stdout
-            review_text = _buf.getvalue()
-            if review_text:
-                print(review_text)
-                try:
-                    review_path = run_dir(sid, rid) / "review.md"
-                    review_path.write_text(review_text, encoding="utf-8")
-                    print(
-                        f"[REVIEW_READY] {review_path} — 위 리뷰를 세션에 그대로 출력할 것 (loop-procedure.md 의 Step 8 review 결과 인지)",
-                        file=sys.stderr,
-                    )
-                except Exception:  # nosec B110
-                    pass
-        except Exception as exc:
-            print(
-                f"[session_state] AUTO_REVIEW_FAIL — {type(exc).__name__}: {exc}. "
-                f"수동 `dcness-review --run-id {rid}` 1회 재시도 권장.",
-                file=sys.stderr,
-            )
-
-    # 자동 평가/학습 누적은 baseline noise가 커 저장하지 않는다.
-
     _record_design_run_if_applicable(sid, rid)
 
     return 0

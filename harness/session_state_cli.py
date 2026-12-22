@@ -175,12 +175,11 @@ def _cli_end_run(args: Any) -> int:
         _slot = _active.get(rid, {}) if isinstance(_active, dict) else {}
         if not _slot.get("finalized_at"):
             print(
-                "[session_state] finalize-run 미호출 감지 — auto-running finalize-run --auto-review",
+                "[session_state] finalize-run 미호출 감지 — auto-running finalize-run",
                 file=sys.stderr,
             )
             _fake = _ap.Namespace(
                 expected_steps=None,
-                auto_review=True,
             )
             _cli_finalize_run(_fake)
     except Exception as exc:
@@ -349,17 +348,7 @@ def _cli_post_task_begin(args: Any) -> int:
 
 
 def _cli_next_task(args: Any) -> int:
-    """issue #471 — multi-task 사이 영역 (review echo + 다음 task 진입) 자동화.
-
-    이전 run end-run + 새 run begin-run + previous review.md 본문 stdout 통합 →
-    /impl-loop driver 의 task 경계 ~27 turn 영역을 1 helper 호출로 압축.
-
-    동작:
-    1. 현재 sid 해결 (없으면 exit 1)
-    2. 이전 run (있으면) end-run 자동 호출 (finalize guard + run_completed + clear)
-    3. 이전 run 의 review.md 본문 stdout (메인이 echo 만, 본문은 디스크 보존)
-    4. 새 run begin-run + by-pid-current-run 갱신
-    5. stdout = previous review + 새 run_id + 새 run_dir
+    """이전 실행을 종료하고 다음 작업의 실행 번호와 경로를 반환한다.
 
     Usage:
         dcness-helper next-task [--entry-point impl] [--design-doc <path>]
@@ -394,13 +383,7 @@ def _cli_next_task(args: Any) -> int:
             return 1
 
     prev_rid = auto_detect_run_id()
-    prev_review_path: Optional[Path] = None
     if prev_rid:
-        try:
-            prev_run_dir = run_dir(sid, prev_rid)
-            prev_review_path = prev_run_dir / "review.md"
-        except (ValueError, OSError):
-            prev_review_path = None
         # end-run 자동 호출 (in-process, _cli_end_run 의 finalize guard 가 알아서 처리)
         try:
             import argparse as _ap
@@ -428,19 +411,6 @@ def _cli_next_task(args: Any) -> int:
 
     print("=== next-task transition ===")
     print(f"[previous] run_id: {prev_rid or '(없음)'}")
-    if prev_review_path and prev_review_path.is_file():
-        try:
-            content = prev_review_path.read_text(encoding="utf-8", errors="ignore")
-            print(f"\n[previous review.md ({prev_review_path.name})]")
-            print(content)
-        except OSError as exc:
-            print(f"[next-task] previous review.md read FAIL — {exc}", file=sys.stderr)
-    elif prev_rid:
-        print(
-            "[previous review.md 부재 — finalize-run --auto-review 가 review 생성 "
-            "안 했거나 run-dir 누락]"
-        )
-
     print(f"\n[new] run_id: {new_rid}")
     print(f"[new] run_dir: {new_run_dir_path}")
     print(f"[new] entry_point: {entry_point}")
@@ -1028,7 +998,7 @@ def _build_arg_parser() -> Any:
 
     p_nt = sub.add_parser(
         "next-task",
-        help="이전 run end-run + 새 run begin-run + previous review.md stdout (issue #471)",
+        help="이전 실행을 종료하고 다음 작업 시작",
     )
     p_nt.add_argument(
         "--entry-point", default="impl",
@@ -1483,12 +1453,7 @@ def _build_arg_parser() -> Any:
         default=None,
         help="정상 시퀀스 step 수 (예: /impl 5). 미만이면 stderr WARN (DCN-30-25)",
     )
-    p_fr.add_argument(
-        "--auto-review",
-        action="store_true",
-        help="finalize 직후 in-process 로 /run-review 호출 — STATUS JSON 뒤에 chained (DCN-30-29)",
-    )
-    # issue #392 — --accumulate / --no-accumulate flag 폐기 (auto accumulate 폐기와 정합).
+    p_fr.add_argument("--auto-review", action="store_true", help=argparse.SUPPRESS)
     p_fr.set_defaults(func=_cli_finalize_run)
 
     p_ar = sub.add_parser(

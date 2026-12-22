@@ -21,7 +21,7 @@ from harness.hooks import (
     handle_pretooluse_agent,
     handle_subagent_start,
 )
-from harness.ledger import read_step_completed
+from harness.ledger import candidate_identity, read_events, read_step_completed
 from harness.session_state import transition, write_pid_current_run
 from tests.claude_stream_stub import write_claude_text_stub
 
@@ -99,8 +99,15 @@ class WrapperPreviousReceiptTests(unittest.TestCase):
             })
             root = str(project.resolve())
             heads = []
+            _commit(project, "interrupted")
+            transition(SID, "step_started", run_id=RID, base_dir=state_base,
+                       agent="impl-validator", mode=None, **candidate_identity(project))
             for text in ("round1\n", "round2\n"):
                 heads.append(_commit(project, text))
+                if len(heads) == 2:
+                    # A caller may already have frozen this exact revision.
+                    transition(SID, "step_started", run_id=RID, base_dir=state_base,
+                               agent="impl-validator", mode=None, **candidate_identity(project))
                 result = subprocess.run(
                     [str(wrapper), "impl-validator", "--prompt-file", str(prompt),
                      "--project-root", str(project)],
@@ -112,6 +119,11 @@ class WrapperPreviousReceiptTests(unittest.TestCase):
             second = (prompt_dir / "1.txt").read_text(encoding="utf-8")
             self.assertNotIn(NOTE, first)
             prior = read_step_completed(SID, RID, base_dir=state_base)[0]
+            self.assertEqual(prior["candidate_head"], heads[0][0])
+            events = read_events(SID, RID, base_dir=state_base)
+            self.assertEqual([e["event"] for e in events if e["event"].startswith("step_")],
+                             ["step_started", "step_aborted", "step_started", "step_completed",
+                              "step_started", "step_completed"])
             self.assertIn(NOTE, second)
             self.assertIn(prior["prose_file"], second)
             self.assertIn(prior["sha256"], second)

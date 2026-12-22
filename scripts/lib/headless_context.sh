@@ -115,7 +115,7 @@ dcness_append_final_prose_to_raw_log() {
 # Claude Agent 경로는 begin-step 또는 SubagentStart 훅이 step 시작을 기록한다. headless
 # validator 경로에는 그 훅이 없으므로 wrapper 가 같은 시작 기록을 남긴다. 시작 기록이 없는
 # 완료 기록은 마감 판정이 증거로 인정하지 않는다. 호출자가 같은 agent/mode 로 이미
-# begin-step 을 열었으면(마감 시퀀스의 candidate freeze 등) 그 step 을 그대로 쓴다.
+# begin-step 을 열었으면 같은 검토 대상일 때만 이어 쓴다.
 # 호출 전 SCRIPT_DIR·HELPER·AGENT·MODE 와 dcness_resolve_headless_context 결과가 있어야 한다.
 dcness_ensure_validator_step() {
   local state=""
@@ -125,28 +125,21 @@ dcness_ensure_validator_step() {
     PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
       python3 - "$RESOLVED_SID" "$RESOLVED_RID" "$AGENT" "$MODE" <<'PY'
 import sys
-from harness import ledger
+from harness.ledger import candidate_identity
+from harness.session_state import _slot_for_run, transition
 
 sid, rid, agent, mode = sys.argv[1:5]
-last_started = None
-for event in ledger.read_events(sid, rid):
-    if event.get("event") == "step_started":
-        last_started = event
-    elif event.get("event") in {
-        "step_completed",
-        "step_aborted",
-        "run_blocked",
-        "run_finished",
-    }:
-        last_started = None
-if (
-    last_started is not None
-    and last_started.get("agent") == agent
-    and (last_started.get("mode") or "") == mode
-):
+step = _slot_for_run(sid, rid).get("current_step") or {}
+if step.get("agent") == agent and (step.get("mode") or "") == mode:
+    if agent == "impl-validator" or step.get("candidate_head"):
+        current = candidate_identity(".")
+        if not current and step.get("candidate_head"):
+            sys.exit("검토할 커밋을 확인하지 못했습니다.")
+        if any(step.get(k) != v for k, v in current.items()):
+            transition(sid, "step_aborted", run_id=rid, agent=agent, mode=mode or None,
+                       strict_identity=True, category="candidate_changed")
+            sys.exit(0)
     print("active")
-else:
-    print("missing")
 PY
   )" || return $?
   [ "$state" = "active" ] && return 0

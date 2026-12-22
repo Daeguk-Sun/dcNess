@@ -193,7 +193,7 @@ class SurfaceDocsSyncTests(unittest.TestCase):
                 self.assertIn(needle, self.pr_reviewer)
 
     def test_run_review_is_single_run_read_only_analysis(self) -> None:
-        for needle in ("단일 run", "read-only", "context 문서", "per-tool 입력 trace"):
+        for needle in ("읽기 전용", "docs/plugin/run-review.md", "--story", "--run-id", "headless-logs"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.run_review_skill)
         for removed in ("loop_diagnose.py", "하네스 경량화 실험", "/loop-diagnose"):
