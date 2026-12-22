@@ -179,3 +179,24 @@ system-architect / module-architect 가 design 도중 tech-review 미검증 새 
 - spec gap 발견 + 재시도가 수렴하지 않음 → 사용자 위임 (`/spec` 재진입 권고)
 
 보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다(각 agent의 기존 결론 값 사용). MUST FIX를 보고하는 agent는 별도 줄 `MUST FIX: <정수>`도 쓴다. 줄 전체가 정확히 일치해야 하며 앞뒤 공백은 허용한다. 여러 선언이 있으면 마지막 줄을 사용하고, 누락·형식 오류·허용되지 않은 값은 판정 실패다. 나머지 보고 본문은 자유 prose다.
+
+## 완료된 설계 개정
+
+### 완료된 pack UX 개정 — staged revision
+
+UX 층 revision mode 의 기본 원칙도 surgical revision 이다. ux-architect 는 전체 UX 산출물 재생성을 기본값으로 삼지 않고, 화면 통합·분할·삭제, 플로우 변경, 확정 목업 변경, 디자인 토큰 변경에 직접 영향받은 UX 산출물만 개정한다.
+
+- 영향 UX 산출물만 개정: ux-architect 가 epic `ux-flow.md`, 관련 `docs/design-variants/screens/<screen-id>.html`, 필요한 `docs/design.md` 토큰만 갱신한다. 확정 목업이나 ux-flow 가 바뀌었고 `docs/design-variants/` 의 README·보드·입구·프로토타입이 이미 있으면, 메인이 있는 파일의 진본 해시를 맞추고 그 파일의 검증기(`verify-boards.mjs`·`verify-prototype.mjs`)만 실행한다.
+- system/module 산출물은 stage 1 에서 직접 수정하지 않는다. UX revision PR 머지 뒤 `design-system` revision mode 가 개정된 UX 산출물을 입력으로 읽어 architecture, decisions, impl task 의 영향분만 전파한다.
+- 예외: 메인이 변경 크기를 보고 "기존 impl 문서만 고치면 됨"으로 판단하면 2단계 없이 메인이 직접 기존 impl 문서의 해당 대목만 수술적으로 고쳐 stage 1 PR 에 넣는다. 판단 기준은 [`design-ux`의 2단계 진행 판단](../design-ux/SKILL.md#revision-mode-의-2단계-진행-판단과-전파-대기-표식)이다.
+- 화면 통합/분할/삭제처럼 UX inventory 가 바뀌면 stage 2 prompt 에 변경 전후 화면 ID, 확정 목업 경로, 핵심 node-id 매핑 보존/폐기 결정을 넣는다.
+
+### 완료된 pack 개정 — surgical revision
+
+revision mode 의 기본 원칙은 surgical revision 이다. module-architect 는 전체 pack 재생성을 기본값으로 삼지 않고, 사용자 변경 의도와 영향 그래프에 걸린 산출물만 개정한다.
+
+- 영향 산출물만 개정: epic `architecture.md`, 선택 `domain-model.md`, 관련 `docs/decisions/**`, 실제 영향받는 `impl/NN-*.md`, 필요한 전역 `architecture.md` / `conventions.md` 요약만 갱신한다.
+- 미변경 impl task 보존: 변경과 무관한 `impl/NN-*.md` 는 rewrite 하지 않는다. 순서 변경이 필요하면 이유와 affected task 만 명시한다.
+- 파생 drift 체크리스트: 전역 `architecture.md` 요약, 상태 ID prefix, 생성 리포트 `design-report.html`, `ux-flow.md`, ADR supersede-vs-edit 결정, 도메인 모델/ADR 잔존 표현, Story/화면 번호 참조, 확정 목업 node-id·토큰 보존 경계를 확인한다.
+- ADR supersede-vs-edit: 기존 결정의 의미가 바뀌면 새 ADR 로 supersede 하는지, 오탈자/명칭 정정이면 기존 ADR 편집인지 명시한다.
+- final validator 는 개정분과 그 개정이 닿는 산출물을 스스로 골라 검증하고, 영향이 넓거나 불확실하면 개정 후 전체 설계 pack 정합으로 범위를 올린다. 다시 검토하지 않은 산출물은 이유를 적는다.

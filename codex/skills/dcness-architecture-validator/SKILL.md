@@ -95,7 +95,7 @@ Claude-side `architecture-validator` prompt를 복제하지 않는다. 같은 �
 9. 수용 기준은 실행 가능한 명령 또는 `(AGENT READ)` 관찰 증거로 닫히는지 확인한다. 사람 판정 항목이 task REQ 로 들어오면 `TASK_LOCAL` 후보로 본다.
 10. `### 수정 허용` 형식은 normalizer 가 먼저 처리한 뒤 남은 `unresolved_slugs` / `format_unnormalized_slugs` 만 검토한다. 볼드/라벨/괄호처럼 단일 경로 후보가 분명한 항목은 기계 교정 범위라 Must finding 으로 반복하지 않는다.
 11. revision mode 또는 FAIL 뒤 재검증이면 메인이 전달한 직전 결과, 변경된 UX/system 산출물, 파생 drift 체크리스트 결과를 대조해 변경이 닿는 산출물을 고르고, 그 범위가 stale 참조 없이 구현 가능한지 본다. 영향이 넓으면 개정 후 전체 설계 pack 정합으로 올린다.
-12. Must finding마다 파일 경로, 라인, 구체적 사실, 영향, 권장 다음 행동을 쓴다. 질적 판단이라는 이유만으로 advisory 로 내리지 않는다 — 구체적인 위치, 깨지는 시나리오, 방치 시 영향이 입증되면 Must finding 으로 올린다.
+12. 보고 앞부분에 Must finding별로 파일 경로, 라인, 구체적 사실, 영향, 분류, 권장 다음 행동을 짧게 요약합니다. 질적 판단이라는 이유만으로 advisory 로 내리지 않는다 — 구체적인 위치, 깨지는 시나리오, 방치 시 영향이 입증되면 Must finding 으로 올린다.
 13. Must finding은 다음 중 하나로 분류한다.
    - `SYSTEM_BOUNDARY`: 기존 모듈 경계, ownership, domain invariant, storage policy, public API boundary, 전역 decision 이 틀려 system checkpoint 승격 또는 system architecture 재검토가 필요하다.
    - `TASK_LOCAL`: 단일 implementation task 문서 또는 epic-batch 산출물 보강으로 충분하다.

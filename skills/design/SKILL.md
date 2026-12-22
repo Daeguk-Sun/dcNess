@@ -1,15 +1,15 @@
 ---
 name: design
-description: PRD/stories.md 머지 + epic/story 이슈 등록 이후, 1 epic 단위로 선택 ux-architect / module-architect / architecture-validator 를 호출하여 agent-first 설계 산출물 (선택 `docs/epics/.../ux-flow.md` + `docs/design.md` + 선택 `docs/design-variants/*.html` + `docs/decisions/*.md` + `docs/epics/.../architecture.md` 최소형 + 선택 `docs/epics/.../domain-model.md` + `docs/epics/.../impl/*.md`) 을 작성하고 PR 로 머지하는 설계 루프 스킬. UI epic 은 system/module 설계 전에 목업 선행 여부를 확인하고, 목업=예 경로에서는 사용자 PICK 확정본을 system stage 입력으로 고정한다. 완료된 설계 pack 도 `/design <epic> --revise` 또는 대화 맥락의 명시 개정 신호가 있으면 재진입한다. 화면 통합·분할·삭제, `ux-flow.md`, 확정 목업, `docs/design.md` 토큰처럼 UX 산출물 자체를 바꾸는 신호는 design-ux revision mode 로 먼저 재진입하고, 메인이 변경 크기를 보고 필요하다고 판단할 때만 stage 1 revision PR 뒤 design-system revision mode 로 전파한다. 구조·모듈·ADR·impl task 개정 신호는 design-system revision mode 로 재진입해 수술적으로 개정한다. 기존 모듈 topology 가 전혀 없는 greenfield 첫 설계에서는 system-architect(thin bootstrap)가 큰 모듈 경계만 1회 얇게 나눈 뒤 module-architect(epic-batch)로 이어진다. 그 외 기본 경로는 module-architect(epic-batch)가 epic architecture 최소형과 전체 impl 산출물을 하나의 컨텍스트에서 일괄 작성하고, architecture-validator(final epic 검증)가 최종 검증으로 수렴한다. 기존 모듈 경계·불변조건·public API boundary 변경 신호가 있을 때만 system-architect opt-in checkpoint 로 승격한다. 사용자가 "설계해줘", "design", "epic 설계", "/design <epic-path>", "/design <epic-path> --revise", "ux-flow 부터", "impl 다 만들어줘" 등을 말할 때 반드시 이 스킬을 사용한다. `/spec` 의 후속. 구현 진입은 `/impl`, story/epic 제품 검수는 `/acceptance`.
+description: /spec 이후 에픽의 UX와 시스템을 설계하고 검증합니다. "설계해줘", "epic 설계", "/design <epic-path>", "ux-flow 부터", "impl 다 만들어줘"에 사용합니다. 기존 설계는 --revise 또는 명시적인 개정 요청으로 수정합니다. 구현은 /impl, 제품 검수는 /acceptance에서 진행합니다.
 ---
 
 # Design Skill — 1 epic 단위 설계 루프
 
-> 본 스킬 = `/spec` 종료 후 사용자가 *명시 호출* 하는 설계 루프. 자동 진입 X. PRD/stories.md 가 main 머지된 상태 + epic/story 이슈 등록 완료 또는 명시적 미등록 marker 가 전제.
+> `/design`은 `/spec` 의 후속 단계입니다. `/spec` 종료 후 사용자가 요청하면 시작합니다. PRD와 stories.md를 main에 머지하고 에픽과 스토리 이슈를 등록하거나 미등록 사유를 명시해야 합니다.
 
 기본 공개 진입점은 `/spec -> /design -> /impl -> /acceptance` 다.
 
-`/design` 은 사용자-facing 으로는 하나의 얇은 dispatcher 다. 진입 시 epic durable 산출물 실존 판정을 먼저 수행해 내부 stage 를 자동 선택하며, 사용자는 `design-ux` / `design-system` 이름을 알 필요가 없다. UI epic 에서 `ux-flow.md` 가 없으면 내부 [`design-ux`](../design-ux/SKILL.md) stage 를 실행해 UX 산출물을 자체 PR 로 먼저 머지한다. `ux-flow.md` 는 있으나 full design pack(`architecture.md` + `impl/NN-*.md`) 이 없으면 내부 [`design-system`](../design-system/SKILL.md) stage 를 실행한다. UI-less epic 은 `ux-flow.md` 가 원래 없으므로 기존처럼 곧장 system/module 설계 stage 로 들어가며 1 PR 흐름을 유지한다. full design pack 이 이미 완료된 epic 은 기본적으로 `/impl` 로 안내하지만, `/design <epic> --revise` 또는 대화 맥락의 명시 개정 신호가 있으면 개정 신호의 층을 먼저 나눈다. 화면 통합·분할·삭제, `ux-flow.md`, 확정 목업, `docs/design.md` 토큰처럼 UX 산출물 자체를 바꾸는 신호는 `design-ux` revision mode 로 먼저 들어간다. stage 1 을 마칠 때 메인이 변경 크기로 2단계가 필요하다고 판단하면 stage 1 revision PR 이 머지된 뒤 `design-system` revision mode 로 system/module 산출물을 전파하고, 아니면 stage 1 에서 끝낸다. 구조·모듈·ADR·impl task 개정 신호는 곧장 `design-system` revision mode 로 재진입한다.
+`/design`은 에픽의 산출물과 사용자 요청에 따라 [design-ux](../design-ux/SKILL.md) 또는 [design-system](../design-system/SKILL.md)을 선택하는 얇은 dispatcher입니다. 메인은 기획에서 확정한 내용과 근거, 미결정 사항을 이어받습니다. 추가 조사와 여러 문서의 개정은 담당 에이전트에게 맡기고, 판단에 필요한 대목과 간단한 수정만 직접 처리합니다.
 
 > 🔴 **분기 규칙 SSOT** — agent 결론 → 다음 호출 / 재시도 판단 / escalate 처리는 [`design-routing.md`](design-routing.md) 가 본 skill 의 단일 진본. 본 파일은 진행 절차만 담는다. 분기·재진입·escalate 판단이 필요하면 그 파일을 읽는다. 용어·공개 진입점·분기 표현을 수정하거나 리뷰할 때만 [`terms.md`](../../docs/plugin/terms.md) 를 확인한다.
 
@@ -22,7 +22,7 @@ description: PRD/stories.md 머지 + epic/story 이슈 등록 이후, 1 epic 단
 
 - **loop**: `design`
 - **entry_point**: `design` (begin-run 인자 — 사용자 명시 진입)
-- **task_list** (Step 1): `/design` dispatcher 가 durable 산출물과 명시 개정 의도로 내부 stage 를 선택한다. stage 1 `design-ux` = 목업 선행 여부 checkpoint → ux-architect:UX_FLOW → 목업=예 한정 디자인 시스템 체크포인트 → 조건부 canvas-design → 사용자 PICK → stage 1 PR(stage 1 로 끝나는 revision 만 사용자 최종 설계 승인 후, stage 2 로 이어지면 승인 없이). UX 층 revision mode 에서는 기존 UX 산출물을 수술적으로 개정하고, 메인이 변경 크기로 2단계가 필요하다고 판단할 때만 stage 1 revision PR 뒤 `design-system` revision mode 로 전파한다. 목업 없음 / opt-out / yolo 기본값 = 목업 없음 경로는 기존 UX stage 흐름을 유지하고 canvas-design 을 강제하지 않는다. stage 2 `design-system` = Codebase Sanity receipt freshness preflight → Cartography freshness preflight → [기술 스택 그릴미 또는 기록된 스택 결정 확인-후-skip — 메인 직접, helper 비대상] → module-architect(epic-batch 또는 revision mode) → architecture-validator(final epic 검증). (UI-less epic) ux-architect 제외. stale/missing receipt이면 `impl-validator:CODEBASE_SANITY`를 affected scope로 조건부 호출한다. 모듈 topology 부재 greenfield 첫 설계면 system-architect(thin bootstrap)를 module-architect 앞에 1회 추가한다. 기존 모듈 경계·불변조건·storage policy·shared public boundary·global decision 변경 신호가 명백하면 system-architect opt-in checkpoint 를 module-architect 앞에 배치하며, preflight에서 놓친 영향은 기존 `SYSTEM_CHECKPOINT_REQUIRED` fallback으로 회수한다.
+- **task_list** (Step 1): 아래 단계 선택 표에서 고른 단계의 작업 목록만 읽습니다. UI epic 이면 `ux-flow.md`부터 작성하고, UI-less epic은 시스템 설계부터 진행합니다.
 - **advance**: `UX_FLOW_READY` → 선택 `PASS`(thin bootstrap) → `PASS`(epic-batch) → `PASS`(final epic 검증). opt-in system checkpoint 는 `SYSTEM_CHECKPOINT_REQUIRED` → `PASS`(system) → module-architect 재진입.
 - **expected_steps**: 3 (UI epic) / 2 (UI-less epic). 기술 스택 그릴미 또는 확인-후-skip 은 begin-step 비대상이라 미포함. stale/missing Codebase Sanity receipt, thin bootstrap, system checkpoint 승격 시 각각 +1.
 - **분기 규칙**: [`design-routing.md`](design-routing.md)
@@ -102,7 +102,7 @@ Pre-flight gate 직후 메인이 epic durable 산출물과 명시 개정 의도�
 | full design pack 완료 + `revision-pending.md` 존재 | 메인이 변경 크기를 다시 판단 → `design-system` revision mode 또는 stage 1 마무리 | `/design` (UX 개정 머지됨 · system 전파 대기) |
 | `architecture.md` 존재 AND `impl/NN-*.md` 1개 이상 존재 + `revision-pending.md` 부재 + 개정 의도 없음 | 완료 | `/impl` 안내 |
 
-full design pack 판정에서 `domain-model.md`, `tech-review.md`, `ux-flow.md` 는 선택 산출물이므로 설계 완료 조건에 넣지 않는다. UI-less epic 은 `ux-flow.md` 가 없기 때문에 기존 "설계 미완" 라벨을 유지하며, UX 완료로 오판하지 않는다.
+full design pack 판정에서 선택 `docs/epics/.../ux-flow.md`, `domain-model.md`, `tech-review.md`는 필수 산출물에서 제외합니다. UI-less epic 은 `ux-flow.md` 가 없기 때문에 기존 "설계 미완" 라벨을 유지하며, UX 완료로 오판하지 않는다.
 
 `revision-pending.md` 는 stage 1 revision PR 이 남기고 stage 2 revision PR 이 지우는 전파 대기 표식이다. 개정에서는 pack 이 이미 완성돼 있어 파일 존재만으로는 stage 경계가 드러나지 않으므로, 이 표식으로 세션이 끊겨도 저장소 산출물만으로 중간 상태를 복구한다. 같은 신호를 `/next-work` 와 `docs/index.md` 의 다음 액션도 읽어 `/design` 을 가리킨다.
 
@@ -114,26 +114,7 @@ full design pack 판정에서 `domain-model.md`, `tech-review.md`, `ux-flow.md` 
 
 뒤의 두 경우에는 한 PR 에 고친 내용과 표식 삭제를 넣는다. stage 1 은 승인 없이 머지됐으므로 PR 전에 stage 1 UX 산출물 요약, 판단 근거, 고친 impl 문서 목록을 제시해 사용자 최종 설계 승인을 받는다.
 
-명시 revision 의도는 durable 산출물 판정을 덮어쓰는 사용자 의도다. 완료된 pack 개정(re-open/amend)은 기존 설계 완료 상태를 깨진 상태로 오판하는 것이 아니라, 의도적으로 revision mode 에 재진입하는 경로다. UX 층 개정 의도는 `design-ux` revision mode 가 UX 산출물을 먼저 개정한다. stage 1 을 마칠 때 메인이 변경 크기를 보고 2단계 진행 여부를 판단한다. 구조·모듈·결정이 바뀌면 stage 1 revision PR 이 머지된 뒤 `design-system` revision mode 가 영향분을 전파한다. 기존 impl 문서만 고치면 되면 메인이 직접 그 대목을 고쳐 stage 1 에서 끝내고, 전파가 필요 없으면 그대로 stage 1 에서 끝난다. system/module 층 개정 의도는 곧장 `design-system` revision mode 로 들어간다. 개정 의도가 없으면 완료 pack 은 계속 `/impl` 안내가 기본이다.
-
-### 완료된 pack UX 개정 — staged revision
-
-UX 층 revision mode 의 기본 원칙도 surgical revision 이다. ux-architect 는 전체 UX 산출물 재생성을 기본값으로 삼지 않고, 화면 통합·분할·삭제, 플로우 변경, 확정 목업 변경, 디자인 토큰 변경에 직접 영향받은 UX 산출물만 개정한다.
-
-- 영향 UX 산출물만 개정: ux-architect 가 epic `ux-flow.md`, 관련 `docs/design-variants/screens/<screen-id>.html`, 필요한 `docs/design.md` 토큰만 갱신한다. 확정 목업이나 ux-flow 가 바뀌었고 `docs/design-variants/` 의 README·보드·입구·프로토타입이 이미 있으면, 메인이 있는 파일의 진본 해시를 맞추고 그 파일의 검증기(`verify-boards.mjs`·`verify-prototype.mjs`)만 실행한다.
-- system/module 산출물은 stage 1 에서 직접 수정하지 않는다. UX revision PR 머지 뒤 `design-system` revision mode 가 개정된 UX 산출물을 입력으로 읽어 architecture, decisions, impl task 의 영향분만 전파한다.
-- 예외: 메인이 변경 크기를 보고 "기존 impl 문서만 고치면 됨"으로 판단하면 2단계 없이 메인이 직접 기존 impl 문서의 해당 대목만 수술적으로 고쳐 stage 1 PR 에 넣는다. 판단 기준은 [`design-ux`의 2단계 진행 판단](../design-ux/SKILL.md#revision-mode-의-2단계-진행-판단과-전파-대기-표식)이다.
-- 화면 통합/분할/삭제처럼 UX inventory 가 바뀌면 stage 2 prompt 에 변경 전후 화면 ID, 확정 목업 경로, 핵심 node-id 매핑 보존/폐기 결정을 넣는다.
-
-### 완료된 pack 개정 — surgical revision
-
-revision mode 의 기본 원칙은 surgical revision 이다. module-architect 는 전체 pack 재생성을 기본값으로 삼지 않고, 사용자 변경 의도와 영향 그래프에 걸린 산출물만 개정한다.
-
-- 영향 산출물만 개정: epic `architecture.md`, 선택 `domain-model.md`, 관련 `docs/decisions/**`, 실제 영향받는 `impl/NN-*.md`, 필요한 전역 `architecture.md` / `conventions.md` 요약만 갱신한다.
-- 미변경 impl task 보존: 변경과 무관한 `impl/NN-*.md` 는 rewrite 하지 않는다. 순서 변경이 필요하면 이유와 affected task 만 명시한다.
-- 파생 drift 체크리스트: 전역 `architecture.md` 요약, 상태 ID prefix, 생성 리포트 `design-report.html`, `ux-flow.md`, ADR supersede-vs-edit 결정, 도메인 모델/ADR 잔존 표현, Story/화면 번호 참조, 확정 목업 node-id·토큰 보존 경계를 확인한다.
-- ADR supersede-vs-edit: 기존 결정의 의미가 바뀌면 새 ADR 로 supersede 하는지, 오탈자/명칭 정정이면 기존 ADR 편집인지 명시한다.
-- final validator 는 개정분과 그 개정이 닿는 산출물을 스스로 골라 검증하고, 영향이 넓거나 불확실하면 개정 후 전체 설계 pack 정합으로 범위를 올린다. 다시 검토하지 않은 산출물은 이유를 적는다.
+개정할 때만 [완료된 설계 개정](design-routing.md#완료된-설계-개정)에서 해당 단계의 수정 범위와 보존할 산출물을 확인합니다.
 
 내부 stage 는 helper run 에 stage marker 를 남긴다. stage 1 은 `begin-run design --stage design-ux`, stage 2 는 `begin-run design --stage design-system` 로 시작한다. `docs/metrics/design-runs.jsonl` 은 같은 `entry_point=design` 아래 stage 값을 기록해 기존 단일 run 수치와 stage별 run 수치를 구분한다.
 
@@ -197,7 +178,7 @@ UI epic 으로 판정되고 `design-ux` stage 를 선택한 직후 메인이 목
 4. **Stage 1 — design-ux / ux-architect:UX_FLOW** (UI epic 한정) → `UX_FLOW_READY` → stage 1 PR(stage 1 로 끝나는 revision 만 사용자 최종 설계 승인 후, stage 2 로 이어지면 승인 없이) (epic 단위 `docs/epics/epic-NN-*/ux-flow.md`, 조건부 `docs/design.md`, 조건부 `docs/design-variants/`). revision mode 에서는 영향 UX 산출물만 개정하고, 2단계 진행 판단에 따라 stage 1 에서 끝내거나 stage 1 revision PR 머지 뒤 `design-system` revision mode 로 이어진다.
    - `UX_REFINE_READY` 로 `/design` 안에서 designer 후속이 필요하면, designer 호출 전 `/ux` 의 "designer 진입 공통 preflight" 와 동일하게 `docs/design-variants/` seed 보장 후 designer 로 진행한다.
 5. **Stage 2 — design-system / 기술 스택 그릴미 또는 기록된 스택 결정 확인-후-skip** — 메인 직접, helper begin/end-step 비대상. 미기록 합의 또는 skip 사실은 thin bootstrap 이 있으면 Step 2.95 prompt 로, 없으면 Step 3 prompt 로 전달한다.
-6. **Stage 2 — system-architect(THIN_BOOTSTRAP, 조건부 1회)** — topology 부재 greenfield 첫 설계에서만 실행한다. UI epic 이면 prompt 의 "대상 + 읽을 진본" 에 stage 1 UX 산출물(epic `ux-flow.md`, `docs/design.md` 포인터 또는 부재 신호, 화면별 확정 목업 또는 `확정본 없음`, 보드 진입점 또는 부재 신호)을 함께 넣어 큰 모듈 경계가 화면 흐름·상태 기준을 모른 채 시작하지 않게 한다. 산출은 큰 모듈 목록(책임 + 공개 인터페이스 한 줄), 의존 그래프, 기술 스택/전역 decision 기록으로 제한한다. 도메인 모델 작성/생략 판단, 계약 표면 코드 SSOT 대조, Module Design Check evidence, Agent Operability 상세, impl task 작성은 하지 않는다. `PASS` 후 검증 step 없이 바로 module-architect(epic-batch)로 간다.
+6. **Stage 2 — system-architect(THIN_BOOTSTRAP, 조건부 1회)** — 모듈 topology 부재 시 첫 설계에서만 실행합니다. UI epic 이면 prompt 의 "대상 + 읽을 진본" 에 stage 1 UX 산출물(epic `ux-flow.md`, `docs/design.md` 포인터 또는 부재 신호, 화면별 확정 목업 또는 `확정본 없음`, 보드 진입점 또는 부재 신호)을 함께 넣어 큰 모듈 경계가 화면 흐름·상태 기준을 모른 채 시작하지 않게 한다. 산출은 큰 모듈 목록(책임 + 공개 인터페이스 한 줄), 의존 그래프, 기술 스택/전역 decision 기록으로 제한한다. 도메인 모델 작성/생략 판단, 계약 표면 코드 SSOT 대조, Module Design Check evidence, Agent Operability 상세, impl task 작성은 하지 않는다. `PASS` 후 검증 step 없이 바로 module-architect(epic-batch)로 간다.
 7. **Stage 2 — module-architect(epic-batch / revision mode)** — 신규 pack 에서는 epic architecture 최소형과 epic 전체 impl 산출물을 하나의 컨텍스트에서 일괄 작성한다. Story 단위 작성 주체로 쪼개지 않는다. task 분할 전 high-risk cross-story state contract pass 를 수행해 공유 identity/state의 producer→owner→persistence/read model→consumer 전이와 failure/idempotence/lifecycle을 제품 증거까지 닫는다. revision mode 에서는 사용자 개정 의도와 영향 그래프를 먼저 요약하고, surgical revision 원칙에 따라 영향 산출물만 개정한다. shared state 계약 변경 시 보존 예정 task까지 producer/consumer 영향 감사한 뒤 영향 없는 impl task 를 보존한다. 입력은 전체 `stories.md`, 기존 epic `architecture.md`(있으면), 선택 `domain-model.md`, UI epic 이면 epic `ux-flow.md`, `docs/design.md` 포인터 또는 부재 신호, `ux-flow.md` 화면 인벤토리의 확정 목업 경로, 화면별 확정 목업 `docs/design-variants/screens/<screen-id>.html` 또는 `확정본 없음`, `docs/design-variants/README.md` 포인터 또는 부재 신호, 핵심 node-id 매핑, `docs/conventions.md`, affected module docs, `docs/decisions/**`, thin bootstrap 산출물이 있으면 root topology/decision 포인터, 계약 표면 코드 SSOT 포인터다. domain-model.md 생략 가능 여부는 도메인 복잡도 기준으로 판단하고 생략 판단 근거를 epic architecture 에 남긴다. 산출물은 epic `architecture.md` 의 durable 3섹션(모듈 목록, 의존 그래프, Story -> 모듈 매핑), 필요 시 `domain-model.md`, decision 문서, 공통 task 와 모든 Story 의 `impl/NN-*.md` 전체다. Story -> 모듈 매핑은 구현 순서(첫 제품 경계 동작 앞당김) 관점에서 첫 제품 경계 동작 증거가 어느 Story/task 묶음에서 닫히는지 설명한다. 각 impl task 는 `depends_on`, `수정 허용`, module/decision references, Story 동작 수직 슬라이스, 각 Story 완료 시 실제로 검증되는 동작, 첫 제품 경계 동작 증거 지점, 기존 명칭을 유지한 owner/entrypoint 요약을 계속 충족해야 한다. 공통 task 가 있으면 같은 batch 안에서 먼저 필요한 기반 task 로 배치한다.
    - **revision mode drift audit**: 완료된 pack 개정에서는 module-architect prompt 에 파생 drift 체크리스트를 넣고, final validator prompt 에도 같은 체크리스트의 확인 결과를 넘긴다. 전역 `architecture.md` 요약, 상태 ID prefix, `design-report.html`, ADR supersede-vs-edit, 확정 목업 node-id, `docs/design.md` 토큰, Story/화면 번호 참조, 도메인 모델 잔존 표현을 확인한다.
    - **규모 preflight**: Step 3 진입 전 메인이 Story 수와 예상 full design pack 규모를 [`deliverables-map.md`](../../docs/plugin/deliverables-map.md) 의 target 1,500줄 / hard warning 2,000줄 예산에 맞춰 빠르게 추정한다. 수치는 경고 신호로 쓰고 결정 문서도 포함한다. 요청 대비 과도하거나 한 sub-agent 출력 한계를 넘을 전망이면 진행을 멈춰 사용자에게 삭제·단순화·위임·범위 축소를 먼저 제시하고, 큰 epic은 epic 분할 또는 예외적 batch 2분할도 선택지로 둔다. batch 2분할을 선택해도 Story 단위 작성/검증 기본값 복원이 아니며, 분할 경계·공유 계약을 epic architecture module responsibility / decision 에 먼저 남기고 final epic 검증은 전체 산출물 기준으로 한 번 더 수행한다.
