@@ -31,7 +31,7 @@ Epic close에서는 같은 holistic merge-review invocation에 `CODEBASE_SANITY`
 - 대상 issue 가 있으면 필수: target GitHub issue AC snapshot 과 호출자가 제시한 항목별 검증 증거
 - Cartography impact가 있으면 필수: 구현 diff, build-worker impact 보고, affected Root Cartography 좌표, 상태 증거, 관련 epic/decision
 - 상황별: project convention, DB schema, API contract, design token
-- 화면을 새로 만들거나 바꾸는 diff 에 확정 목업이 있거나 design:required UI 작업이면 필수: [`references/ui-review.md`](references/ui-review.md)와 그 문서가 지시하는 확정 목업·`docs/design.md`
+- 화면을 새로 만들거나 바꾸는 diff 이거나 design:required UI 작업이면 필수: [`references/ui-review.md`](references/ui-review.md)와 그 문서가 지시하는 확정 목업·`docs/design.md`
 - Epic close holistic invocation 또는 `CODEBASE_SANITY` mode 이면 필수: [`references/codebase-sanity.md`](references/codebase-sanity.md)
 - 상황별 필수 문서는 호출 입력만 보고 건너뛰지 않는다. 검토 중 화면 변경이나 Epic close scope 처럼 새 영향이 드러나면 그때 해당 문서를 읽는다. 해당 여부가 애매하면 읽는다.
 - 상황별: 용어·공개 진입점·분기 표현을 검증할 때만 [`docs/plugin/terms.md`](../../terms.md)
@@ -77,6 +77,7 @@ delta mode에서는 다음 두 축을 우선 읽는다.
 - 의존 계약: 외부 API, 모듈 내부 import, DB schema, design token 계약을 어기지 않는가.
 - 도메인/디자인 정합: domain invariant와 design token 참조가 깨지지 않았는가.
 - 디자인 토큰 적용: design:required UI 작업에서 구현이 목업 디자인 토큰을 실제로 적용했는가. 이 축은 build-worker self-report 와 분리해 정적으로 본다.
+- 공통 디자인: 화면을 새로 만들거나 바꾸는 diff 면 `references/ui-review.md` 의 design.md 기준 대조 축으로 본다.
 - 확정 목업 요소 대조: 화면을 새로 만들거나 바꾸는 diff 에 확정 목업이 있으면 아래 UI 확정 목업 정적 대조 축으로 요소별 차이를 본다.
 - 구현 위험: race, leak, 타입 우회, 부적절한 side effect처럼 실제 결함 가능성이 있는가.
 - bugfix 회귀: 원인이 제거됐고 주변 동작을 불필요하게 바꾸지 않았는가.
@@ -110,7 +111,7 @@ delta mode에서는 다음 두 축을 우선 읽는다.
 
 ### UI 확정 목업 정적 대조 축과 design:required UI 토큰 적용 정적 축
 
-화면을 새로 만들거나 바꾸는 diff 에 그 화면의 확정 목업이 있으면 design 라벨과 상관없이 목업 대조 축을 켜고, design:required UI 작업이면 토큰 적용 축을 켠다. 켤 때는 [`references/ui-review.md`](references/ui-review.md)를 읽고 그 기준으로 판정한다. 화면을 바꾸지 않는 diff(로직·데이터·테스트만 바꾼 diff)에서는 켜지 않는다.
+화면을 새로 만들거나 바꾸는 diff 이면 design.md 기준 대조 축을 켠다. 그 화면의 확정 목업이 있으면 design 라벨과 상관없이 목업 대조 축을 켜고, design:required UI 작업이면 토큰 적용 축을 켠다. 켤 때는 [`references/ui-review.md`](references/ui-review.md)를 읽고 그 기준으로 판정한다. 화면을 바꾸지 않는 diff(로직·데이터·테스트만 바꾼 diff)에서는 켜지 않는다.
 
 ## 작업 흐름
 

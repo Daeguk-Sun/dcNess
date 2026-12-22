@@ -22,7 +22,7 @@
 
 - UX 목적: 시안이 사용자가 하려는 일을 쉽게 만드는가.
 - 시각적 방향: 한 줄로 설명 가능한 명확한 컨셉이 있는가.
-- 디자인 시스템: 기존 토큰과 static HTML 시안 규약을 존중하는가.
+- 디자인 시스템: `docs/design.md` 에 있는 값과 공통 컴포넌트 모양을 쓰고 static HTML 시안 규약을 지키는가. 두 기준이 겹치면 [design.md 와 목업이 다를 때](../../design.md#designmd-와-목업이-다를-때)를 따른다.
 - 상태 완성도: default, hover, disabled, focus, empty, error 같은 필요한 상태가 빠지지 않는가.
 - 구현 handoff: canvas-design 이 확정본으로 승격한 뒤 build-worker가 data-node-id, variant, token, animation 의도를 추적할 수 있는가.
 - AI 흔한 느낌 회피: generic gradient, card grid, 의미 없는 장식으로 도망치지 않는가.
@@ -64,7 +64,7 @@
 - HTML draft 는 `:root` CSS custom property 토큰, `data-node-id`, `data-variant`를 포함한다.
 - Write 허용은 `docs/design-variants/drafts/`와 `docs/design-variants/prototype.html`이다.
 - `docs/design-variants/screens/`, `docs/design-variants/boards/`, 진입점, `_lib/`는 수정하지 않는다.
-- design.md의 Components 영역은 참고할 수 있지만, 본 agent 가 갱신하지 않는다.
+- `docs/design.md` 는 ux-architect 가 공통 컴포넌트까지 정한다. 시안에 새 값이나 새 공통 컴포넌트가 필요하면 고치지 않고 PICK 요청에 필요한 변경을 적는다.
 
 ## 결론과 보고
 

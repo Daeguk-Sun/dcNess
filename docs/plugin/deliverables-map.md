@@ -39,7 +39,7 @@ docs/
 ├── architecture.md                  # 전역 architecture anchor
 ├── conventions.md                   # 기술 스택, naming, tooling, style 결정
 ├── tech-review.md                   # 전역 기술 검토 결론
-├── design.md                        # 선택: 전역 design token / system-level UX 결정
+├── design.md                        # 선택: 전역 design token / 공통 컴포넌트 / system-level UX 결정
 ├── metrics/
 │   └── design-runs.jsonl            # design run durable record index
 ├── decisions/
@@ -76,7 +76,7 @@ docs/
 | 전역 architecture anchor | `docs/architecture.md` | `/init-dcness`, system-architect(thin bootstrap/checkpoint), module-architect | `docs/plugin/agents/system-architect/templates/root-architecture.md` |
 | convention map | `docs/conventions.md` | `/init-dcness`, system-architect | `docs/plugin/agents/system-architect/templates/conventions.md` |
 | 기술 검토 결론 | `docs/tech-review.md` | tech-reviewer | `docs/plugin/agents/tech-reviewer/templates/tech-review.md` |
-| 전역 design token | `docs/design.md` | ux-architect | `docs/plugin/design.md` |
+| 전역 design token · 공통 컴포넌트 | `docs/design.md` | ux-architect | `docs/plugin/design.md` |
 | design run 기록 | `docs/metrics/design-runs.jsonl` | `dcness-helper end-run` before design PR | JSONL schema v1 (`harness/design_run_records.py`) |
 | 결정 기록 | `docs/decisions/NNNN-slug.md` | system-architect / module-architect | `docs/plugin/agents/system-architect/templates/decision.md` |
 

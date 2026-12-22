@@ -119,6 +119,7 @@ design-doc 입력이면 `--design-doc <path>`만 추가한다. 대화형 호스�
 
 - 이 절은 main-direct에 적용한다. headless는 slim prompt 뒤 worker가 같은 규율로 읽고 구현한다.
 - issue/handoff가 지정한 pointer와 관련 source·test부터 읽는다.
+- 화면을 바꾸면 `docs/design.md`(있을 때)와 같은 역할의 기존 공통 컴포넌트를 먼저 확인한다. 판단 기준은 [`design.md` 규격](../../docs/plugin/design.md#designmd-와-목업이-다를-때)이다.
 - 파일을 통째로 읽기 전에 `rg`로 symbol과 기존 테스트를 찾는다.
 - 원인과 영향 범위를 확인하는 데 필요한 추가 조회는 한다. 예를 들어 공통 함수를 바꾸면 호출부를 읽는다. 호출 횟수나 도구 조합은 정해 두지 않는다.
 - 수정 위치와 영향 범위가 이미 분명하면 같은 파일을 다시 나눠 읽거나 관련 없는 파일로 넓히지 않고 바로 RED 또는 첫 edit로 간다.

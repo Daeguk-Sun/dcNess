@@ -166,7 +166,7 @@ UI epic 으로 판정되고 `design-ux` stage 를 선택한 직후 메인이 목
 - **손으로 만든 프로토타입이 이미 있음**: 목업=예 로 처리하고, 그 프로토타입 경로를 ux-architect 와 canvas-design(`user-provided` 기준 소스)에 1회 입력으로 넘긴다. 확정 뒤 사람용 검수 화면은 확정 목업을 읽고 LLM이 작성한 `prototype.html` 이 대신한다([손으로 만든 프로토타입](../../docs/plugin/design-variants.md#손으로-만든-프로토타입)).
 - **목업 없음**: `ux-flow.md` 와 text wireframe 은 유지하되 canvas-design PICK 을 필수화하지 않는다. 후속 `design-system` 은 확정 목업 입력 없이 기존 system/module 설계 계약으로 진행한다.
 
-디자인 시스템 체크포인트는 기술 스택 그릴미와 같은 확인-후-skip 패턴이다. `docs/design.md` 가 실존하고 현재 epic 에 유효하면 확인-후-skip 한다. 부재하거나 ad-hoc 베이스라인 문서가 있으면 사용자에게 참고 디자인 시스템을 요청하고, 외부 import 1회 변환으로 `docs/design.md` 에 흡수한 뒤 ux-architect prompt 에 참고 디자인 시스템 신호로 전달한다.
+디자인 시스템 체크포인트는 기술 스택 그릴미와 같은 확인-후-skip 패턴이다. `docs/design.md` 가 있으면 목업 선행 여부와 상관없이 기존 확정 목업, 앱 테마와 대조한다. 서로 맞고 현재 epic 에 유효하면 확인-후-skip 한다. 다르면 [기준](../../docs/plugin/design.md#designmd-와-목업이-다를-때)에 따라 ux-architect 가 이번 설계에서 `design.md` 와 목업을 바로잡고, 앱 테마나 화면 코드는 impl task 로 넘긴다. 부재하거나 ad-hoc 베이스라인 문서가 있으면 사용자에게 참고 디자인 시스템을 요청하고, 외부 import 1회 변환으로 `docs/design.md` 에 흡수한 뒤 ux-architect prompt 에 참고 디자인 시스템 신호로 전달한다.
 
 ## 절차 (요약)
 
