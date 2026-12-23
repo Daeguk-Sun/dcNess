@@ -426,10 +426,13 @@ def proposal(answer, sources, projects, private):
         raise ValueError("외부 프로젝트 정보일 수 있어 게시하지 않았습니다.")
     cited = set(RUN.findall(answer.lower()))
     evidence = dict(sources.values())
-    if not RUN.search(body.lower()) or not cited.issubset(evidence) or not all(evidence[r] for r in cited):
+    if not cited.issubset(evidence) or not any(evidence[r] for r in RUN.findall(body.lower())):
         raise ValueError("실행 번호나 검증·차단 근거를 확인할 수 없습니다.")
     notes = []
     for rid in sorted(cited):
+        if not evidence[rid]:
+            notes.append(f"- {rid} · 공개할 수 있는 리뷰·차단 근거 없음")
+            continue
         selected = [line for line in evidence[rid] if "결론: PASS" not in line]
         if evidence[rid][-1] not in selected:
             selected.append(evidence[rid][-1])
