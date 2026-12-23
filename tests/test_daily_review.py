@@ -352,6 +352,18 @@ class DailyReviewTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.go()
 
+    def test_run_without_a_record_can_be_cited_only_beside_one_with_evidence(self):
+        sources = {"a": ("run-12345678", ["impl-validator.md · 결론: FAIL"]), "b": ("run-87654321", [])}
+        draft = self.draft + "\n\n비교 사례 run-87654321"
+        _, body = daily.proposal(draft, sources, [], set())
+        self.assertIn("- run-12345678 · impl-validator.md · 결론: FAIL", body)
+        self.assertIn("- run-87654321 · 공개할 수 있는 리뷰·차단 근거 없음", body)
+        only_unrecorded = self.draft.replace("12345678", "87654321")
+        for rejected in (only_unrecorded, only_unrecorded.replace("[task]", "[task] run-12345678"),
+                         draft + " run-deadbeef"):
+            with self.assertRaises(ValueError):
+                daily.proposal(rejected, sources, [], set())
+
     def test_unrelated_events_and_partial_evidence_cannot_authorize_publication(self):
         start, block, accepted = self.worker_events()
         for events in ([start], [accepted], [block], [start, dict(block, category="other")],
