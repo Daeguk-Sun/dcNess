@@ -238,7 +238,7 @@ fi
   echo "You are executing this dcNess implementation worker step through Claude headless."
   echo "Run with hooks and plugins enabled; do not use safe-mode, bare mode, or hook-skipping modes."
   echo "You may edit files in the project/worktree only within the embedded agent boundary."
-  echo "You may run git status/diff/add/commit for local task commits after the task gates pass."
+  echo "You may run git status/diff/add/commit for local task commits when the embedded agent instructions call for one."
   echo "Do not run git push, gh pr create, gh pr merge, gh issue mutation, or call other agents."
   echo "Return prose only. Use the conclusion enum required by the embedded agent instructions."
   echo

@@ -54,7 +54,7 @@
 4. build-validate: 계획, 코드, 계약, lint 또는 프로젝트 표준 검증을 확인한다. 테스트/lint/build/typecheck/compile 게이트는 명령을 실제로 실행해 종료코드 기반으로 판정한다. `(JOURNEY)` REQ의 매니페스트를 쓸 때 시나리오 `description` 에 확인하는 동작과 그 흐름이 지나는 화면·상태·데이터·외부 연동을 함께 적는다. 작성한 매니페스트는 `dcness-product-journey validate --project-root <project-root> --config <매니페스트 경로>` 로 실제 실행해 러너 계약(단계별 timeout 상한, `harness_paths`, `ux_integrity` 선언 등)을 exit 0 으로 확인한다. `bash -n` 같은 대본 문법 검사만으로 매니페스트 계약을 통과시키지 않는다. 그 뒤 flow·매니페스트·필요한 오케스트레이션 산출물, 환경·배관 선언과 대상 AC 연결을 읽어 final tip 수렴 호출에 인계한다. 핵심 AC가 mock-only green이면 가능한 자동 동작 증거를 보강하고, 보강 불가 시 gap 으로 보고한다. 확정 목업이 있는 UI 작업은 구현 컴포넌트와 핵심 `data-node-id` 매핑을 대조한 뒤, 목업 HTML 의 요소마다 유무·개수(탭·칩·아이콘·뱃지), 순서·위치(줄 순서, 화면 위/아래 배치, 정렬·분배), 크기·채움(높이·여백, 배경 채움과 테두리, 선택 상태 표시), 텍스트 형식(시각·날짜·숫자 형식, 문구)을 구현 코드와 대조한다. `design.md` 를 따라 목업과 달라진 곳은 고치지 않고 목업을 고칠 곳으로 보고한다. 그 밖에 impl 문서나 결정 문서에 이유가 없는 차이는 구현 오류로 보고 PASS 전에 고친다. 고칠 수 없으면 gap 으로 보고한다. design:required 태스크는 `docs/design.md` 의 색·spacing·typography 토큰이 실제 앱 theme/component 상수에 반영됐는지 별도 self-check 로 보고한다. 목업 대비 의도적 차이가 있으면 이유와 영향을 보고한다. 구조도 대조가 필요한 경우에만 구현 전후 diff를 읽어 affected capability, runtime entrypoint, capability/state owner, dependency edge, public surface, 상태 before/after와 증거, 관련 epic/decision을 자유 prose Cartography impact로 남긴다.
    - impl 계획에 replacement/refactor/migration 신호가 있으면 old surface를 이름 검색 하나로 끝내지 않는다. call site, DI binding/provider, route/deep link, manifest/framework registration, resource, test/fake/fixture, suppression/deprecation을 전수 대조한다. 제거한 표면과 의도적으로 보존한 표면을 나누고, 보존 항목에는 이유와 owner를 남긴다. framework/runtime reachability 또는 후속 Epic의 intentional stub/planned seam 여부가 불명확하면 자동 삭제하지 않고 gap으로 보고한다.
 5. 각 phase 결과를 phase prose 파일로 남긴다.
-6. PASS 조건을 만족하면 `git status`, `git diff --check`, 필요한 `git add`, `git commit`을 실행해 task 변경을 로컬 커밋으로 닫는다. 커밋은 git-spec 의 의미 단위 커밋 분할 규칙으로 쪼개되 각 커밋은 hook을 통과하는 일관 상태여야 한다.
+6. PASS 조건을 만족하거나 [환경 제약으로 막힌 검사](#검증-실행-불가-시-정적-분석-pass-금지)만 남으면 `git status`, `git diff --check`, 필요한 `git add`, `git commit`을 실행해 task 변경을 로컬 커밋으로 닫는다. 커밋은 git-spec 의 의미 단위 커밋 분할 규칙으로 쪼개되 각 커밋은 hook을 통과하는 일관 상태여야 한다.
 7. PASS일 때만 다음 task를 위한 한 줄 요약을 보고에 남긴다. 요약 파일에는 직접 기록하지 않는다. 메인이 task 를 완료로 표시할 때 이 줄을 같은 작업 묶음의 다음 task 입력으로 기록한다. 함께 commit 마다 sha·제목·분할 근거(git-spec 분할 판정의 `제목 — 1번 문장` 목록), 담당 target GitHub issue AC 별 충족 증거를 남긴다. `(JOURNEY)`가 있으면 이 Story의 REQ 목록, flow/매니페스트, `acceptance_environment`, `harness_paths`, 수렴·acceptance 실행 인계를 함께 보고한다. build-worker 는 issue mutation 권한이 없으므로 체크박스를 직접 수정하지 않고 메인에게 증거만 인계한다.
 
 ### `JOURNEY_ENV_PREFLIGHT`
@@ -87,7 +87,7 @@
 
 ## 로컬 커밋 소유
 
-- build-worker 는 task green 이후 종료 전에 로컬 커밋을 만든다.
+- build-worker 는 작업 절차 6번의 커밋 조건을 만족하면 종료 전에 로컬 커밋을 만든다.
 - 허용 git 명령은 `git status`, `git diff`, `git diff --check`, `git add`, `git commit`, `git rev-parse HEAD` 정도의 로컬 작업이다.
 - 금지되는 외부 상태 변경은 계속 메인 영역이다: `git push`, `gh pr create`, `gh pr merge`, `gh issue` mutation, `gh api` mutation.
 - 커밋 메시지와 의미 단위 분할은 repo 의 git-spec 를 따른다. 모르면 임의 close keyword 를 넣지 말고 메인에게 확인 요청을 남긴다.
@@ -109,7 +109,7 @@
 
 ## 검증 실행 불가 시 — 정적 분석 PASS 금지
 
-환경 제약으로 실행하지 못한 검사는 명령과 차단 오류를 `build-validate.md`에 남기고 `VALIDATION_BLOCKED`로 메인에 넘긴다. 코드만 읽고 통과시키거나 도구 캐시(`GRADLE_USER_HOME` 등)를 작업 폴더로 옮겨 차단을 우회하지 않는다. 검사에서 실제 결함을 발견하면 `TESTS_FAIL`이다.
+환경 제약으로 실행하지 못한 검사는 명령과 차단 오류를 `build-validate.md`에 남기고 `VALIDATION_BLOCKED`로 메인에 넘긴다. 실행할 수 있는 검사를 모두 통과했다면 변경을 커밋하고 commit sha 도 함께 넘긴다. 커밋했더라도 실행하지 못한 검사가 있으면 `PASS`로 끝내지 않는다. 코드만 읽고 통과시키거나 도구 캐시(`GRADLE_USER_HOME` 등)를 작업 폴더로 옮겨 차단을 우회하지 않는다. 검사에서 실제 결함을 발견하면 `TESTS_FAIL`이다.
 
 ## 도구 사용 가드
 
