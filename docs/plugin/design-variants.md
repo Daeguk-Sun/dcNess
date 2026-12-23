@@ -184,6 +184,8 @@ LLM은 모든 관련 ux-flow의 화면 인벤토리·전이·여정과 확정 �
 
 designer는 확정 목업과 화면 흐름에 따라 `boards/journey-*.html`, `boards/screen-states.html`, `index.html`, `README.md`를 작성한다. 개정할 때는 변경된 요구사항과 보드·프로토타입의 실제 연결을 대조해 영향이 있는 부분만 고친다. 화면 그림은 확정 목업 iframe으로만 표시한다. 확정 목업 본문을 복사하지 않는다. 작성 → 아래 검증 → 실패 수정 → 재검증까지 designer가 하고, 메인은 결과를 확인한다. 프로젝트 `CLAUDE.md`와 `docs/index.md`의 포인터는 메인이 갱신한다.
 
+보드·입구에는 확정 목업이나 ux-flow의 해시를 기록하지 않는다. 예전에 기록한 `<!-- design-sources ... -->` 주석이나 README의 해시 기록 설명이 남아 있으면 갱신하지 말고 삭제한다. `prototype.html`의 `sources`는 검증에 쓰므로 유지한다.
+
 ```bash
 node "$CLAUDE_PLUGIN_ROOT/scripts/design/verify-boards.mjs" --project-root .
 ```

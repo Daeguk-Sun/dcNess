@@ -14,6 +14,7 @@ import shutil
 import subprocess  # nosec B404 - local CLI clients, no shell
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 if __package__:
@@ -46,13 +47,46 @@ def digest(blob):
 
 
 def command(args, *, cwd=ROOT, text=None, timeout=90):
-    result = subprocess.run(  # nosec B603 - fixed tools and flags, separate argv or stdin
-        args, cwd=cwd, input=text, capture_output=True, timeout=timeout, text=True, check=True
-    )
+    try:
+        result = subprocess.run(  # nosec B603 - fixed tools and flags, separate argv or stdin
+            args, cwd=cwd, input=text, capture_output=True, timeout=timeout, text=True, check=True
+        )
+    except subprocess.CalledProcessError as error:
+        print((error.stderr or "").strip(), file=sys.stderr)
+        raise
     return result.stdout
 
 
+def wait_until_awake(attempts=360):
+    """Turn the display on, then hold the Mac awake once it is fully up and online.
+
+    launchd can start a missed job in a DarkWake that lasts only seconds. With the
+    lid closed the display stays off, so wait for as long as that takes.
+    """
+    subprocess.Popen(["/usr/bin/caffeinate", "-u", "-t", "5"])  # nosec B603 - fixed tool and flags
+    # DarkWake has no Graphics capability.
+    while "Graphics" not in command(["/usr/bin/pmset", "-g", "systemstate"]):
+        time.sleep(10)
+    subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])  # nosec B603 - fixed tool and flags
+    for _ in range(attempts):
+        # Ask gh itself so its proxy and login settings apply.
+        try:
+            probe = subprocess.run(  # nosec B603 B607 - fixed tool and flags
+                ["gh", "api", "rate_limit"], capture_output=True, text=True, timeout=20, check=False
+            )
+        except subprocess.TimeoutExpired:
+            reason = "응답 시간을 초과했습니다."
+        else:
+            # Waiting cannot fix a login problem (exit 4, HTTP 4xx): let the query report it.
+            if probe.returncode in (0, 4) or "HTTP 4" in probe.stderr:
+                return
+            reason = probe.stderr.strip()
+        time.sleep(10)
+    raise RuntimeError(f"GitHub에 연결하지 못해 분석하지 못했습니다. {reason}")
+
+
 def issues():
+    wait_until_awake()
     return json.loads(
         command(
             [

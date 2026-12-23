@@ -68,7 +68,7 @@ python3.11 scripts/daily_review.py --publish
 bash scripts/launchd/install-loop-sweep.sh --uninstall
 ```
 
-로그인한 사용자 계정의 LaunchAgent로 실행하므로 Claude 대화창은 닫아도 됩니다. 컴퓨터가 꺼져 있거나 로그아웃한 동안에는 실행되지 않습니다. Claude 사용량은 해당 계정에서 차감됩니다.
+로그인한 사용자 계정의 LaunchAgent로 실행하므로 Claude 대화창은 닫아도 됩니다. 컴퓨터가 꺼져 있거나 로그아웃한 동안에는 실행되지 않습니다. 오전 10시에 Mac이 잠자기 상태였다면 이후 처음 깨어날 때 화면을 켜고, 네트워크가 연결되면 분석을 시작합니다. 덮개를 닫아 화면을 켤 수 없으면 덮개를 열 때까지 기다립니다. Claude 사용량은 해당 계정에서 차감됩니다.
 
 이슈 등록 없이 기존 집계만 예약하려면 `bash scripts/launchd/install-loop-sweep.sh`를 실행합니다. 기본 주기는 하루이며 `--interval 21600`처럼 초 단위로 조정할 수 있습니다. 두 방식은 같은 예약 항목을 사용하므로 마지막에 설치한 방식만 실행됩니다.
 

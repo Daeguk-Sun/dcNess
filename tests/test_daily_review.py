@@ -1,11 +1,13 @@
 """Daily review publishes a verified suggestion once, never a partial report."""
 
 import hashlib
+import io
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from harness.session_state import DEFAULT_RUN_DIR_TTL_SEC
 from scripts import daily_review as daily
@@ -54,6 +56,47 @@ class DailyReviewTest(unittest.TestCase):
 
     def go(self):
         return daily.run(self.registry, self.state)
+
+    def wait(self, states, probes):
+        with patch.object(daily.subprocess, "Popen") as popen, \
+             patch.object(daily, "command", side_effect=states), \
+             patch.object(daily.subprocess, "run", side_effect=probes) as probe, \
+             patch.object(daily.time, "sleep") as sleep:
+            daily.wait_until_awake(attempts=3)
+        return popen, probe, sleep
+
+    def test_waits_for_full_wake_and_network(self):
+        dark, full = "Capabilities are: CPU Network", "Capabilities are: CPU Graphics Audio Network"
+        offline = MagicMock(returncode=1, stderr="error connecting")
+        popen, probe, sleep = self.wait([dark] * 5 + [full], [offline, MagicMock(returncode=0)])
+        self.assertEqual(probe.call_count, 2)
+        self.assertEqual(sleep.call_count, 6)  # DarkWake does not use up attempts
+        started = [c.args[0] for c in popen.call_args_list]
+        self.assertTrue(any("-u" in args for args in started))
+        self.assertTrue(any("-i" in args and str(daily.os.getpid()) in args for args in started))
+
+    def test_wait_gives_up_with_the_connection_error(self):
+        with self.assertRaisesRegex(RuntimeError, "error connecting"):
+            self.wait(["CPU Graphics Network"], [MagicMock(returncode=1, stderr="error connecting")] * 3)
+
+    def test_hung_probe_is_retried_but_login_failure_is_not(self):
+        full = "CPU Graphics Network"
+        hung = daily.subprocess.TimeoutExpired("gh", 20)
+        for denied in (MagicMock(returncode=4, stderr=""), MagicMock(returncode=1, stderr="gh: Bad credentials (HTTP 401)")):
+            _, probe, sleep = self.wait([full], [hung, denied])
+            self.assertEqual((probe.call_count, sleep.call_count), (2, 1))
+            self.assertEqual(probe.call_args.kwargs["timeout"], 20)
+
+    def test_no_new_run_finishes_without_waiting_for_the_network(self):
+        self.log.unlink()
+        self.assertEqual(self.go(), "새로 완료된 실행이 없습니다.")
+        self.issues.assert_not_called()
+
+    def test_failed_command_leaves_its_error_message_in_the_log(self):
+        with patch("sys.stderr", new_callable=io.StringIO) as log, \
+             self.assertRaises(daily.subprocess.CalledProcessError):
+            daily.command([sys.executable, "-c", "import sys; sys.exit('error connecting')"])
+        self.assertIn("error connecting", log.getvalue())
 
     def test_table_rules_are_not_private_worker_text(self):
         report = self.root / "worker.md"
