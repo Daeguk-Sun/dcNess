@@ -66,7 +66,6 @@ flowchart TD
   hooks --> session
   worktree --> session
   boundary --> wave
-  boundary --> activation
   telemetry --> session
   cli <--> session
   cli --> ledger
@@ -123,8 +122,8 @@ flowchart TD
 | `run_review.py` | 1768 | 5 | `agent_boundary`, `agent_names`, `context_docs`, `efficiency.analyze_sessions`, `ledger`, `report_conclusion`, `session_state`, `session_state_fail_open`, `story_runner` |
 | `agent_names.py` | 28 | 6 | - |
 | `parallel_wave.py` | 815 | 5 | - |
-| `agent_boundary.py` | 2256 | 5 | `parallel_wave`, `session_state_activation` |
-| `session_state_activation.py` | 133 | 4 | `session_state` |
+| `agent_boundary.py` | 2224 | 5 | `parallel_wave` |
+| `session_state_activation.py` | 133 | 5 | `session_state` |
 | `session_state_fail_open.py` | 194 | 3 | - |
 | `guard_core.py` | 108 | 2 | `agent_names` |
 | `report_conclusion.py` | 67 | 6 | - |
