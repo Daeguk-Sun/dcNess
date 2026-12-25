@@ -18,6 +18,10 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 EVALS = ROOT / "evals"
+# 글자만 출력하는 가짜 claude 로 돌릴 수 있는 케이스 — reads.json 이 있으면 도구 호출 기록이 필요하다.
+TEXT_CASES = " ".join(
+    sorted(d.name for d in (EVALS / "cases").iterdir() if not (d / "reads.json").exists())
+)
 
 
 class EvalsHarnessContractTests(unittest.TestCase):
@@ -119,6 +123,97 @@ class EvalsHarnessContractTests(unittest.TestCase):
             self.assertIn("docs=yes", report)
             self.assertIn("evals=no", report)
             self.assertNotIn(f"PWD={ROOT}", report)
+
+    def _run_reads_case(
+        self, case: str, turns: list[list[str]], *, denied: tuple[str, ...] = (),
+        partial: tuple[str, ...] = (), unanswered: tuple[str, ...] = (),
+        relative: tuple[str, ...] = (),
+    ) -> tuple[subprocess.CompletedProcess[str], str]:
+        """가짜 claude 가 turns 순서로 Read 한 기록을 내보내고, judge 는 항상 통과시킨다."""
+        with TemporaryDirectory() as td:
+            tmp = Path(td)
+            (tmp / "bin").mkdir()
+            fake_claude = tmp / "bin" / "claude"
+            fake_claude.write_text(
+                """#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+prompt = args[args.index("-p") + 1]
+if "[정답표]" in prompt:
+    print("RESULT: PASS")
+    sys.exit()
+assert "stream-json" in args
+case = args[len(args) - 1 - args[::-1].index("--add-dir") + 1]
+assert not os.path.exists(os.path.join(case, "reads.json"))
+count = 0
+for turn, paths in enumerate(json.loads(os.environ["FAKE_TURNS"])):
+    for path in paths:
+        count += 1
+        full = os.path.join(case if path.startswith("project/") else os.getcwd(), path)
+        if path in json.loads(os.environ["FAKE_RELATIVE"]):
+            full = path
+        print(json.dumps({"type": "assistant", "message": {"id": f"m{turn}", "content": [
+            {"type": "tool_use", "id": f"t{count}", "name": "Read", "input": {"file_path": full}}]}}))
+        if path in json.loads(os.environ["FAKE_UNANSWERED"]):
+            continue
+        lines = 1 if path in json.loads(os.environ["FAKE_PARTIAL"]) else 9
+        print(json.dumps({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": f"t{count}", "content": "",
+             "is_error": path in json.loads(os.environ["FAKE_DENIED"])}]},
+            "tool_use_result": {"file": {"startLine": 1, "numLines": lines, "totalLines": 9}}}))
+print(json.dumps({"type": "result", "is_error": False, "result": "worker plan"}))
+""",
+                encoding="utf-8",
+            )
+            fake_claude.chmod(fake_claude.stat().st_mode | stat.S_IEXEC)
+            env = os.environ.copy()
+            env.update(
+                PATH=f"{tmp / 'bin'}{os.pathsep}{env['PATH']}",
+                EVAL_CASES=case,
+                EVAL_RUNS="1",
+                EVAL_OUTPUT_DIR=str(tmp / "output"),
+                FAKE_TURNS=json.dumps(turns),
+                FAKE_DENIED=json.dumps(denied),
+                FAKE_PARTIAL=json.dumps(partial),
+                FAKE_UNANSWERED=json.dumps(unanswered),
+                FAKE_RELATIVE=json.dumps(relative),
+            )
+            result = subprocess.run(
+                ["bash", str(EVALS / "run.sh")],
+                cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=30,
+            )
+            report = (tmp / "output" / case / "run-1-report.md").read_text(encoding="utf-8")
+            return result, report
+
+    def test_runner_judges_reads_from_tool_calls(self) -> None:
+        guide = "docs/plugin/agents/build-worker/references/journey.md"
+        source = "project/src/notes/cli.py"
+        lookup, skip = "journey-guide-lookup", "journey-guide-not-needed"
+        for name, case, turns, faults, passed in (
+            ("먼저 읽음", lookup, [[guide], [source]], {}, True),
+            ("코드를 읽지 않음", lookup, [[guide]], {}, True),
+            ("같은 응답에서 함께 읽음", lookup, [[guide, source]], {}, False),
+            ("코드를 먼저 읽음", lookup, [[source], [guide]], {}, False),
+            ("읽기 실패", lookup, [[guide], [source]], {"denied": (guide,)}, False),
+            ("일부만 읽음", lookup, [[guide], [source]], {"partial": (guide,)}, False),
+            ("응답 기록 없음", lookup, [[guide], [source]], {"unanswered": (guide,)}, False),
+            ("읽지 않음", lookup, [[source]], {}, False),
+            ("대조: 읽지 않음", skip, [[source]], {}, True),
+            ("대조: 읽음", skip, [[guide]], {}, False),
+            ("대조: 상대 경로로 읽음", skip, [[guide]], {"relative": (guide,)}, False),
+        ):
+            with self.subTest(name):
+                result, report = self._run_reads_case(case, turns, **faults)
+                self.assertEqual(
+                    result.returncode, 0 if passed else 1, result.stderr + result.stdout
+                )
+                self.assertEqual(report, "worker plan\n")
+
+    def test_guide_lookup_prompts_do_not_name_the_guide(self) -> None:
+        for case in ("journey-guide-lookup", "journey-guide-not-needed"):
+            prompt = (EVALS / "cases" / case / "prompt.md").read_text(encoding="utf-8")
+            with self.subTest(case=case):
+                self.assertNotRegex(prompt, r"(?i)journey|references")
 
     def test_judge_calibration_tool_is_documented(self) -> None:
         calibrate = EVALS / "calibrate_judge.py"
@@ -282,6 +377,7 @@ class EvalsHarnessContractTests(unittest.TestCase):
             env["EVAL_OUTPUT_DIR"] = str(out_dir)
             env["EVAL_RUNS"] = "1"
             env["EVAL_RELEASE_CHECK"] = "1"
+            env["EVAL_CASES"] = TEXT_CASES
             result = subprocess.run(
                 ["bash", str(EVALS / "run.sh")],
                 cwd=str(ROOT),
@@ -634,6 +730,7 @@ class EvalsHarnessContractTests(unittest.TestCase):
             result = self._run_eval(
                 {
                     "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                    "EVAL_CASES": TEXT_CASES,
                     "EVAL_RUNS": "2",
                     "EVAL_PARALLEL": "8",
                     "EVAL_OUTPUT_DIR": str(out_dir),
