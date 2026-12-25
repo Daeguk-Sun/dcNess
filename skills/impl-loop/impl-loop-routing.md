@@ -53,7 +53,7 @@ flowchart TB
 |---|---|
 | **build-worker 내부 `JOURNEY_ENV_PREFLIGHT`** | 자동 `(JOURNEY)`가 있을 때 기본 worker가 task를 읽은 직후 source read/edit 전 1회, main이 아니라 실제 worker 실행 컨텍스트에서 probe · 충족 또는 자동 준비 성공 → 같은 호출의 task TDD · 검출 불확실 → 불확실 근거를 남기고 같은 호출의 task TDD · 확실한 미충족 + 자동 준비 불가 → probe 근거를 남기고 같은 호출의 task TDD. 어떤 판정도 task 를 중단시키지 않으며 preflight 는 `IMPLEMENTATION_ESCALATE` 를 내지 않는다 · 마감 직전에도 준비할 수 없을 때만 [마감 절차](impl-loop-finish.md#journey)에 따라 환경 먼저 준비 / journey 검수 분리 중 하나를 1회 확인 · 분리 선택 → 해당 journey를 run-local `journey_deferred`로 보존하고 수렴·sealed acceptance·close 경계에서 제외. journey 미선언과 설계상 `human_verification`만 있으면 phase 비발동 |
 | **build-worker** | `PASS` + local commit sha + clean status(아래 task clean 기준) → `dcness-story-runner mark --status completed --commit <sha>` 후 `next-action` · `TESTS_FAIL` → build-worker rework([재시도 판단](#재시도-판단)) · `SPEC_GAP_FOUND` / `IMPLEMENTATION_ESCALATE` → [메인의 판단](#메인의-판단) · `VALIDATION_BLOCKED` → [검증 대행](#검증-대행) |
-| **headless execution recovery** | `timeout` / `idle_timeout` / `empty_output` / `phase_evidence` → 같은 provider에서 복구 · `boundary_violation` → 메인이 요구사항과 차단 경로를 보고 작업 지시나 계획을 고쳐 같은 chain 재개. 기존 변경을 보존하고 처음부터 수정 범위를 다시 검사한다. 새 권한은 기존 승인 절차를 따른다. |
+| **headless execution recovery** | `timeout` / `idle_timeout` / `empty_output` → 같은 provider에서 복구 · `boundary_violation` → 메인이 요구사항과 차단 경로를 보고 작업 지시나 계획을 고쳐 같은 chain 재개. 기존 변경을 보존하고 처음부터 수정 범위를 다시 검사한다. 새 권한은 기존 승인 절차를 따른다. |
 | **dcness-story-runner `next-action`** | `task` → 다음 task build-worker · `story-pr` → 끝난 story 브랜치에서 `dcness-story-runner seal-story`로 응답의 `pr_base`와 직전 story tip/branch를 state에 봉인하고, PR 없이 `next_branch_base`의 직전 story 브랜치에서 재분기한 뒤 chain 재호출 · `done` → `final_story` tip과 `stack_tip`을 확정하고 [`impl-loop-finish.md`](impl-loop-finish.md)를 lazy-load · `blocked` / `error` → task note를 근거로 [재시도 판단](#재시도-판단)에 따라 재시도 또는 사용자 위임 |
 
 task 구현 호출에서 `(JOURNEY)` REQ는 PASS 블로커가 아니다. build-worker가 flow 대본, `.dcness/` 밖 journey 매니페스트, 필요한 setup/teardown/상태전이 스크립트, `acceptance_environment`, `harness_paths`를 작성하고 마감 인계를 보고하면 task `PASS`로 진행한다. 메인 게이트 대행용 `VALIDATION_BLOCKED`와는 다른 경로다.
@@ -86,7 +86,7 @@ finding 수용 원칙: 같은 파일·주제·위험 클래스 finding 이 반�
 
 ## task clean / blocked
 
-- task clean = (build-worker PASS 또는 메인 검증 대행 통과) + phase prose 3개 + local commit sha + clean status + story-runner mark.
+- task clean = (build-worker PASS 또는 메인 검증 대행 통과) + local commit sha + clean status + story-runner mark.
 - clean status = 추적 중인 파일의 미커밋·staged 변경 없음. 추적 안 된 파일이 남으면(chain 의 `UNTRACKED_REMAINING` 목록 또는 메인의 `git status`) 메인이 mark 전에 파일마다 판단한다.
   - 먼저 누가 만들었는지와 이번 task 와의 관련성을 판단한다. harness 기록처럼 실행 맥락상 분명한 파일은 그 근거를 적고 넘어간다.
   - 작업 시작 전부터 있던 파일이나 출처가 불명확한 파일은 커밋 대상으로 보지 않고 보존한다. 검증 결과에 영향을 줬을 수 있으면 그 영향을 보고한다.
@@ -94,7 +94,7 @@ finding 수용 원칙: 같은 파일·주제·위험 클래스 finding 이 반�
   - 빌드 도구 산출물로 판단되고, 커밋된 내용만으로 기존 빌드·검증 명령이 그 파일을 다시 만들거나 그 파일 없이 성립하면 지우지 않고 진행한다. 남은 경로와 판단 근거를 보고하고, 프로젝트 `.gitignore` 보강이 근본 해결임을 사용자에게 알린다.
   - worker 가 이번 task 에서 만든 파일(커밋에서 빠진 새 소스·테스트, 커밋에 필요한 생성 결과, 설정 포함)은 실제 경로를 수정 허용 범위와 대조한다. 범위 안이면 mark 하지 않고 build-worker rework 로 커밋하게 한 뒤 새 commit sha 로 mark 한다. 범위 밖이면 boundary 위반으로 보고 mark 하지 않고 필요한 경로와 이유를 사용자에게 넘긴다.
 - story boundary clean = 해당 story의 모든 task completed + `seal-story`로 story branch tip/base 봉인 + PR 없이 다음 branch를 직전 story branch에서 재분기.
-- phase prose, commit sha, clean status, state mark 중 하나라도 없으면 false-clean blocked로 판정하고 다음 task로 넘기지 않는다.
+- commit sha, clean status, state mark 중 하나라도 없으면 false-clean blocked로 판정하고 다음 task로 넘기지 않는다.
 - 모든 target task가 completed 되면 이 문서를 더 읽지 않고 [`impl-loop-finish.md`](impl-loop-finish.md)로 이동한다.
 
 ## escalate 처리
@@ -108,7 +108,7 @@ finding 수용 원칙: 같은 파일·주제·위험 클래스 finding 이 반�
 | `--chain-state` (`/impl-loop`) | chain 출력의 `DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid>` 를 붙인 `dcness-helper end-run` 으로 현재 run 을 닫고 같은 `--chain-state` 로 chain 을 다시 호출한다. chain 이 새 run 과 `step_started` 를 만든다. `--rework` 는 task loop 중에는 사용할 수 없다. 예외: 모든 task 완료(`action=done`) 뒤 마감 단계는 `--rework --resume-provider <actual-provider>` 로 마지막 task run 에 새 build-worker step 을 연다 — `JOURNEY_CONVERGENCE` 재실행은 mode 를 붙이고, 마감 holistic review FAIL 수정은 mode 없이 부른다([`impl-loop-finish.md`](impl-loop-finish.md)). `--rework` 호출에는 마지막 task run 의 `DCNESS_RUN_ID=<rid>` 를 붙인다. 이어 쓸 run 을 명시하지 않으면 chain 은 새 run 을 만들지 않고 열린 run 후보를 보여 주며 멈춘다. |
 | `--direct-run` (`/impl`) | `--rework --resume-provider <actual-provider>` 로 같은 run 에 새 build-worker step 을 연다. |
 
-재개할 때는 무엇이 해결됐고 어떤 제약이 남았는지 다음 작업자에게 전달한다.
+재개할 때는 무엇이 해결됐고 어떤 제약이 남았는지를 이전 최종 보고의 경로와 함께 다음 작업자에게 전달한다.
 
 ## 후속
 

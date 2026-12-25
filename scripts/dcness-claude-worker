@@ -266,10 +266,6 @@ fi
   echo "run id: ${DCNESS_RUN_ID:-UNATTRIBUTED}"
   if [ -n "$CANONICAL_RUN_DIR" ]; then
     echo "canonical run directory: $CANONICAL_RUN_DIR"
-    echo "required phase prose:"
-    echo "- $CANONICAL_RUN_DIR/build-test.md"
-    echo "- $CANONICAL_RUN_DIR/build-impl.md"
-    echo "- $CANONICAL_RUN_DIR/build-validate.md"
   fi
   dcness_worker_time_info "$CLAUDE_TIMEOUT" "$CLAUDE_IDLE_TIMEOUT"
   echo
@@ -589,25 +585,6 @@ if [ -n "$BOUNDARY_PROBLEMS" ]; then
 fi
 
 dcness_validate_report_conclusion "$SCRIPT_DIR" "$TMP_PROSE" "$AGENT" || exit 76
-
-MISSING_PHASE_PROSE=""
-if [ "${DCNESS_PHASE_EVIDENCE_REQUIRED:-0}" = "1" ] \
-  && [ "$AGENT" = "build-worker" ] \
-  && [ -z "$MODE" ] \
-  && dcness_build_outcome_requires_phase_prose "$SCRIPT_DIR" "$TMP_PROSE"; then
-  MISSING_PHASE_PROSE="$(dcness_missing_build_phase_prose)"
-fi
-if [ -n "$MISSING_PHASE_PROSE" ]; then
-  {
-    echo
-    echo "----- REQUIRED PHASE PROSE MISSING -----"
-    printf '%s\n' "$MISSING_PHASE_PROSE"
-  } >> "$RAW_LOG"
-  emit_provider_failure 1 phase_evidence
-  echo "[dcness-claude-worker] BLOCKED: required build-worker phase prose is missing from the canonical run directory." >&2
-  printf '%s\n' "$MISSING_PHASE_PROSE" >&2
-  exit 1
-fi
 
 dcness_export_stage_conclusion "$SCRIPT_DIR" "$TMP_PROSE"
 

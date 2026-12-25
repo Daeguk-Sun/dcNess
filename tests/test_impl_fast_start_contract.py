@@ -274,7 +274,7 @@ class ImplFastStartContractTests(unittest.TestCase):
             )
         )
 
-    def test_headless_workers_receive_canonical_phase_contract_only(self) -> None:
+    def test_headless_workers_require_only_the_final_report(self) -> None:
         for wrapper in (
             self.read("scripts/dcness-codex-worker"),
             self.read("scripts/dcness-claude-worker"),
@@ -283,8 +283,8 @@ class ImplFastStartContractTests(unittest.TestCase):
                 self.assertIn("CANONICAL_RUN_DIR", wrapper)
                 self.assertNotIn("TDD_PROMPT_GUIDANCE", wrapper)
                 self.assertNotIn("PROJECT TDD CONTRACT", wrapper)
-                self.assertIn("build-test.md", wrapper)
-                self.assertIn("phase_evidence", wrapper)
+                self.assertNotIn("build-test.md", wrapper)
+                self.assertNotIn("PHASE", wrapper)
 
 
 if __name__ == "__main__":

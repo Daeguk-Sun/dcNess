@@ -247,9 +247,9 @@ fi
   --prompt-file "$PROMPT_FILE"
 ```
 
-`dcness-implementation-chain` 은 worktree/default-branch 검사를 state mutation보다 먼저 수행하고, story state·previous tasks·현재 task run·`step_started`를 한 번만 준비한 뒤 provider를 fork한다. wrapper는 canonical primary run directory 및 phase prose 절대경로를 주입한다. Codex에는 그 exact run directory만 추가 writable root로 연다. PASS 전 wrapper가 phase prose 3개, task boundary를 검사한다. 결론이 `PASS`가 아닌 terminal receipt는 phase prose clean 게이트로 재시도하지 않고 원래 결론을 그대로 보존하며, chain은 그 결론을 읽어 `IMPLEMENTATION_NOT_COMPLETED conclusion=<enum>` + exit 76으로 노출한다. 결론 줄이 없거나 형식이 잘못되면 wrapper는 해당 진단과 exit 76을 반환하며, chain은 provider 인프라 실패로 분류하거나 다른 provider로 fallback하지 않는다. 보고를 수정한 뒤 다시 기록해야 한다. 자동 `(JOURNEY)` 검수 환경이 미충족이어도 구현은 중단하지 않는다 — 환경 처분은 마감의 수렴 직전이 소유한다.
+`dcness-implementation-chain` 은 worktree/default-branch 검사를 state mutation보다 먼저 수행하고, story state·previous tasks·현재 task run·`step_started`를 한 번만 준비한 뒤 provider를 fork한다. wrapper는 canonical primary run directory 절대경로를 주입한다. Codex에는 그 exact run directory만 추가 writable root로 연다. PASS 전 wrapper가 task boundary를 검사한다. 결론이 `PASS`가 아닌 terminal receipt는 재시도하지 않고 원래 결론을 그대로 보존하며, chain은 그 결론을 읽어 `IMPLEMENTATION_NOT_COMPLETED conclusion=<enum>` + exit 76으로 노출한다. 결론 줄이 없거나 형식이 잘못되면 wrapper는 해당 진단과 exit 76을 반환하며, chain은 provider 인프라 실패로 분류하거나 다른 provider로 fallback하지 않는다. 보고를 수정한 뒤 다시 기록해야 한다. 자동 `(JOURNEY)` 검수 환경이 미충족이어도 구현은 중단하지 않는다 — 환경 처분은 마감의 수렴 직전이 소유한다.
 
-chain은 `headless-chain`(Codex headless → Claude headless → Claude main), `claude-headless`, `claude` 를 같은 routing config 로 실행한다. workspace 변경 전 실패만 다음 provider로 넘어간다. 변경 후 `timeout`·`idle_timeout`·`empty_output`·`phase_evidence`는 같은 작업 공간과 provider에서 기본 2회까지 복구한다. `boundary_violation`은 자동 재시도하지 않는다. 메인이 차단 경로와 요구사항을 보고 작업자의 실수를 고치게 하거나 계획을 바로잡아 같은 chain을 이어 간다. 처음 작업을 시작한 시점부터 다시 검사해 통과해야 차단이 풀린다. 새 권한이 필요하면 승인 절차를 따른다. 사용자가 예외를 수용한 경우에만 `dcness-helper accept-boundary-block --reason "<수용 근거>"`로 기록한다. post-run boundary guard가 멈추는 대상은 쓰기 경계를 벗어난 추적 중인 파일의 수정·staged·커밋된 변경과, 쓰기 경계를 벗어난 추적 안 된 파일 중 커밋 없이도 효력이 생기는 파일(프로젝트 루트 밖이나 INFRA 경로에 놓이거나 그곳을 가리키는 파일)이다. 그 밖의 추적 안 된 파일은 빌드 도구가 worker 없이 만들 수 있으므로 멈추지 않고 raw log와 chain의 `UNTRACKED_REMAINING` 목록으로 메인 판단에 넘긴다.
+chain은 `headless-chain`(Codex headless → Claude headless → Claude main), `claude-headless`, `claude` 를 같은 routing config 로 실행한다. workspace 변경 전 실패만 다음 provider로 넘어간다. 변경 후 `timeout`·`idle_timeout`·`empty_output`은 같은 작업 공간과 provider에서 기본 2회까지 복구한다. `boundary_violation`은 자동 재시도하지 않는다. 메인이 차단 경로와 요구사항을 보고 작업자의 실수를 고치게 하거나 계획을 바로잡아 같은 chain을 이어 간다. 처음 작업을 시작한 시점부터 다시 검사해 통과해야 차단이 풀린다. 새 권한이 필요하면 승인 절차를 따른다. 사용자가 예외를 수용한 경우에만 `dcness-helper accept-boundary-block --reason "<수용 근거>"`로 기록한다. post-run boundary guard가 멈추는 대상은 쓰기 경계를 벗어난 추적 중인 파일의 수정·staged·커밋된 변경과, 쓰기 경계를 벗어난 추적 안 된 파일 중 커밋 없이도 효력이 생기는 파일(프로젝트 루트 밖이나 INFRA 경로에 놓이거나 그곳을 가리키는 파일)이다. 그 밖의 추적 안 된 파일은 빌드 도구가 worker 없이 만들 수 있으므로 멈추지 않고 raw log와 chain의 `UNTRACKED_REMAINING` 목록으로 메인 판단에 넘긴다.
 
 `/impl-loop`는 single/chain 모두 implementation chain에 `--chain-state`와 전체 `--init-path`를 넘긴다. chain이 missing state를 story runner로 한 번 초기화하고, 같은 task 목록·project root 재호출은 기존 state를 재사용한다. state의 `chain_id`가 수명 진본이며 cache sidecar는 같은 state 디렉터리의 `provider-failure-cache/<chain_id>.json`이다. 완료 chain은 cache를 소비하지 않으며 archive/force init 시 기존 sidecar를 무효화한다. state의 `project_root`가 현재 project/worktree와 다르면 provider fork 전에 거부한다.
 
@@ -357,13 +357,9 @@ headless wrapper의 동일-provider bounded recovery는 같은 active outer step
 
 **안티패턴** (begin/end-step 쌍 누락): ❌ build-worker local commit 후 git status 확인 → end-step skip / ❌ FAIL 후 build-worker rework 호출 시 begin/end-step 미포함 / ❌ end-step 보류 중 다음 step 진입으로 망각 / ❌ task 간 보고 작성 후 begin-step 재호출 누락.
 
-### build-worker phase prose (`/impl-loop` Hybrid A 한정)
+### build-worker 단계와 기록
 
-build-worker 는 한 sub-agent 호출(= 메인 outer step) 안에서 3 phase (test → impl → validate) 를 직렬 진행하며 phase prose (`build-test.md` / `build-impl.md` / `build-validate.md`) 를 *자체 Write* 한다. phase prose는 inner 작업 증거이지 outer Agent lifecycle receipt가 아니다. worker가 phase마다 outer `begin-step`/`end-step`을 다시 호출하거나 phase prose를 outer completion으로 append하면 중복 기록이다. outer Claude Agent는 SubagentStart/PostToolUse가 1쌍으로 기록하고, headless worker는 chain `step_started` + wrapper `step_completed` 한 쌍으로 기록한다. phase 분할·각 phase 책임·검증 항목 풀스펙은 [`build-worker-agent.md`](agents/build-worker/build-worker-agent.md)가 소유한다.
-
-phase prose 실제 기록 디렉토리 = wrapper가 prompt에 주입하는 canonical absolute run directory (`.claude/harness-state/.sessions/<sid>/runs/<run-id>`). linked worktree 안에서 같은 상대경로를 다시 계산하거나 `phases/<RUN_ID>/`를 만들지 않는다. build-worker 는 PASS 전에 phase prose 3개를 모두 쓰고, chain-owned wrapper는 PASS terminal receipt 전에 세 파일을 검사한다.
-
-선택적 polish/retry 기록이 필요하면 `build-polish.md` 도 같은 run_dir 에만 둔다. clean 게이트가 요구하는 필수 phase prose 는 `build-test.md` / `build-impl.md` / `build-validate.md` 3개다.
+build-worker 는 한 sub-agent 호출(= 메인 outer step) 안에서 test → impl → validate 단계를 이어서 진행하고, 리뷰에 필요한 증거를 최종 보고 하나에 남긴다. 단계마다 outer `begin-step`/`end-step`을 다시 호출하면 중복 기록이다. outer Claude Agent는 SubagentStart/PostToolUse가 1쌍으로 기록하고, headless worker는 chain `step_started` + wrapper `step_completed` 한 쌍으로 기록한다. 단계별 책임과 보고에 남길 증거는 [`build-worker-agent.md`](agents/build-worker/build-worker-agent.md)가 소유한다.
 
 ### ENUM 분기
 

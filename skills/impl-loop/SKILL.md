@@ -171,8 +171,8 @@ partial output에 provider 실패가 보여도 fallback을 포함한 chain이 te
 conclusion=<enum>`은 worker가 non-PASS로 끝냈다는 뜻이며 완료가 아니다. mark하지
 말고 `TESTS_FAIL`·`SPEC_GAP_FOUND`·`VALIDATION_BLOCKED`·`IMPLEMENTATION_ESCALATE`를
 [`impl-loop-routing.md`](impl-loop-routing.md)대로 처리한다. chain이 결론을 읽지
-못했다는 WARN을 남기고 완료로 보고한 경우에만 메인이 commit sha·state mark·phase
-prose로 false-clean을 직접 확인한다. 같은 current run에 이미 `step_completed`가
+못했다는 WARN을 남기고 완료로 보고한 경우에만 메인이 commit sha·state mark·최종
+보고로 false-clean을 직접 확인한다. 같은 current run에 이미 `step_completed`가
 있으면 chain 재호출도 provider를 다시 fork하지 않는 no-op이며, 그 receipt가
 non-PASS면 `ALREADY_COMPLETED` 안내대로 run을 닫고 다시 호출한다.
 

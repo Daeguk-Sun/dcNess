@@ -17,6 +17,12 @@ from tests.claude_stream_stub import write_claude_text_stub
 
 ROOT = Path(__file__).resolve().parents[1]
 CHAIN = ROOT / "scripts" / "dcness-implementation-chain"
+PASS_REPORT = """\
+구현 전 `python3 -m unittest tests.test_count` 는 count 명령이 없어 종료 코드 1 로 실패했습니다.
+구현 후 같은 명령이 종료 코드 0 으로 통과했습니다.
+
+결론: PASS
+"""
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -73,20 +79,7 @@ class DirectHeadlessImplTests(unittest.TestCase):
             count=$((count + 1))
             printf '%s' "$count" > "$PROVIDER_COUNT"
             cat > "$PROMPT_CAPTURE"
-            python3 - "$PROMPT_CAPTURE" <<'PY'
-            import pathlib
-            import re
-            import sys
-
-            prompt = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
-            match = re.search(r"^canonical run directory: (.+)$", prompt, re.MULTILINE)
-            if not match:
-                raise SystemExit("canonical run directory missing")
-            run_dir = pathlib.Path(match.group(1))
-            for phase in ("build-test.md", "build-impl.md", "build-validate.md"):
-                (run_dir / phase).write_text(f"{phase} direct evidence\\n", encoding="utf-8")
-            PY
-            printf 'Direct worker completed.\\n\\n결론: PASS\\nMUST FIX: 0\\n'
+            printf '%s' "$FINAL_REPORT"
             """,
         )
         _write_executable(
@@ -114,23 +107,7 @@ class DirectHeadlessImplTests(unittest.TestCase):
             count=$((count + 1))
             printf '%s' "$count" > "$PROVIDER_COUNT"
             cat > "$PROMPT_CAPTURE"
-            python3 - "$PROMPT_CAPTURE" "$output" <<'PY'
-            import pathlib
-            import re
-            import sys
-
-            prompt = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
-            match = re.search(r"^canonical run directory: (.+)$", prompt, re.MULTILINE)
-            if not match:
-                raise SystemExit("canonical run directory missing")
-            run_dir = pathlib.Path(match.group(1))
-            for phase in ("build-test.md", "build-impl.md", "build-validate.md"):
-                (run_dir / phase).write_text(f"{phase} direct evidence\\n", encoding="utf-8")
-            pathlib.Path(sys.argv[2]).write_text(
-                "Direct Codex worker completed.\\n\\n결론: PASS\\nMUST FIX: 0\\n",
-                encoding="utf-8",
-            )
-            PY
+            printf '%s' "$FINAL_REPORT" > "$output"
             """,
         )
         return bin_dir
@@ -146,6 +123,7 @@ class DirectHeadlessImplTests(unittest.TestCase):
         extra_args: tuple[str, ...] = (),
         run_id: str = "",
         limits: tuple[int, int] | None = None,
+        final_report: str = PASS_REPORT,
     ) -> subprocess.CompletedProcess[str]:
         prompt = base / "prompt.md"
         prompt.write_text(
@@ -168,6 +146,7 @@ class DirectHeadlessImplTests(unittest.TestCase):
                 "DCNESS_FORCE_ENABLE": "1",
                 "DCNESS_SESSION_ID": "sid-direct-impl",
                 "CODEX_EXIT_CODE": str(codex_exit_code),
+                "FINAL_REPORT": final_report,
                 "PATH": f"{bin_dir}{os.pathsep}/usr/bin:/bin:/usr/sbin:/sbin",
                 "PROMPT_CAPTURE": str(base / "provider-prompt.md"),
                 "PROVIDER_COUNT": str(base / "provider-count.txt"),
@@ -216,6 +195,62 @@ class DirectHeadlessImplTests(unittest.TestCase):
         self.prompt_capture = base / "provider-prompt.md"
         return result
 
+    def _launch_with_report(
+        self, provider: str, report: str
+    ) -> tuple[subprocess.CompletedProcess[str], list[str], list[dict]]:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            primary, worktree = self._fixture(base)
+            result = self._launch(
+                primary=primary,
+                project=worktree,
+                base=base,
+                # headless-chain 은 codex-headless 를 먼저 실행한다.
+                provider={"codex-headless": "headless-chain"}.get(provider, provider),
+                final_report=report,
+            )
+            run_root = (
+                primary / ".claude/harness-state/.sessions/sid-direct-impl/runs"
+            )
+            (run_dir,) = run_root.glob("run-*")
+            events = [
+                json.loads(line)
+                for line in (run_dir / "ledger.jsonl")
+                .read_text(encoding="utf-8")
+                .splitlines()
+            ]
+            for event in events:
+                if event["event"] == "step_completed":
+                    event["prose"] = Path(event["prose_file"]).read_text(encoding="utf-8")
+            files = sorted(path.name for path in run_dir.glob("build-*.md"))
+        return result, files, events
+
+    def test_pass_completes_with_evidence_only_in_the_final_report(self) -> None:
+        for provider in ("codex-headless", "claude-headless"):
+            with self.subTest(provider=provider):
+                result, files, events = self._launch_with_report(provider, PASS_REPORT)
+
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(
+                    f"IMPLEMENTATION_COMPLETED provider={provider}", result.stderr
+                )
+                self.assertEqual(files, ["build-worker.md"])
+                self.assertEqual(events[-1]["event"], "step_completed")
+                self.assertIn("구현 전", events[-1]["prose"])
+                self.assertIn("종료 코드 1", events[-1]["prose"])
+
+    def test_empty_or_unconcluded_report_is_never_completed(self) -> None:
+        for provider in ("codex-headless", "claude-headless"):
+            for report in ("", "작업을 마쳤습니다.\n"):
+                with self.subTest(provider=provider, report=report):
+                    result, _, events = self._launch_with_report(provider, report)
+
+                    self.assertNotEqual(result.returncode, 0, result.stderr)
+                    self.assertNotIn("IMPLEMENTATION_COMPLETED", result.stderr)
+                    self.assertNotIn(
+                        "step_completed", [event["event"] for event in events]
+                    )
+
     def test_direct_one_shot_creates_lite_run_and_opposite_review_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
@@ -259,8 +294,6 @@ class DirectHeadlessImplTests(unittest.TestCase):
             prompt = self.prompt_capture.read_text(encoding="utf-8")
             self.assertIn("target: issue #1192 fixture", prompt)
             self.assertIn("canonical run directory:", prompt)
-            for phase in ("build-test.md", "build-impl.md", "build-validate.md"):
-                self.assertTrue((run_dirs[0] / phase).is_file())
 
             repeated = self._launch(
                 primary=primary,

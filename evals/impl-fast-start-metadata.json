@@ -314,7 +314,7 @@
     "tests": [
       "tests.test_impl_loop_launch.ImplLoopLaunchTests.test_one_call_initializes_in_worktree_and_starts_step_before_provider",
       "tests.test_impl_loop_launch.ImplLoopLaunchTests.test_completed_current_run_is_idempotent_without_second_provider_fork",
-      "tests.test_impl_loop_launch.ImplLoopLaunchTests.test_missing_canonical_phase_prose_recovers_without_duplicate_step"
+      "tests.test_impl_loop_launch.ImplLoopLaunchTests.test_empty_first_report_recovers_from_worker_log_without_duplicate_step"
     ],
     "required_ledger": [
       "run_started",

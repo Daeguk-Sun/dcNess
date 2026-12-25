@@ -235,11 +235,12 @@ class WriteBoundaryTests(unittest.TestCase):
                     check_write_allowed("impl-validator", unresolved[0], cwd=project, shell_context=True)
                 )
 
-    def test_run_prose_carveout_is_narrow(self) -> None:
+    def test_run_directory_records_are_not_writable_by_agents(self) -> None:
         run = ".claude/harness-state/.sessions/s/runs/run-1/"
         with tempfile.TemporaryDirectory() as directory, external_boundary():
             root = Path(directory)
-            self.assertIsNone(check_write_allowed("build-worker", run + "build-impl.md", cwd=root))
+            self.assertIsNotNone(check_write_allowed("build-worker", run + "build-worker.md", cwd=root))
+            self.assertIsNotNone(check_write_allowed("build-worker", run + "build-impl.md", cwd=root))
             self.assertIsNotNone(check_write_allowed("build-worker", run + "impl-validator.md", cwd=root))
             self.assertIsNotNone(check_write_allowed("module-architect", run + "build-impl.md", cwd=root))
 

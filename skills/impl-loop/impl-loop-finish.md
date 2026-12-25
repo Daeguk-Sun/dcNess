@@ -5,7 +5,7 @@
 ## merge candidate와 review 입력
 
 - 단일 story는 story branch vs main, 다중 story는 최종 stack tip vs main을 merge candidate로 고정한다.
-- task별 commit, 검증 명령, phase prose, target GitHub issue AC snapshot을 수집한다. 구조도 대조가 필요하면 build-worker Cartography impact, affected Root Cartography, 관련 epic/decision도 수집한다.
+- task별 commit, 검증 명령, build-worker 최종 보고(구현 전 실패 기록 포함, 보고에 없으면 해당 run 폴더의 다른 기록에서 찾는다), target GitHub issue AC snapshot을 수집한다. 구조도 대조가 필요하면 build-worker Cartography impact, affected Root Cartography, 관련 epic/decision도 수집한다.
 - review 대상이 commit이면 commit id와 변경 파일 목록을 선행한다. uncommitted diff일 때만 diff 파일을 쓴다.
 - 첫 라운드는 base..candidate 전체 holistic 입력을 준다. 같은 close의 재리뷰(`FAIL` 뒤 root-cause 수정이든 직전 `PASS` 뒤 추가 커밋이든)에서는 validator 실행 도구가 같은 run의 직전 receipt를 `[PREVIOUS_RECEIPT]`로 붙인다. 여기에 `prose_file` + `sha256`, 직전 candidate HEAD/tree/workspace root, 현재 candidate HEAD/tree/workspace root가 들어가므로 메인 prompt에는 이번 finding과 판단 맥락만 쓴다.
 - [`agent-prompt-slots.md`](../../docs/plugin/templates/agent-prompt-slots.md)는 validator/acceptance 호출 직전에만 읽는다.
@@ -244,7 +244,7 @@ node "$PLUGIN_ROOT/scripts/check_issue_body.mjs" \
 
 ## 종료
 
-처리 N/N, task commit, story/QA PR URL, final tip, review round, acceptance, 구조도 대조가 필요한 경우의 Cartography freshness, target issue AC close audit, human verification 잔여를 보고한다. phase prose 3개·commit·state mark·필수 review/acceptance/audit 중 하나라도 없으면 clean으로 보고하지 않는다.
+처리 N/N, task commit, story/QA PR URL, final tip, review round, acceptance, 구조도 대조가 필요한 경우의 Cartography freshness, target issue AC close audit, human verification 잔여를 보고한다. commit·state mark·필수 review/acceptance/audit 중 하나라도 없으면 clean으로 보고하지 않는다.
 
 PR/merge handoff 전에는 story worktree를 유지한다. 종료 시점에만 [`loop-procedure.md` worktree 분기](../../docs/plugin/loop-procedure.md#worktree-분기-action-루프-한정)를 읽고, 커밋 흡수와 clean 상태가 모두 증명된 worktree만 `ExitWorktree(action="remove")`하며 dirty/unmerged worktree는 `ExitWorktree(action="keep")`한다.
 
