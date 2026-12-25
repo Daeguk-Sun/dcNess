@@ -4,12 +4,10 @@
 
 - mode: `task | JOURNEY_ENV_PREFLIGHT | JOURNEY_CONVERGENCE`
 
-## Phase Summary
+## 테스트 선작성 증거
 
-- build-test:
-- build-impl:
-- build-validate:
-- commit:
+- 구현 전 실패: 테스트 명령, 종료 코드, 실패 이유 (테스트할 수 없는 변경이면 건너뛴 이유)
+- 구현 후 통과: 같은 테스트의 명령, 종료 코드
 
 ## 핵심 finding
 
@@ -18,6 +16,7 @@
 ## 동작 증거
 
 - 실행한 검사: 검사 명령·대상·종료 코드, 다시 실행한 이유, 도구가 이전 결과를 재사용했는지(예: Gradle `UP-TO-DATE`·`FROM-CACHE`) 실제로 실행했는지, 범위를 넓힌 이유
+- 실행하지 못한 검사와 막힌 이유:
 - 핵심 AC별 증거:
 - mock/stub/fake 경계:
 - typecheck/compile warning:
@@ -55,14 +54,6 @@
 - 다음 task 요약 (한 줄):
 - 메인이 다음에 할 일: `dcness-story-runner mark --status completed --commit <sha> --summary "<다음 task 요약>"` 또는 finding 처리
 - PR trailer 판단에 필요한 정보:
-
-## phase prose 파일
-
-- `<run_dir>/build-test.md`
-- `<run_dir>/build-impl.md`
-- `<run_dir>/build-validate.md`
-
-`<run_dir>`는 harness-state run_dir이며 `phases/<RUN_ID>/`를 쓰지 않는다.
 
 결론 줄에는 결론 값만 쓰고, 사유는 본문에 쓴다.
 

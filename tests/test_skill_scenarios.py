@@ -5,7 +5,7 @@ LLM 호출 없이, 문서에 핵심 룰 문구(닻)가 존속하는지만 assert
 
 설계 원칙 (이슈 #521 AC #4 + CLAUDE.md 안티패턴 3 정합):
 - agent 의 *런타임 출력 형식*을 강제하지 않는다. 문서에 룰이 존속하는지만 본다.
-  즉 catastrophic *행동*(시퀀스 / false-clean / TaskCreate / phase prose / 5줄 echo)의
+  즉 catastrophic *행동*(시퀀스 / false-clean / TaskCreate / 최종 보고 증거 / 5줄 echo)의
   문서적 보존만 검증한다.
 - anchor 는 의미 최소 단위로 잡는다. 긴 문장을 통째로 박지 않는다 — 정상 리워딩에는 안 깨지고
   룰의 *의미*가 사라질 때만 FAIL 하도록.
@@ -94,26 +94,25 @@ class SkillScenarioRegressionTests(unittest.TestCase):
         self.assertIn("단일 구현 엔진 `build-worker`", self.impl_loop_skill)
         self.assertIn("action=story-pr", self.impl_loop_skill)
 
-    # ----- 시나리오 2a — build-worker phase prose 3개 -----
-    def test_build_worker_requires_three_phase_prose_files(self) -> None:
-        """build-worker 는 build-test.md / build-impl.md / build-validate.md 3개 phase prose 를 남겨야 한다.
-
-        phase prose 누락은 false-clean 의 대표 회귀 — 누락 시 blocked 강등이 룰이다.
-        """
-        for name in ("build-test.md", "build-impl.md", "build-validate.md"):
-            self.assertIn(name, self.build_worker)
-        # phase prose 3개 작성 의무. 작성 뒤 `ls` 재확인은 요구하지 않는다.
-        self.assertIn("phase prose", self.build_worker)
-        self.assertIn("3개를 모두 쓴다", self.build_worker)
+    # ----- 시나리오 2a — build-worker 최종 보고 증거 -----
+    def test_build_worker_keeps_review_evidence_in_the_final_report(self) -> None:
+        """리뷰에 필요한 증거는 최종 보고 하나에 남기고, 단계별 파일은 요구하지 않는다."""
+        section = self.build_worker.split("## 최종 보고에 남길 증거", 1)[1].split("\n## ", 1)[0]
+        for needle in (
+            "구현 전에 실패한 테스트의 명령, 종료 코드, 실패 이유",
+            "건너뛴 이유",
+            "구현 후 같은 테스트",
+            "lint, build, typecheck",
+            "실행하지 못한 검사",
+        ):
+            self.assertIn(needle, section)
         report = (
             ROOT
             / "docs/plugin/agents/build-worker/templates/build-worker-report.md"
         ).read_text(encoding="utf-8")
-        self.assertNotIn("`ls <run_dir>", self.build_worker)
-        self.assertNotIn("`ls`로 확인", self.build_worker + report)
-        self.assertNotIn("phase prose ls", report)
-        # impl-loop 안티패턴 — phase prose 부재 시 blocked 강등.
-        self.assertIn("phase prose 3개", self.impl_loop_contract)
+        for text in (self.build_worker, report, self.impl_loop_contract, self.impl_loop_finish):
+            for name in ("build-test.md", "build-impl.md", "build-validate.md", "phase prose"):
+                self.assertNotIn(name, text)
 
     # ----- 시나리오 2a-2 — build-worker 결론 enum 노출 정합 -----
     def test_build_worker_conclusion_enums_consistent_with_template(self):
@@ -138,7 +137,7 @@ class SkillScenarioRegressionTests(unittest.TestCase):
     def test_false_clean_downgrades_to_blocked(self) -> None:
         """worker/validator 흔적 없이 clean 표기 금지 — false-clean → blocked 강등 (#431)."""
         # impl-loop SKILL: false-clean 의심 → blocked 강등 (한 문장 안에 인과).
-        self.assertIn("phase prose", self.impl_loop_finish)
+        self.assertIn("최종 보고", self.impl_loop_finish)
         self.assertIn("clean으로 보고하지 않는다", self.impl_loop_finish)
         # impl-loop routing: clean 판정 게이트에서도 false-clean → blocked.
         self.assertRegex(self.impl_loop_routing, r"false-clean.*blocked")

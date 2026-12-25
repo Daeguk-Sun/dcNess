@@ -298,7 +298,7 @@ module-architect 가 epic architecture 의 모듈 목록 또는 `docs/decisions/
 |---|---|
 | [`system-architect`](../../../../agents/system-architect.md) | THIN_BOOTSTRAP 의 큰 모듈 topology 또는 CHECKPOINT 보고의 system boundary 결정, module responsibility 보강, 의존성 차단 도구, DI 패턴 |
 | [`module-architect`](../../../../agents/module-architect.md) | epic architecture 모듈 목록, impl 템플릿 `주의사항` 의 모듈 설계 주의, owner/entrypoint 요약, 작은 공개 노출 범위, module/decision 링크, Story 동작 수직 슬라이스, 검증 가능한 수용 기준 |
-| [`build-worker`](../../../../agents/build-worker.md) | phase 보고의 RED/GREEN/self-validate 증거, 계약 준수, 의존 주입 또는 wrapper 사용 |
+| [`build-worker`](../../../../agents/build-worker.md) | 최종 보고의 RED/GREEN/self-validate 증거, 계약 준수, 의존 주입 또는 wrapper 사용 |
 | [`architecture-validator`](../../../../agents/architecture-validator.md) | 설계 표준, 계약과 인터페이스, 구현 가능성 축의 finding 또는 PASS 근거 |
 | [`impl-validator`](../../../../agents/impl-validator.md) | merge candidate diff 의 의존 계약, 도메인/디자인 정합, 구현 위험, Agent Operability finding 또는 PASS 근거 |
 

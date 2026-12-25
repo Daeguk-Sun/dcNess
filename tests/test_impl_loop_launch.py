@@ -109,7 +109,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
         primary: Path,
         project: Path,
         base: Path,
-        omit_phase_first_attempt: bool = False,
+        empty_first_report: bool = False,
         use_claude_session_env: bool = False,
         acceptance_required: bool = True,
         provider_conclusion: str = "PASS",
@@ -154,23 +154,10 @@ class ImplLoopLaunchTests(unittest.TestCase):
             cat > "$PROMPT_CAPTURE"
             if [ "$PROVIDER_CONCLUSION" != "PASS" ]; then
               :
-            elif [ "$OMIT_PHASE_FIRST" = "1" ] && [ "$count" -eq 1 ]; then
+            elif [ "$EMPTY_FIRST_REPORT" = "1" ] && [ "$count" -eq 1 ]; then
               mkdir -p src
-              printf 'partial work preserved for recovery\\n' > src/phase-recovery.txt
-            else
-              python3 - "$PROMPT_CAPTURE" <<'PY'
-            import pathlib
-            import re
-            import sys
-
-            prompt = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
-            match = re.search(r"^canonical run directory: (.+)$", prompt, re.MULTILINE)
-            if not match:
-                raise SystemExit("canonical run directory missing")
-            run_dir = pathlib.Path(match.group(1))
-            for phase in ("build-test.md", "build-impl.md", "build-validate.md"):
-                (run_dir / phase).write_text(f"{phase} fixture evidence\\n", encoding="utf-8")
-            PY
+              printf 'partial work preserved for recovery\\n' > src/report-recovery.txt
+              exit 0
             fi
             printf 'Worker completed without fixture mutation.\\n\\n결론: %s\\n' "$PROVIDER_CONCLUSION"
             """,
@@ -179,7 +166,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
         env.update(
             {
                 "DCNESS_FORCE_ENABLE": "1",
-                "OMIT_PHASE_FIRST": "1" if omit_phase_first_attempt else "0",
+                "EMPTY_FIRST_REPORT": "1" if empty_first_report else "0",
                 "PATH": f"{bin_dir}{os.pathsep}/usr/bin:/bin:/usr/sbin:/sbin",
                 "PROVIDER_CONCLUSION": provider_conclusion,
                 "PROMPT_CAPTURE": str(prompt_capture),
@@ -303,9 +290,6 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 f"canonical run directory: {run_dirs[0].resolve()}",
                 prompt,
             )
-            for phase in ("build-test.md", "build-impl.md", "build-validate.md"):
-                self.assertIn(str((run_dirs[0] / phase).resolve()), prompt)
-                self.assertTrue((run_dirs[0] / phase).is_file())
 
     def test_parallel_worktree_chains_keep_own_previous_tasks_and_resume(self) -> None:
         """두 worktree 가 같은 이름의 task 를 번갈아 실행해도 각 chain 은 자기 요약만 받는다."""
@@ -1104,7 +1088,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
             slot = live["active_runs"][run_dirs[0].name]
             self.assertIs(slot["acceptance_required"], True)
 
-    def test_missing_canonical_phase_prose_recovers_without_duplicate_step(self) -> None:
+    def test_empty_first_report_recovers_from_worker_log_without_duplicate_step(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
             primary, worktree = self._fixture(base)
@@ -1113,13 +1097,13 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 primary=primary,
                 project=worktree,
                 base=base,
-                omit_phase_first_attempt=True,
+                empty_first_report=True,
             )
 
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.provider_count.read_text(encoding="utf-8"), "2")
-            self.assertIn("category=phase_evidence", result.stderr)
-            self.assertTrue((worktree / "src" / "phase-recovery.txt").is_file())
+            self.assertIn("category=empty_output", result.stderr)
+            self.assertTrue((worktree / "src" / "report-recovery.txt").is_file())
 
             run_root = (
                 primary
@@ -1141,8 +1125,19 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 events,
                 ["run_started", "step_started", "step_completed"],
             )
-            for phase in ("build-test.md", "build-impl.md", "build-validate.md"):
-                self.assertTrue((run_dirs[0] / phase).is_file())
+            # 이어받은 worker 는 이전 시도의 로그에서 구현 전 실패 기록을 찾는다.
+            prompt = self.prompt_capture.read_text(encoding="utf-8")
+            recovery = prompt.split("----- AUTOMATIC RECOVERY -----", 1)[1]
+            self.assertRegex(recovery, r"failed before implementation.*final report")
+            previous = re.search(r"^Previous raw log: (.+)$", recovery, re.MULTILINE)
+            self.assertIsNotNone(previous, recovery)
+            events_log = re.search(
+                r"^EVENTS_LOG: (.+)$",
+                Path(previous.group(1)).read_text(encoding="utf-8"),
+                re.MULTILINE,
+            )
+            self.assertIsNotNone(events_log)
+            self.assertTrue(Path(events_log.group(1)).is_file())
 
     def test_spec_gap_rerun_guidance_reruns_task_without_touching_other_session(
         self,
@@ -1232,7 +1227,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
             ]
             self.assertEqual(events, ["run_started", "step_started", "step_completed"])
 
-    def test_preflight_escalation_records_terminal_prose_without_phase_retry(
+    def test_preflight_escalation_records_terminal_prose_without_retry(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -1253,7 +1248,7 @@ class ImplLoopLaunchTests(unittest.TestCase):
             self.assertIn("IMPLEMENTATION_ESCALATE", result.stderr)
             self.assertNotIn("IMPLEMENTATION_COMPLETED", result.stderr)
             self.assertEqual(self.provider_count.read_text(encoding="utf-8"), "1")
-            self.assertNotIn("category=phase_evidence", result.stderr)
+            self.assertNotIn("RECOVERY provider=", result.stderr)
 
             run_root = (
                 primary
@@ -1279,8 +1274,6 @@ class ImplLoopLaunchTests(unittest.TestCase):
                 encoding="utf-8"
             )
             self.assertIn("IMPLEMENTATION_ESCALATE", terminal_prose)
-            for phase in ("build-test.md", "build-impl.md", "build-validate.md"):
-                self.assertFalse((run_dirs[0] / phase).exists())
 
             # 같은 run 재실행은 provider 를 다시 fork 하지 않는 no-op 이지만, 이미 있는
             # receipt 가 non-PASS 이므로 성공 종료 코드로 뒤집히면 안 된다 (issue #1217).

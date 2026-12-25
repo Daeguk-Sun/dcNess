@@ -1103,7 +1103,7 @@ fi
 
 recovery_eligible() {
   case "$1" in
-    timeout|idle_timeout|empty_output|phase_evidence) return 0 ;;
+    timeout|idle_timeout|empty_output) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -1124,6 +1124,7 @@ write_recovery_prompt() {
     echo "Failure category: $category"
     echo "Previous raw log: $raw_log"
     echo "Inspect the existing diff and raw log, preserve valid work, and finish the original task."
+    echo "If an earlier attempt ran tests that failed before implementation, copy the command, exit code and reason from its log into your final report. A Claude raw log names the file with its tool output on the EVENTS_LOG line."
     echo "Fix the failure's root cause and rerun the relevant checks; the boundary check will run again."
     echo "Do not widen a hard boundary, revert valid work, or ask the user about a routine mechanical recovery."
     echo "Only report a need for user input if product meaning or authority must change."
@@ -1185,7 +1186,6 @@ run_headless_stage() {
   local attempt=0
   local prompt_path="$PROMPT_FILE"
   local recovery_prompt=""
-  local phase_evidence_required=0
   local cmd=()
 
   case "$stage" in
@@ -1206,9 +1206,6 @@ run_headless_stage() {
   if [ -n "$REPAIR_LOG" ]; then
     stage_initial_head="$REPAIR_BASE"
     stage_changed=1
-  fi
-  if [ -n "$CHAIN_STATE" ] || [ "$DIRECT_RUN" -eq 1 ]; then
-    phase_evidence_required=1
   fi
 
   while true; do
@@ -1234,7 +1231,6 @@ run_headless_stage() {
     DCNESS_START_PLAN="$START_PLAN" DCNESS_REPAIR_PLAN="$REPAIR_PLAN" DCNESS_BOUNDARY_RECHECK="$REPAIR_LOG" \
       DCNESS_MUTATION_BASE_HEAD="$stage_initial_head" \
       DCNESS_RECOVERY_OWNER=implementation-chain \
-      DCNESS_PHASE_EVIDENCE_REQUIRED="$phase_evidence_required" \
       DCNESS_PROVIDER_FAILURE_FILE="$failure_file" \
       DCNESS_STAGE_CONCLUSION_FILE="$STAGE_CONCLUSION_FILE" \
       "${cmd[@]}" >> "$log" 2>&1

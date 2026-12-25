@@ -314,17 +314,6 @@ print(
 PY
 }
 
-dcness_missing_build_phase_prose() {
-  local phase=""
-
-  [ -n "${CANONICAL_RUN_DIR:-}" ] || return 0
-  for phase in build-test.md build-impl.md build-validate.md; do
-    if [ ! -s "$CANONICAL_RUN_DIR/$phase" ]; then
-      printf '%s\n' "$CANONICAL_RUN_DIR/$phase"
-    fi
-  done
-}
-
 # Read the shared deterministic conclusion contract.
 dcness_prose_conclusion_enum() {
   local script_dir="$1"
@@ -349,22 +338,6 @@ PY
 # Report contract failures are agent output errors, not provider infrastructure failures.
 dcness_validate_report_conclusion() {
   dcness_prose_conclusion_enum "$1" "$2" "$3" > /dev/null || return 76
-}
-
-dcness_build_outcome_requires_phase_prose() {
-  local script_dir="$1"
-  local prose_file="$2"
-  local conclusion=""
-
-  conclusion="$(dcness_prose_conclusion_enum "$script_dir" "$prose_file")" || return 0
-
-  # Canonical phase prose is a clean/PASS invariant. Routed non-PASS outcomes
-  # such as a pre-implementation environment escalation must still reach the
-  # main orchestrator as their original terminal receipt.
-  case "$conclusion" in
-    PASS|"") return 0 ;;
-    *) return 1 ;;
-  esac
 }
 
 # Hand the worker's own conclusion enum back to the caller that forked it. The
