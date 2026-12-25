@@ -269,6 +269,7 @@ fi
     echo "- $CANONICAL_RUN_DIR/build-impl.md"
     echo "- $CANONICAL_RUN_DIR/build-validate.md"
   fi
+  dcness_worker_time_info "$CLAUDE_TIMEOUT" "$CLAUDE_IDLE_TIMEOUT"
   echo
   echo "----- BEGIN CALLER PROMPT -----"
   cat "$PROMPT_FILE"

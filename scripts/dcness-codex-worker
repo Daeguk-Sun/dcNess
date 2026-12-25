@@ -337,6 +337,7 @@ fi
     echo "- $CANONICAL_RUN_DIR/build-impl.md"
     echo "- $CANONICAL_RUN_DIR/build-validate.md"
   fi
+  dcness_worker_time_info "$CODEX_TIMEOUT" "$CODEX_IDLE_TIMEOUT"
   echo
   echo "You are executing this dcNess implementation worker step through Codex headless."
   echo "You may edit files in the project/worktree only within the embedded agent boundary."
