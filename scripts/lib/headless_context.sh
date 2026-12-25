@@ -293,6 +293,27 @@ dcness_report_validator_untracked_change() {
   } | tee -a "$raw_log" >&2
 }
 
+# Tell the implementation worker the limits applied to this attempt.
+dcness_worker_time_info() {
+  python3 - "$1" "$2" <<'PY'
+import sys
+from datetime import datetime, timedelta
+
+total, idle = int(sys.argv[1]), int(sys.argv[2])
+start = datetime.now().astimezone()
+end = start + timedelta(seconds=total)
+print(f"attempt started at: {start:%Y-%m-%dT%H:%M:%S%z}")
+print(f"attempt ends at: {end:%Y-%m-%dT%H:%M:%S%z}")
+print(f"attempt time limit: {total} seconds")
+print(f"no-progress limit (no output or git status change): {idle} seconds")
+print(
+    "Use the system clock if you need the remaining time. "
+    "Verify thoroughly without skipping required checks to save time, "
+    "and finish once the completion criteria are met."
+)
+PY
+}
+
 dcness_missing_build_phase_prose() {
   local phase=""
 

@@ -1,9 +1,11 @@
 """Direct /impl one-shot headless ownership and lifecycle contracts."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import tempfile
@@ -143,6 +145,7 @@ class DirectHeadlessImplTests(unittest.TestCase):
         codex_exit_code: int = 0,
         extra_args: tuple[str, ...] = (),
         run_id: str = "",
+        limits: tuple[int, int] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         prompt = base / "prompt.md"
         prompt.write_text(
@@ -174,6 +177,12 @@ class DirectHeadlessImplTests(unittest.TestCase):
         env.pop("DCNESS_RUN_ID", None)
         if run_id:
             env["DCNESS_RUN_ID"] = run_id
+        for name in ("CODEX", "CLAUDE"):
+            env.pop(f"DCNESS_{name}_TIMEOUT", None)
+            env.pop(f"DCNESS_{name}_IDLE_TIMEOUT", None)
+            if limits is not None:
+                env[f"DCNESS_{name}_TIMEOUT"] = str(limits[0])
+                env[f"DCNESS_{name}_IDLE_TIMEOUT"] = str(limits[1])
         command = [
             str(CHAIN),
             "build-worker",
@@ -449,6 +458,66 @@ class DirectHeadlessImplTests(unittest.TestCase):
                 .splitlines()
             ]
             self.assertEqual(events[-1]["provider"], "codex-headless")
+
+    def test_worker_prompt_shows_applied_limits_and_start_time(self) -> None:
+        for provider in ("codex-headless", "claude-headless"):
+            for limits, total, idle in ((None, 3000, 900), ((1234, 321), 1234, 321)):
+                with self.subTest(provider=provider, limits=limits):
+                    with tempfile.TemporaryDirectory() as td:
+                        base = Path(td)
+                        primary, worktree = self._fixture(base)
+                        # 프롬프트의 시각은 초 단위이므로 비교 하한도 초 단위로 내린다.
+                        before = datetime.now(timezone.utc).replace(microsecond=0)
+                        result = self._launch(
+                            primary=primary,
+                            project=worktree,
+                            base=base,
+                            # headless-chain 은 Codex 를 먼저 실행한다.
+                            provider=(
+                                "headless-chain"
+                                if provider == "codex-headless"
+                                else provider
+                            ),
+                            limits=limits,
+                        )
+                        after = datetime.now(timezone.utc)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn(
+                            f"IMPLEMENTATION_COMPLETED provider={provider} ",
+                            result.stderr,
+                        )
+                        prompt = self.prompt_capture.read_text(encoding="utf-8")
+
+                    started = re.search(r"^attempt started at: (\S+)$", prompt, re.M)
+                    self.assertIsNotNone(started, prompt[-2000:])
+                    started_at = datetime.strptime(
+                        started.group(1), "%Y-%m-%dT%H:%M:%S%z"
+                    )
+                    self.assertLessEqual(before, started_at)
+                    self.assertLessEqual(started_at, after)
+                    ends = re.search(r"^attempt ends at: (\S+)$", prompt, re.M)
+                    self.assertIsNotNone(ends, prompt[-2000:])
+                    ends_at = datetime.strptime(ends.group(1), "%Y-%m-%dT%H:%M:%S%z")
+                    self.assertEqual((ends_at - started_at).total_seconds(), total)
+                    self.assertEqual(ends_at.utcoffset(), started_at.utcoffset())
+                    self.assertIn(f"\nattempt time limit: {total} seconds\n", prompt)
+                    self.assertIn(
+                        "\nno-progress limit (no output or git status change): "
+                        f"{idle} seconds\n",
+                        prompt,
+                    )
+                    for phrase in (
+                        "system clock",
+                        "without skipping required checks",
+                        "completion criteria are met",
+                    ):
+                        self.assertIn(phrase, prompt)
+                    if provider == "claude-headless":
+                        fixed_end = prompt.index(
+                            "----- END docs/plugin/agents/build-worker/"
+                            "build-worker-agent.md -----"
+                        )
+                        self.assertGreater(started.start(), fixed_end)
 
     def test_direct_initial_launch_refuses_default_branch(self) -> None:
         with tempfile.TemporaryDirectory() as td:
