@@ -81,7 +81,7 @@
 - headless wrapper가 prompt에 넣은 `canonical run directory` 절대경로가 phase prose의 유일한 기록 위치다. linked worktree 안의 상대 `.claude/harness-state`를 다시 계산하지 않는다.
 - phase prose는 worker 내부 test/impl/validate 증거다. outer Agent 호출의 `step_started`/`step_completed` receipt가 아니며, phase마다 outer `begin-step`/`end-step`을 호출하거나 phase 파일을 outer completion으로 append하지 않는다. foreground Claude outer lifecycle은 hook이 소유한다. `/impl-loop`와 복잡 `/impl`의 headless outer lifecycle은 implementation chain이 provider fork 전 `step_started`, worker wrapper가 최종 prose의 `step_completed`를 각각 정확히 한 번 소유한다.
 - `phases/<RUN_ID>/` 같은 별도 worktree 경로를 만들거나 보고하지 않는다.
-- `build-test.md`, `build-impl.md`, `build-validate.md`를 쓴 뒤 `ls <run_dir>/build-test.md <run_dir>/build-impl.md <run_dir>/build-validate.md`로 3개 실존을 확인한다.
+- `build-test.md`, `build-impl.md`, `build-validate.md` 3개를 모두 쓴다.
 - impl-validator finding 대응 등 별도 polish 기록이 필요하면 `build-polish.md`도 같은 `<run_dir>`에만 쓴다. 이 파일은 선택 기록이며 clean 게이트의 필수 3개에는 포함하지 않는다.
 - 하나라도 없으면 PASS를 내지 말고 즉시 재기록하거나 `TESTS_FAIL`/`IMPLEMENTATION_ESCALATE`로 보고한다. chain-owned 실행은 wrapper도 PASS terminal receipt 전에 같은 세 파일을 검사하고 `phase_evidence`로 차단한다. 결론이 `PASS`가 아닌 terminal receipt에는 이 clean 게이트를 적용하지 않고 원래 결론을 그대로 보존한다.
 
@@ -121,7 +121,6 @@
 ## 완료 기준
 
 - `build-test.md`, `build-impl.md`, `build-validate.md`가 존재한다.
-- phase prose 3개 실존을 `ls`로 확인했다.
 - RED와 GREEN 결과가 보고된다.
 - 변경 파일이 impl Scope와 권한 경계 안에 있다.
 - 자체 검증 결과가 실제 실행 증거(명령 + 종료코드)와 함께 `PASS` 또는 finding으로 남는다. 실행 불가였다면 `VALIDATION_BLOCKED` 로 보고했다.

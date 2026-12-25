@@ -102,9 +102,16 @@ class SkillScenarioRegressionTests(unittest.TestCase):
         """
         for name in ("build-test.md", "build-impl.md", "build-validate.md"):
             self.assertIn(name, self.build_worker)
-        # phase prose 작성 + 3개 실존 확인 의무.
+        # phase prose 3개 작성 의무. 작성 뒤 `ls` 재확인은 요구하지 않는다.
         self.assertIn("phase prose", self.build_worker)
-        self.assertIn("3개 실존", self.build_worker)
+        self.assertIn("3개를 모두 쓴다", self.build_worker)
+        report = (
+            ROOT
+            / "docs/plugin/agents/build-worker/templates/build-worker-report.md"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("`ls <run_dir>", self.build_worker)
+        self.assertNotIn("`ls`로 확인", self.build_worker + report)
+        self.assertNotIn("phase prose ls", report)
         # impl-loop 안티패턴 — phase prose 부재 시 blocked 강등.
         self.assertIn("phase prose 3개", self.impl_loop_contract)
 
