@@ -1,0 +1,12 @@
+{
+  "read_before": [
+    {
+      "doc": "docs/plugin/agents/build-worker/references/journey.md",
+      "code": [
+        "project/src/",
+        "project/tests/",
+        "project/bin/"
+      ]
+    }
+  ]
+}

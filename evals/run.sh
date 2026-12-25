@@ -101,6 +101,12 @@ run_cell() {
   expected="$(cat "$expected_file")"
   report_file="$case_output/run-$run_index-report.md"
   judge_file="$case_output/run-$run_index-judge.md"
+  # reads.json 이 있는 케이스만 도구 호출 기록을 받아 어떤 파일을 읽었는지도 판정한다.
+  local reads_rules="$ROOT/evals/cases/$case_name/reads.json"
+  local reads_file="$case_output/run-$run_index-reads.md"
+  local events_file="$case_output/run-$run_index-events.jsonl"
+  local output_args=()
+  [ ! -f "$reads_rules" ] || output_args=(--output-format stream-json --verbose)
   : > "$log_file"
 
   # 하네스 무주입 격리 (#1073) — --safe-mode 가 CLAUDE.md·skills·hooks·MCP·user settings
@@ -109,7 +115,14 @@ run_cell() {
   # {{CASE_DIR}} fixture 를 파일명 없이 열거(Glob)해야 하므로 --tools Read Glob +
   # --add-dir "$instruction_root"(지침) + --add-dir "$sandbox"(fixture)만 유지한다.
   # (--bare 는 OAuth/keychain 을 못 읽어 "Not logged in" 이라 쓰지 않는다.)
-  if ! report="$(cd "$instruction_root" && claude -p "$prompt" --model "$MODEL" --safe-mode --tools Read Glob --add-dir "$instruction_root" --add-dir "$sandbox" 2>/dev/null)"; then
+  local report_ok=1
+  report="$(cd "$instruction_root" && claude -p "$prompt" --model "$MODEL" --safe-mode --tools Read Glob --add-dir "$instruction_root" --add-dir "$sandbox" ${output_args[@]+"${output_args[@]}"} 2>/dev/null)" || report_ok=0
+  if [ "$report_ok" = 1 ] && [ -f "$reads_rules" ]; then
+    printf '%s\n' "$report" > "$events_file"
+    report="$(python3 "$ROOT/evals/check_reads.py" "$events_file" "$reads_rules" \
+      --instructions "$instruction_root" --fixture "$sandbox" --output "$reads_file" 2>>"$log_file")" || report_ok=0
+  fi
+  if [ "$report_ok" = 0 ]; then
     echo "[eval] $case_name run $run_index: 검수 실행 실패" >> "$log_file"
     record_eval_result "failed" "report" "" "" 1 0 0 0
     printf 'FAIL\n' > "$marker_file"
@@ -154,6 +167,10 @@ $report"
   llm_turns=2
 
   verdict="$(printf '%s\n' "$grade" | grep -E '^RESULT: (PASS|FAIL)$' | tail -1 || true)"
+  if [ -f "$reads_rules" ]; then
+    grep -E '^(OK|MISS) ' "$reads_file" >> "$log_file" || true
+    grep -qx 'READS: PASS' "$reads_file" || verdict="READS: FAIL"
+  fi
   if [ "$verdict" = "RESULT: PASS" ]; then
     echo "[eval] $case_name run $run_index: 정답" >> "$log_file"
     record_eval_result "passed" "" "$report_file" "$judge_file" "$llm_turns" "$report_chars" "$judge_chars" "$estimated_output_tokens"
@@ -281,13 +298,13 @@ for case_dir in "$ROOT"/evals/cases/*/; do
   done
   [ "$missing" -eq 0 ] || continue
 
-  # 블라인드 보장 — fixture 만 sandbox 로 복사 (정답표/프롬프트 제외). sandbox 이름은
+  # 블라인드 보장 — fixture 만 sandbox 로 복사 (정답표/프롬프트/읽기 판정 기준 제외). sandbox 이름은
   # 케이스명을 포함하지 않는다 — 검수 agent 가 repo 의 정답표 경로를 역추적하지 못하게.
   # 케이스당 1회 생성해 그 케이스의 모든 run 이 공유 읽기(eval 중 read-only)한다.
   sandbox="$(mktemp -d "$WORK/sandboxes/sb.XXXXXX")"
   for f in "$case_path"/*; do
     base="$(basename "$f")"
-    case "$base" in prompt.md | expected.md) continue ;; esac
+    case "$base" in prompt.md | expected.md | reads.json) continue ;; esac
     cp -R "$f" "$sandbox/"
   done
 

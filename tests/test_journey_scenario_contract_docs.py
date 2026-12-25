@@ -22,7 +22,7 @@ class ScenarioContractDocumentTests(unittest.TestCase):
             self.assertIn(phrase, text)
         self.assertIn("`scenarios`가 없는 기존 매니페스트", text)
         self.assertIn("UI 경계이면 선택한 시나리오의 화면 단계만 판정한다", text)
-        build_worker = self._read("docs/plugin/agents/build-worker/build-worker-agent.md")
+        build_worker = self._read("docs/plugin/agents/build-worker/references/journey.md")
         self.assertIn("각 `ui_evidence` 단계에 그 화면을 남기는 시나리오의 `scenario_id`", build_worker)
 
     def test_design_stage_declares_scenarios(self) -> None:
@@ -45,7 +45,7 @@ class ScenarioContractDocumentTests(unittest.TestCase):
 
     def test_convergence_reruns_failed_scenarios_then_judges_the_rest(self) -> None:
         for path in (
-            "docs/plugin/agents/build-worker/build-worker-agent.md",
+            "docs/plugin/agents/build-worker/references/journey.md",
             "skills/impl-loop/impl-loop-finish.md",
         ):
             with self.subTest(path=path):

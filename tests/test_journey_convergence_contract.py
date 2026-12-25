@@ -14,6 +14,47 @@ def read(relative: str) -> str:
     return (ROOT / relative).read_text(encoding="utf-8")
 
 
+WORKER_DOC = "docs/plugin/agents/build-worker/build-worker-agent.md"
+JOURNEY_DOC = "docs/plugin/agents/build-worker/references/journey.md"
+
+
+class JourneyGuideSplitTests(unittest.TestCase):
+    """`(JOURNEY)` 전용 지침은 별도 문서에 있고 본문은 읽을 조건만 안내한다."""
+
+    def test_worker_doc_links_the_journey_guide_with_condition_and_fallback(self) -> None:
+        worker = read(WORKER_DOC)
+        self.assertTrue((ROOT / JOURNEY_DOC).is_file())
+        pointer = next(
+            line for line in worker.splitlines() if "](references/journey.md)" in line
+        )
+        for needle in (
+            "`(JOURNEY)`가 있는 task",
+            "`JOURNEY_CONVERGENCE` mode",
+            "source를 읽거나 고치기 전에",
+            "읽지 못하면",
+            "`IMPLEMENTATION_ESCALATE`",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, pointer)
+
+    def test_worker_doc_does_not_repeat_journey_procedures(self) -> None:
+        worker = read(WORKER_DOC)
+        journey = read(JOURNEY_DOC)
+        for needle in (
+            "매니페스트",
+            "JOURNEY_ENV_PREFLIGHT",
+            "requirements[].probe",
+            "dcness-product-journey",
+            "ux_integrity",
+            "journey_deferred",
+            "harness_paths",
+            "실행 → 관찰 → 수정·커밋 → 재실행",
+        ):
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, worker)
+                self.assertIn(needle, journey)
+
+
 class JourneyConvergenceContractTests(unittest.TestCase):
     def test_manifest_contract_declares_environment_and_plumbing(self) -> None:
         contract = read("docs/plugin/product-journey.md")
@@ -34,7 +75,7 @@ class JourneyConvergenceContractTests(unittest.TestCase):
                 self.assertIn(needle, contract)
 
     def test_worker_owns_preflight_and_fresh_convergence_call(self) -> None:
-        worker = read("docs/plugin/agents/build-worker/build-worker-agent.md")
+        worker = read(JOURNEY_DOC)
         skill = read("skills/impl-loop/SKILL.md")
 
         for needle in (
@@ -150,7 +191,7 @@ class JourneyConvergenceContractTests(unittest.TestCase):
 
     def test_env_preflight_does_not_block_implementation(self) -> None:
         """Issue #1218 — 검수 환경 미충족은 구현의 blocker가 아니다."""
-        worker = read("docs/plugin/agents/build-worker/build-worker-agent.md")
+        worker = read(JOURNEY_DOC)
         routing = read("skills/impl-loop/impl-loop-routing.md")
         finish = read("skills/impl-loop/impl-loop-finish.md")
 

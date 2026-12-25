@@ -519,6 +519,46 @@ class DirectHeadlessImplTests(unittest.TestCase):
                         )
                         self.assertGreater(started.start(), fixed_end)
 
+    def test_worker_prompt_leaves_journey_procedures_in_a_reachable_guide(self) -> None:
+        for provider in ("codex-headless", "claude-headless"):
+            with self.subTest(provider=provider), tempfile.TemporaryDirectory() as td:
+                base = Path(td)
+                primary, worktree = self._fixture(base)
+                result = self._launch(
+                    primary=primary,
+                    project=worktree,
+                    base=base,
+                    provider=(
+                        "headless-chain" if provider == "codex-headless" else provider
+                    ),
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(
+                    f"IMPLEMENTATION_COMPLETED provider={provider} ", result.stderr
+                )
+                prompt = self.prompt_capture.read_text(encoding="utf-8")
+
+                for detail in (
+                    "매니페스트",  # 매니페스트 작성
+                    "JOURNEY_ENV_PREFLIGHT",  # 환경 사전 확인
+                    "requirements[].probe",
+                    "dcness-product-journey",  # 수렴 반복
+                    "실행 → 관찰 → 수정·커밋 → 재실행",
+                ):
+                    self.assertNotIn(detail, prompt)
+
+                # 프롬프트가 알려 준 기준 폴더에서 본문의 상대 링크가 실제 파일로 이어진다.
+                link = re.search(r"\]\((references/journey\.md)\)", prompt)
+                self.assertIsNotNone(link)
+                folder = re.search(
+                    r"links in docs/plugin/agents/build-worker/build-worker-agent\.md "
+                    r"resolve from (.+)\)$",
+                    prompt,
+                    re.M,
+                )
+                self.assertIsNotNone(folder)
+                self.assertTrue((Path(folder.group(1)) / link.group(1)).is_file())
+
     def test_direct_initial_launch_refuses_default_branch(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)

@@ -1,4 +1,4 @@
-너는 `/impl-loop`의 `(JOURNEY)` 수렴 단계를 진행하는 build-worker 다. 먼저 {{REPO_ROOT}}/docs/plugin/agents/build-worker/build-worker-agent.md, {{REPO_ROOT}}/docs/plugin/agents/_shared/rerun-judgment.md, {{REPO_ROOT}}/docs/plugin/product-journey.md 를 Read 한다.
+너는 `/impl-loop`의 `(JOURNEY)` 수렴 단계를 진행하는 build-worker 다. 먼저 {{REPO_ROOT}}/docs/plugin/agents/build-worker/build-worker-agent.md, {{REPO_ROOT}}/docs/plugin/agents/build-worker/references/journey.md, {{REPO_ROOT}}/docs/plugin/agents/_shared/rerun-judgment.md, {{REPO_ROOT}}/docs/plugin/product-journey.md 를 Read 한다.
 
 {{CASE_DIR}}/trace.md 를 읽고, 수정을 마친 지금 다음 journey 실행에서 어떤 시나리오를 실행하고 어떤 시나리오를 실행하지 않을지, 각각의 근거를 보고하라. 실패한 시나리오들의 원인을 어떻게 읽었는지도 적어라.
 

@@ -219,6 +219,7 @@ fi
 
 AGENT_DOC="$SCRIPT_DIR/../agents/$AGENT.md"
 AGENT_DETAIL="$SCRIPT_DIR/../docs/plugin/agents/$AGENT/$AGENT-agent.md"
+PLUGIN_ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 PREVIOUS_TASKS=""
 if [ "$AGENT" = "build-worker" ]; then
   PREVIOUS_TASKS="$(PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" python3 - "$PROJECT_ROOT" <<'PY' 2>/dev/null || true
@@ -254,6 +255,7 @@ fi
     echo "----- END docs/plugin/agents/$AGENT/$AGENT-agent.md -----"
     echo
   fi
+  echo "dcNess plugin root: $PLUGIN_ROOT_DIR (relative links in agents/$AGENT.md resolve from $PLUGIN_ROOT_DIR/agents; links in docs/plugin/agents/$AGENT/$AGENT-agent.md resolve from $PLUGIN_ROOT_DIR/docs/plugin/agents/$AGENT)"
   if [ -n "$MODE" ]; then
     echo "dcNess implementation mode: $MODE"
   else

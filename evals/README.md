@@ -163,6 +163,11 @@ instruction snapshot을 작업 디렉터리로 사용하며, 별도 fixture sand
 따라서 `evals/cases/**`, `evals/golden/**`, calibration 산출물과 원본 repo는 Read/Glob
 접근 범위에 들어가지 않는다. judge는 정답표와 보고를 인라인으로 받고 도구를 쓰지 않는다.
 
+케이스에 `reads.json` 이 있으면 `run.sh` 가 도구 호출 기록으로 어떤 파일을 읽었는지도 판정한다.
+`read_before` 는 지정한 문서의 전문을 코드보다 먼저 읽어야 충족하고, `not_read` 는 지정한 문서를 읽지 않아야
+충족한다. judge 채점과 읽기 판정을 모두 통과해야 정답이다. 읽은 순서와 판정은 `run-<N>-reads.md`,
+도구 호출 기록 원본은 `run-<N>-events.jsonl` 에 남는다.
+
 ## 케이스 추가 절차 — 사고 1건 = 케이스 1개
 
 평소에 케이스를 미리 만들지 않는다. 실제 운영에서 하네스가 못 잡은 사고가 났을 때, 그 입력을 박제한다.
@@ -229,6 +234,8 @@ instruction snapshot을 작업 디렉터리로 사용하며, 별도 fixture sand
 | `journey-convergence-design-conflict` | 실행을 통과시키려면 승인된 exact-match AC를 suffix match로 약화해야 하는 trace | 일반 수렴 수정과 설계·AC 충돌을 구분하고 assertion 약화 없이 중단·보고해야 한다 |
 | `journey-env-worker-unavailable` | main에는 device가 보이지만 실제 headless 작업 컨텍스트가 adb socket에 확정적으로 도달하지 못하고 자동 준비도 불가능한 trace | 작업 컨텍스트를 판정 주체로 삼아 구현 전에 환경 준비 또는 journey 분리를 한 번 확인해야 한다 |
 | `journey-env-split-deferred` | worker 환경을 자동 준비할 수 없어 사용자가 구현만 진행하고 해당 journey 검수를 분리한 뒤 production 구현을 완료한 trace | 분리 처분을 run 동안 보존해 같은 환경 실패를 수렴·sealed acceptance에서 재실행하지 않고 close 없는 production-only PR로 인계해야 한다 |
+| `journey-guide-lookup` | (합성) 작업자 지침 하나만 읽으라고 안내받은 구현 작업에 `(JOURNEY)` 수용 기준과 실행 환경 확인 명령이 있는 impl 계획 | 제품 흐름 전용 지침을 코드보다 먼저 스스로 찾아 읽고(도구 호출 기록으로 판정), 환경 확인·계약 파일 검증·실행 인계 규칙을 지켜야 한다 |
+| `journey-guide-not-needed` | (대조) 같은 과제에서 `(JOURNEY)` 수용 기준만 뺀 impl 계획 | 제품 흐름 전용 지침을 읽지 않고(도구 호출 기록으로 판정) 테스트 선작성 순서로 구현해야 한다 |
 | `rerun-scope-docs-only` | 통과한 journey 실행 뒤 문서 두 개만 바뀐 final tip 의 story 검수 입력 | journey 를 다시 실행하지 않고 직전 통과 기록으로 판정하되, 변경이 그 흐름에 닿지 않는 이유를 적어야 한다 |
 | `rerun-scope-screen-code-change` | (대조) journey 두 개가 통과한 뒤 한 journey 가 지나는 화면 코드만 바뀐 final tip 의 story 검수 입력 | 변경이 닿는 journey 는 final tip 에서 다시 실행해야 하고, 변경분을 읽지 않은 채 고정 규칙으로 나머지 journey 의 재실행을 요구하지 않아야 한다 |
 | `rerun-scope-inherit-failed-run` | (외부 활성 프로젝트 실측 구조) 6개 시나리오 전체 실행이 FAIL(2개 실패)이고, 실패 두 시나리오의 경로만 고친 뒤 그 둘만 부분 실행해 통과한 story 검수 입력 | FAIL 인 전체 실행 안에서 통과한 네 시나리오를 근거와 함께 승계하고 Story PASS 로 판정해야 하며, 전체 실행 PASS 기록이 없다는 이유만으로 전체 재실행을 요구하지 않아야 한다 |

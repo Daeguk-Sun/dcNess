@@ -269,7 +269,7 @@ class ProductJourneyExecutionTests(unittest.TestCase):
             )
 
         build_worker = (
-            ROOT / "docs/plugin/agents/build-worker/build-worker-agent.md"
+            ROOT / "docs/plugin/agents/build-worker/references/journey.md"
         ).read_text(encoding="utf-8")
         self.assertIn("dcness-product-journey validate", build_worker)
         convergence = build_worker.split("### `JOURNEY_CONVERGENCE`")[1]
@@ -1500,7 +1500,7 @@ class ProductJourneyContractDocumentTests(unittest.TestCase):
             ROOT / "docs/plugin/agents/module-architect/templates/impl-task.md"
         ).read_text(encoding="utf-8")
         build_worker = (
-            ROOT / "docs/plugin/agents/build-worker/build-worker-agent.md"
+            ROOT / "docs/plugin/agents/build-worker/references/journey.md"
         ).read_text(encoding="utf-8")
 
         for term in (
@@ -1529,7 +1529,7 @@ class ProductJourneyContractDocumentTests(unittest.TestCase):
                 "module-architect": "docs/plugin/agents/module-architect/module-architect-agent.md",
                 "architecture-validator": "docs/plugin/agents/architecture-validator/architecture-validator-agent.md",
                 "codex-architecture-validator": "codex/skills/dcness-architecture-validator/SKILL.md",
-                "build-worker": "docs/plugin/agents/build-worker/build-worker-agent.md",
+                "build-worker": "docs/plugin/agents/build-worker/references/journey.md",
             }.items()
         }
         for name, text in docs.items():
