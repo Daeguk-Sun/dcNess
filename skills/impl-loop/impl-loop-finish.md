@@ -88,7 +88,7 @@ HELPER="$PLUGIN_ROOT/scripts/dcness-helper"
 ```
 
 - 수렴 build-worker가 non-PASS로 끝난 뒤 수렴을 재개할 때는, 같은 명령에 `--rework --resume-provider <직전 수렴 provider>`를 붙여 같은 run에 새 수렴 step을 연다. `journey_deferred`처럼 run에 저장된 마감 상태를 잃으므로 run을 닫고 새로 열지 않는다. 그 run을 이어 쓸 수 없는 세션에서는 chain이 새 run을 만들지 않고 멈춘다.
-- 첫 실행 PASS이고 실행 폴더 용량이 정상이면 끝내고, 실패하거나 실행 폴더 안에서 도구 캐시가 확인되면 배관 수정분을 로컬 커밋하고 재실행한다. 판단 기준은 [build-worker 수렴 지침](../../docs/plugin/agents/build-worker/build-worker-agent.md#journey_convergence)이다.
+- 첫 실행 PASS이고 실행 폴더 용량이 정상이면 끝내고, 실패하거나 실행 폴더 안에서 도구 캐시가 확인되면 배관 수정분을 로컬 커밋하고 재실행한다. 판단 기준은 [build-worker 수렴 지침](../../docs/plugin/agents/build-worker/references/journey.md#journey_convergence)이다.
 - 시나리오 매니페스트이면 재실행은 `--scenario`로 실패한 시나리오만 한다. 수렴 PASS 전에 이미 통과한 다른 시나리오를 다시 실행할지는 build-worker가 [공통 준비와 검증 동작을 구분해](../../docs/plugin/agents/_shared/rerun-judgment.md#변경이-닿는지-읽는-법) 정하며, 다시 실행하지 않은 시나리오는 근거 실행과 이유를 남긴다. 실패한 전체 실행 안에서 통과한 시나리오도 그 시나리오의 가장 최근 결과이면 근거가 된다. 부분 실행 receipt는 전체 실행 receipt가 아니다.
 - story-local production 수정은 해당 story branch에 commit하고 downstream branch를 restack한다.
 - 다중 story의 cross-cutting production 수정과 tracked flow/manifest 보정은 QA branch가 소유한다.

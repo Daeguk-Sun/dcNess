@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SHARED = "docs/plugin/agents/_shared/rerun-judgment.md"
 PRODUCT_ACCEPTANCE = "docs/plugin/agents/product-acceptance/product-acceptance-agent.md"
 BUILD_WORKER = "docs/plugin/agents/build-worker/build-worker-agent.md"
+BUILD_WORKER_JOURNEY = "docs/plugin/agents/build-worker/references/journey.md"
 ARCH_VALIDATOR = "docs/plugin/agents/architecture-validator/architecture-validator-agent.md"
 CODEX_ARCH_VALIDATOR = "codex/skills/dcness-architecture-validator/SKILL.md"
 FINISH = "skills/impl-loop/impl-loop-finish.md"
@@ -21,6 +22,7 @@ TECH_REVIEW_ROUTING = "skills/tech-review/tech-review-routing.md"
 GUIDES = (
     PRODUCT_ACCEPTANCE,
     BUILD_WORKER,
+    BUILD_WORKER_JOURNEY,
     ARCH_VALIDATOR,
     CODEX_ARCH_VALIDATOR,
     FINISH,
@@ -149,6 +151,7 @@ class GuideAdoptionTests(unittest.TestCase):
         for path in (
             PRODUCT_ACCEPTANCE,
             BUILD_WORKER,
+            BUILD_WORKER_JOURNEY,
             ARCH_VALIDATOR,
             "docs/plugin/agents/tech-reviewer/tech-reviewer-agent.md",
             FINISH,
@@ -182,7 +185,7 @@ class GuideAdoptionTests(unittest.TestCase):
                 self.assertIn(needle, text)
 
     def test_convergence_worker_questions_a_repeated_signal_before_rerunning(self) -> None:
-        text = read(BUILD_WORKER)
+        text = read(BUILD_WORKER_JOURNEY)
         for needle in (
             "반복은 횟수로 멈추지 않는다",
             "답이 없으면 다시 실행하지 않는다",
@@ -191,11 +194,12 @@ class GuideAdoptionTests(unittest.TestCase):
             "관찰 수단부터 보강",
             "누적 실행 횟수와 시간",
             "--basis-run <근거 실행 id>",
-            "이번 변경이 닿는 테스트를 먼저 골라 실행한다",
-            "전체 test·lint·build 를 1회 실행",
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
+        worker = read(BUILD_WORKER)
+        self.assertIn("이번 변경이 닿는 테스트를 먼저 골라 실행한다", worker)
+        self.assertIn("전체 test·lint·build 를 1회 실행", worker)
 
     def test_evidence_invalidation_keeps_the_order_but_not_a_full_rerun(self) -> None:
         text = read(FINISH)
@@ -243,7 +247,7 @@ class ImplPathScopeTests(unittest.TestCase):
             "docs/plugin/product-journey.md",
             "docs/plugin/agents/module-architect/module-architect-agent.md",
             "docs/plugin/agents/module-architect/templates/impl-task.md",
-            BUILD_WORKER,
+            BUILD_WORKER_JOURNEY,
         ):
             with self.subTest(path=path):
                 self.assertIn("지나는 화면·상태·데이터·외부 연동", read(path))
@@ -261,7 +265,7 @@ class CommandExampleTests(unittest.TestCase):
     def test_journey_command_examples_with_options_name_the_manifest(self) -> None:
         example = re.compile(r"`dcness-product-journey (?:run|skip) --[^`]*`")
         found = 0
-        for path in (PRODUCT_ACCEPTANCE, BUILD_WORKER, FINISH, "skills/acceptance/SKILL.md"):
+        for path in (PRODUCT_ACCEPTANCE, BUILD_WORKER_JOURNEY, FINISH, "skills/acceptance/SKILL.md"):
             for match in example.finditer(read(path)):
                 found += 1
                 with self.subTest(path=path, example=match.group(0)):
@@ -270,7 +274,7 @@ class CommandExampleTests(unittest.TestCase):
 
     def test_skip_examples_carry_a_reason(self) -> None:
         example = re.compile(r"`dcness-product-journey skip --[^`]*`")
-        for path in (PRODUCT_ACCEPTANCE, BUILD_WORKER):
+        for path in (PRODUCT_ACCEPTANCE, BUILD_WORKER_JOURNEY):
             matches = example.findall(read(path))
             self.assertTrue(matches, path)
             for text in matches:

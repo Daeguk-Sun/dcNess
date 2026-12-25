@@ -56,7 +56,8 @@ class ProductAcceptanceAgentContractTests(unittest.TestCase):
             / "plugin"
             / "agents"
             / "build-worker"
-            / "build-worker-agent.md"
+            / "references"
+            / "journey.md"
         )
         self.product_journey = ROOT / "docs" / "plugin" / "product-journey.md"
         self.init_dcness = ROOT / "docs" / "plugin" / "init-dcness.md"
