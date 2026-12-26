@@ -22,13 +22,15 @@ from harness.session_state import (
     auto_detect_run_id,
     auto_detect_session_id,
     diagnose_sid_rid_resolution,
+    open_run_candidates,
 )
 
 sid = auto_detect_session_id()
 rid = auto_detect_run_id()
 if not sid or not rid:
     print(diagnose_sid_rid_resolution(mode="both"), file=sys.stderr)
-    sys.exit(1)
+    # 3 = run id is missing although this session has open runs.
+    sys.exit(3 if sid and open_run_candidates(session_id=sid) else 1)
 print(f"{sid}\t{rid}")
 ' 2>"$err_file"
   )"
@@ -62,6 +64,11 @@ print(run_dir(sid, rid))
 PY
     )" || exit 1
     RAW_LOG_DIR="$CANONICAL_RUN_DIR/headless-logs"
+  elif [ "$rc" -eq 3 ] && [[ "$prefix" == *-validator ]]; then
+    echo "[$prefix] STOPPED: DCNESS_RUN_ID is missing but this session has open runs. The review was not started and no model was called." >&2
+    printf '%s\n' "$DCNESS_HEADLESS_CONTEXT_DIAGNOSTIC" >&2
+    echo "[$prefix] If this review belongs to none of them, close the runs you no longer use with end-run, then re-run." >&2
+    exit 1
   else
     DCNESS_HEADLESS_CONTEXT_DEGRADED=1
     unset DCNESS_SESSION_ID
@@ -404,13 +411,13 @@ PY
 }
 
 # 메인이 validator 출력 끝만 보고도 알아채도록, run 에 기록되지 않은 결과면 그 사실과
-# 재실행 형태를 마지막에 둔다. 열린 run 후보는 바로 위 end-step 진단에 있다.
-# run 은 메인이 대화 맥락(begin-run·chain 출력의 run id)으로 고른다. 실행은 막지 않는다.
+# 재실행 형태를 마지막에 둔다. 열린 run 후보가 있으면 바로 위 end-step 진단에 있다.
+# run 은 메인이 대화 맥락(begin-run·chain 출력의 run id)으로 고른다.
 dcness_report_unrecorded_validator_result() {
   local prefix="$1"
 
   [ "${DCNESS_HEADLESS_CONTEXT_DEGRADED:-0}" = "1" ] || return 0
-  echo "[$prefix] NOT RECORDED: this result was not recorded in any run, so it is not close evidence. Open run candidates are listed above." >&2
+  echo "[$prefix] NOT RECORDED: this result was not recorded in any run, so it is not close evidence. Open run candidates, if any, are listed above." >&2
   echo "[$prefix] To record it, re-run with the session id and run id from the same begin-run or chain output (or the same candidate line): DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid> <same command>" >&2
 }
 
