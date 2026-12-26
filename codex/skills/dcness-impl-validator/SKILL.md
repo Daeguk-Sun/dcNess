@@ -118,7 +118,7 @@ Epic close holistic invocation 또는 mode가 명시됐을 때 적용한다. 적
 4. 구조도에 미치는 영향이 불분명하거나 Cartography impact가 있거나 diff에서 entrypoint/owner/edge/public surface 변화가 보이면 implementation freshness 렌즈로 affected Root와 상태 증거를 대조한다.
 5. finding은 `MUST FIX`와 `NICE TO HAVE`로 나눈다. Cartography finding은 route-only refresh와 system backpressure를 구분하고 affected Root 범위를 남긴다.
 6. `MUST FIX`마다 `[spec-gap]` 또는 `[quality-gap]` 를 붙인다. spec-gap 이 하나라도 있으면 IMPL 우선이고, quality-gap 만 있으면 POLISH 경로다. refresh producer 선택·호출 순서는 workflow가 소유한다.
-7. 같은 영역 반복 FAIL이면 "점 수정 금지, 근본 재설계 또는 escalate"를 finding에 명시한다.
+7. 같은 영역 반복 FAIL이면 "점 수정 금지, 근본 재설계 또는 escalate"를 finding에 명시한다. 다음 수정 전에 필요한 것도 함께 쓴다. 영역을 정리한 표를 아직 받지 않았으면 표, 표를 받은 뒤의 반복이면 사용자 보고다. 직전 receipt가 요구한 표나 사용자 보고 결과가 이번 입력에 없으면, 건너뛴 사실을 보고 첫머리에 쓴다. 이 사실만으로 결론을 바꾸지는 않는다.
 8. 기본 merge-review mode의 PR 범위 밖 legacy 문제는 이번 PR이 악화시킨 경우에만 blocker가 된다. `CODEBASE_SANITY`의 명시적 semantic scope에는 이 제한을 적용하지 않는다.
 
 ## Agent Operability 승격 규칙

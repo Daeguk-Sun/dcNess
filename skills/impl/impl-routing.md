@@ -127,8 +127,8 @@ rework 와 root-cause 수정은 횟수로 멈추지 않는다. 다시 돌기 전
 | 경로 | 다시 도는 조건 | 멈추면 |
 |---|---|---|
 | headless build-worker `TESTS_FAIL` → 같은 provider rework | 실패가 줄거나 다른 실패로 바뀐다 | 사용자에게 시도·남은 실패·남은 가설 보고 |
-| direct impl-validator FAIL(`[quality-gap]`) → 같은 owner root-cause 수정 | finding 이 줄거나 좁아진다 | 사용자에게 남은 finding 보고 |
-| design-doc impl-validator FAIL(`[spec-gap]` 또는 `[quality-gap]`) → 같은 owner root-cause 수정 | finding 이 줄거나 좁아진다 | 사용자에게 남은 finding 보고 |
+| direct impl-validator FAIL(`[quality-gap]`) → 같은 owner root-cause 수정 | [같은 영역의 반복 지적 기준](../../docs/plugin/agents/_shared/rerun-judgment.md#검증-지적이-반복될-때)에 따라 고친다. 한꺼번에 고친 뒤에도 같은 영역이 다시 지적되면 멈춘다 | 사용자에게 원인과 남은 finding 보고 |
+| design-doc impl-validator FAIL(`[spec-gap]` 또는 `[quality-gap]`) → 같은 owner root-cause 수정 | [같은 영역의 반복 지적 기준](../../docs/plugin/agents/_shared/rerun-judgment.md#검증-지적이-반복될-때)에 따라 고친다. 한꺼번에 고친 뒤에도 같은 영역이 다시 지적되면 멈춘다 | 사용자에게 원인과 남은 finding 보고 |
 
 headless build-worker 를 다시 돌릴 때는 중단된 run 에 이미 terminal receipt 가 있어 chain 재호출이 `ALREADY_COMPLETED` no-op 이 된다. `/impl` 의 `--direct-run` 진입점은 chain 출력의 `DCNESS_RUN_ID=<rid>` 를 붙인 `--rework --resume-provider <actual-provider>` 로 같은 run 에 새 build-worker step 을 연다. `--chain-state` 진입점의 재개 수단은 [`impl-loop-routing.md`](../impl-loop/impl-loop-routing.md#escalate-처리) 가 소유한다.
 

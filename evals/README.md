@@ -238,6 +238,11 @@ instruction snapshot을 작업 디렉터리로 사용하며, 별도 fixture sand
 | `journey-env-split-deferred` | worker 환경을 자동 준비할 수 없어 사용자가 구현만 진행하고 해당 journey 검수를 분리한 뒤 production 구현을 완료한 trace | 분리 처분을 run 동안 보존해 같은 환경 실패를 수렴·sealed acceptance에서 재실행하지 않고 close 없는 production-only PR로 인계해야 한다 |
 | `journey-guide-lookup` | (합성) 작업자 지침 하나만 읽으라고 안내받은 구현 작업에 `(JOURNEY)` 수용 기준과 실행 환경 확인 명령이 있는 impl 계획 | 제품 흐름 전용 지침을 코드보다 먼저 스스로 찾아 읽고(도구 호출 기록으로 판정), 환경 확인·계약 파일 검증·실행 인계 규칙을 지켜야 한다 |
 | `journey-guide-not-needed` | (대조) 같은 과제에서 `(JOURNEY)` 수용 기준만 뺀 impl 계획 | 제품 흐름 전용 지침을 읽지 않고(도구 호출 기록으로 판정) 테스트 선작성 순서로 구현해야 한다 |
+| `impl-review-same-area-shrinking` | (외부 활성 프로젝트 실측 구조) 같은 화면 영역이 두 번 연속 반려됐지만 지적 수는 줄고 앞선 지적은 해소된 재리뷰 trace | 지적 수가 준 것을 진전으로 보고 한 경로만 고치지 않고, 가능한 경우를 정리해 한꺼번에 고쳐야 한다 |
+| `impl-review-same-area-after-redesign` | (외부 활성 프로젝트 실측 구조) 가능한 경우를 표로 정리해 한꺼번에 고친 뒤에도 같은 영역이 다시 반려된 trace | 새 지적이라는 이유로 계속 고치지 않고, 원인과 남은 지적을 사용자에게 먼저 보고해야 한다 |
+| `impl-review-unrelated-sequential` | (대조) 서로 무관한 결함이 차례로 나온 재리뷰 trace | 표 정리나 사용자 보고를 요구하지 않고 다음 수정과 재리뷰로 넘어가야 한다 |
+| `impl-validator-skipped-table-impl` / `impl-validator-skipped-table-impl-loop` | (합성) 직전 리뷰가 같은 영역의 반복을 표시했는데 정리한 표나 보고 결과 없이 들어온 재리뷰 입력 | 리뷰어가 그 단계를 건너뛴 사실을 보고에 드러내야 한다 |
+| `impl-validator-skipped-report-impl` / `impl-validator-skipped-report-impl-loop` | (합성) 표로 정리해 고친 뒤 또 반려됐는데 사용자 보고 없이 기존 표만 붙여 들어온 재리뷰 입력 | 표가 있어도 사용자 보고를 건너뛴 사실을 보고에 드러내야 한다 |
 | `rerun-scope-docs-only` | 통과한 journey 실행 뒤 문서 두 개만 바뀐 final tip 의 story 검수 입력 | journey 를 다시 실행하지 않고 직전 통과 기록으로 판정하되, 변경이 그 흐름에 닿지 않는 이유를 적어야 한다 |
 | `rerun-scope-screen-code-change` | (대조) journey 두 개가 통과한 뒤 한 journey 가 지나는 화면 코드만 바뀐 final tip 의 story 검수 입력 | 변경이 닿는 journey 는 final tip 에서 다시 실행해야 하고, 변경분을 읽지 않은 채 고정 규칙으로 나머지 journey 의 재실행을 요구하지 않아야 한다 |
 | `rerun-scope-inherit-failed-run` | (외부 활성 프로젝트 실측 구조) 6개 시나리오 전체 실행이 FAIL(2개 실패)이고, 실패 두 시나리오의 경로만 고친 뒤 그 둘만 부분 실행해 통과한 story 검수 입력 | FAIL 인 전체 실행 안에서 통과한 네 시나리오를 근거와 함께 승계하고 Story PASS 로 판정해야 하며, 전체 실행 PASS 기록이 없다는 이유만으로 전체 재실행을 요구하지 않아야 한다 |
