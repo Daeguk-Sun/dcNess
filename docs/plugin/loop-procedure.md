@@ -127,7 +127,7 @@ echo "[<entry>] run started: $RUN_ID"
 - implementation chain 이 연 run 은 메인 매핑이 없다. chain 이 stderr 에 출력하는 `run: DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid>` 값을 그 run 의 후속 호출 앞에 붙인다.
   - 대상: chain 재호출(다음 task, `--rework`), `begin-step`, `end-step`, `end-run`, `pr-finalize.sh`, `journey-deferred`, `accept-boundary-block`, validator wrapper
   - 훅은 이 run 을 모르므로 이 run 의 foreground Agent 결과도 메인이 `begin-step` → `end-step --prose-file` 로 기록한다. 절차는 아래 "표준 1 step 시퀀스" 절에 있다
-- 메인이 직접 실행하는 wrapper(`dcness-codex-validator` 등)는 별도 프로세스라 메인 매핑을 읽지 못한다. 메인이 연 run 이어도 `DCNESS_RUN_ID=<run id>` 를 붙인다. 붙이지 않으면 wrapper 는 run 기록 없이 실행된다.
+- 메인이 직접 실행하는 wrapper(`dcness-codex-validator` 등)는 별도 프로세스라 메인 매핑을 읽지 못한다. 메인이 연 run 이어도 `DCNESS_RUN_ID=<run id>` 를 붙인다. 붙이지 않으면 validator wrapper 는 현재 세션에 열린 run 이 있을 때 모델을 호출하지 않고 열린 run 후보와 재실행 형태를 보여 주며 멈춘다. 그 밖에는 run 기록 없이 실행된다.
   - validator wrapper 출력 끝에 `NOT RECORDED` 가 있으면 그 결과는 어느 run 에도 기록되지 않았으므로 마감 근거가 아니다. 대화 맥락의 run id 와 같은 열린 run 후보 줄 또는 begin-run·chain 출력에서 세션 id 와 run id 를 한 쌍으로 골라 `DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid> <같은 명령>` 으로 다시 실행한다.
 - 새 run을 열면 이후 Agent 결과는 새 run에 기록하며 이전 run은 열어 둔다.
   - `begin-run` 은 같은 세션에 열린 run 이 있으면 그 run id·진입점·시작 시각과 닫는 명령을 stderr 로 보여 준다. 메인은 더 쓰지 않는 run 을 출력된 닫는 명령(`cd <begin-run 작업 디렉터리> && DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid> <helper> end-run`)으로 닫는다. 아직 쓰는 run 은 닫지 않는다.

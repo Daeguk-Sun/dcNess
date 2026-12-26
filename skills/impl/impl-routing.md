@@ -88,7 +88,7 @@ UI 기준: 신규 시각 구조 — 목업 선행 권장, 사용자가 생략 �
 | `codex-headless` | Claude |
 | `claude-headless` 또는 `claude-main` | Codex 가능 시 Codex, 불가 시 Claude |
 
-성공한 provider가 Codex→Claude로 폴백했다면 review는 Codex다. local routing의 same-camp validator override로 이 교차 검토를 무력화하지 않는다. Codex CLI가 없거나 `dcness-codex-validator` wrapper가 비정상 종료하면 Claude `impl-validator`로 폴백하고 `fallback_reason`을 기록·고지한다.
+성공한 provider가 Codex→Claude로 폴백했다면 review는 Codex다. local routing의 same-camp validator override로 이 교차 검토를 무력화하지 않는다. Codex CLI가 없거나 `dcness-codex-validator` wrapper가 run id 누락이 아닌 이유로 비정상 종료하면 Claude `impl-validator`로 폴백하고 `fallback_reason`을 기록·고지한다.
 
 ## 결론 → 다음 호출
 
