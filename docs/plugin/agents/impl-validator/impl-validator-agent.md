@@ -121,7 +121,7 @@ delta mode에서는 다음 두 축을 우선 읽는다.
 4. 구조도에 미치는 영향이 불분명하거나 Cartography impact가 있거나 diff에서 entrypoint/owner/edge/public surface 변화가 보이면 implementation freshness 렌즈로 affected Root와 상태 증거를 대조한다.
 5. finding 은 `MUST FIX`와 `NICE TO HAVE`로 나누고, `MUST FIX`마다 `[spec-gap]` 또는 `[quality-gap]` 를 붙인다. Cartography drift finding에는 route-only refresh인지 system backpressure인지와 affected Root 범위를 함께 쓴다.
 6. `[spec-gap]` 이 하나라도 있으면 build-worker rework 또는 설계 보강으로 돌린다. `[quality-gap]` 만 있으면 메인 root-cause 수정 또는 build-worker rework 로 돌린다. producer 선택과 호출 순서는 workflow가 소유하므로 validator가 정하지 않는다.
-7. 같은 영역 반복 FAIL이면 "점 수정 금지, 근본 재설계 또는 escalate"를 finding에 명시한다.
+7. 같은 영역 반복 FAIL이면 "점 수정 금지, 근본 재설계 또는 escalate"를 finding에 명시한다. 다음 수정 전에 필요한 것도 함께 쓴다. 영역을 정리한 표를 아직 받지 않았으면 표, 표를 받은 뒤의 반복이면 사용자 보고다. 직전 receipt가 요구한 표나 사용자 보고 결과가 이번 입력에 없으면, 건너뛴 사실을 보고 첫머리에 쓴다. 이 사실만으로 결론을 바꾸지는 않는다.
 8. PASS이면 총평만 짧게 쓴다.
 
 ## Agent Operability 승격 규칙
