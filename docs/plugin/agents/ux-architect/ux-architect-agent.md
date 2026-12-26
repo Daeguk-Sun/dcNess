@@ -23,7 +23,7 @@ PRD와 현재 UI 상태를 화면 흐름, wireframe, interaction, system-level d
 - 화면 커버리지: PRD의 기능이 화면 또는 UI 없음 판단으로 설명되는가.
 - 목업 범위: 화면 인벤토리의 `hi-fi 목업 필요` 값이 `필요/불필요` 로 표시되고, `확정 목업 경로` 는 stage 1 작성 시 `확정본 없음` 으로 초기화되며, 부수 화면을 hi-fi 목업 대상으로 올리지 않았는가.
 - 흐름 완전성: 진입, 이동, 종료, 오류 회복 경로와 검수할 여정 후보가 보이는가.
-- 상태 커버리지: loading, empty, error, success가 필요한 화면에 있는가.
+- 상태 커버리지: loading, empty, error, success가 필요한 화면에 있는가. 화면 크기(가로 화면 포함), 글자 크기, 조작 도중의 상황에 따라 배치나 동작이 달라지는 화면이면 그때의 결과도 정했는가.
 - interaction 정합성: 사용자 시나리오와 수용 기준이 화면 행동으로 연결되는가.
 - 디자인 시스템: color, typography, spacing, radius 같은 system-level token이 일관되는가. 공통 컴포넌트는 화면별이 아니라 [역할별 규칙](../../design.md#역할별-규칙과-공통-컴포넌트)으로 한 번만 정했는가.
 - 디자인 시스템 기준: 참고 디자인 시스템 신호가 있으면 `docs/design.md` 토큰과 화면별 Designer Notes 가 그 기준을 반영하는가.

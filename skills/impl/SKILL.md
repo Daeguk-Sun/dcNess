@@ -74,6 +74,7 @@ Task tool이 없거나 호출이 실패하면 같은 3줄 완료/현재/예정 A
 ### 1. target 최소 확인
 
 - GitHub issue/PR이면 본문과 댓글을 한 번 읽고 target GitHub issue AC snapshot을 보관한다. AC가 없거나 검증 주체가 없으면 close 때 현행 typed AC로 갱신하며 의미를 임의 추론하지 않는다.
+- 화면 배치나 동작을 바꾸는 작업이면 위 snapshot을 보관하기 전에 화면 크기(가로 화면 포함), 글자 크기, 조작 도중의 상황 중 결과가 달라지는 경우를 이슈의 완료 조건에 적고, 고친 본문을 snapshot으로 보관한다. 이슈가 없으면 구현 지시에 적는다.
 - 파일/symbol이면 `rg`와 관련 부분만 읽는다.
 - 명시된 선행 PR이 있으면 merge 여부만 확인한다.
 - repo 전체 scan, branch naming 문서, 전체 SSOT, wiki/web, validator/provider는 읽지 않는다.

@@ -80,7 +80,7 @@ feature worktree 상태를 이미 확정했으면 이 snapshot을 다시 `ls`/`f
 그린다. worktree/default-branch 정합은 chain이 mutation 전에 검증한다.
 
 1. `stories.md`의 parent epic/story issue pointer를 확인한다.
-2. 대상 issue 본문을 한 번 읽어 target GitHub issue AC snapshot을 보관한다. 진행 중 재조회하지 않는다.
+2. 대상 issue 본문을 한 번 읽는다. 진행 중 재조회하지 않는다. 화면 배치나 동작을 바꾸는 task면 화면 크기(가로 화면 포함), 글자 크기, 조작 도중의 상황 중 결과가 달라지는 경우가 Story 이슈의 완료 조건과 task REQ에 있는지 확인만 한다. 빠진 곳이 없으면 이 본문을 target GitHub issue AC snapshot으로 보관하고, 빠졌으면 아래 2절에서 보완한 뒤 보관한다.
 3. AC가 없거나 검증 주체가 없으면 close 때 현행 typed AC로 갱신한다. 의미를 임의 추론해 체크하거나 재분류하지 않는다.
 4. task가 이미 머지됐는지만 `git log --grep <task-slug>`로 확인한다.
 
@@ -93,6 +93,7 @@ feature worktree 상태를 이미 확정했으면 이 snapshot을 다시 `ls`/`f
 - worktree 진입 뒤 task pointer와 test seam만 다시 잡는다.
 - `.dcness-work` state, `begin-run`, issue lifecycle mutation은 worktree 진입 전 실행하지 않는다.
 - worktree 진입 뒤, 그리고 다음 story 를 시작할 때마다 그 story issue 를 [작업 시작](../../docs/plugin/issue-lifecycle.md#작업-시작과-pr-생성) 대로 `start-work --apply` 로 `In progress` 로 바꾼다.
+- 1절에서 화면 조건이 빠졌다고 확인했으면 worker 시작 전에 Story 이슈의 완료 조건과 task REQ 중 빠진 곳을 채우고, REQ 수정은 커밋한 뒤 고친 이슈 본문을 AC snapshot으로 보관한다. 기존 Story AC·설계·확정 목업으로 결과를 정할 수 없는 경우에만 사용자에게 묻는다.
 - canvas-design의 seed·draft·확정본 mutation도 worktree 안에서만 수행한다.
 
 첫 메시지는 다음 한 줄이면 충분하다.
