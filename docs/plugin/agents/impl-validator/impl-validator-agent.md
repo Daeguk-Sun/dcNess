@@ -41,7 +41,7 @@ Epic close에서는 같은 holistic merge-review invocation에 `CODEBASE_SANITY`
 
 전체 재독과 전체 검사 실행은 별개입니다. 변경 영향이 분명하면 그 범위의 검사 결과로 재리뷰합니다. 마감 검사 결과가 아직 없거나 검사가 진행 중이라는 이유만으로 재실행을 요구하거나 판정을 보류하지 않습니다. 진행 중인 검사의 중간 로그는 최종 실패로 읽지 않습니다. 최종 결과는 메인이 머지 전에 확인합니다. 실패로 끝난 검사는 진행 중으로 보지 않습니다. 변경의 영향을 판단하기 어렵거나 수용 기준·프로젝트 정책상 필수 검사 결과가 빠졌다면 필요한 검사와 이유를 밝힙니다.
 
-첫 라운드는 base..candidate 전체 holistic 리뷰다. 같은 close에서 새 candidate가 생긴 뒤의 재리뷰는 직전 라운드가 `PASS`든 `FAIL`이든 delta mode 후보가 된다. `FAIL` 뒤 root-cause 수정도, `PASS` 뒤 사용자 요청으로 추가된 작은 커밋도 같다. delta mode로 볼지 전체를 다시 읽을지는 아래 승격 조건을 근거로 reviewer가 판단하며, 승격 조건은 직전 판정과 관계없이 똑같이 적용한다. 이때 직전 receipt는 최종 판정을 재사용하는 통과표가 아니라, 직전 라운드가 실제로 읽은 범위와 finding을 보존한 검토 이력이다.
+첫 라운드는 base..candidate 전체 holistic 리뷰다. 같은 작업 폴더에서 이어진 새 candidate의 재리뷰는 run이 달라도 직전 라운드가 `PASS`든 `FAIL`이든 delta mode 후보가 된다. `FAIL` 뒤 root-cause 수정도, `PASS` 뒤 사용자 요청으로 추가된 작은 커밋도 같다. delta mode로 볼지 전체를 다시 읽을지는 아래 승격 조건을 근거로 reviewer가 판단하며, 승격 조건은 직전 판정과 관계없이 똑같이 적용한다. 이때 직전 receipt는 최종 판정을 재사용하는 통과표가 아니라, 직전 라운드가 실제로 읽은 범위와 finding을 보존한 검토 이력이다.
 
 delta mode에서는 다음 두 축을 우선 읽는다.
 

@@ -215,6 +215,27 @@ def read_events_at(run_dir_path: Any) -> List[Dict[str, Any]]:
     return _read_events_path(p / "ledger.jsonl")
 
 
+def read_step_events_unverified(run_dir_path: Any) -> List[Dict[str, Any]]:
+    """run 의 step event. 원문이 없거나 바뀐 receipt 도 돌려준다.
+
+    어느 리뷰가 마지막인지, 누가 어느 run 에서 일했는지를 찾을 때 쓴다. 검증에 실패한 기록을 빼면
+    더 오래된 기록이 마지막으로 보인다. 원문을 근거로 쓰는 쪽은 sha256 을 따로 확인해야 한다.
+    """
+    try:
+        lines = (Path(run_dir_path) / "ledger.jsonl").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return []
+    events: List[Dict[str, Any]] = []
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and str(event.get("event")).startswith("step_"):
+            events.append(event)
+    return events
+
+
 def read_step_completed_at(run_dir_path: Any) -> List[Dict[str, Any]]:
     """run_dir Path 로부터 step_completed event 만 시간순 반환."""
     return [
@@ -256,27 +277,77 @@ def candidate_identity(cwd: Any) -> Dict[str, str]:
     return dict(zip(_CANDIDATE_KEYS, lines))
 
 
-def previous_receipt_note(
-    sid: str, rid: str, agent: str, cwd: Any, *, base_dir: Optional[Path] = None
-) -> str:
-    """같은 run 의 직전 impl-validator receipt 를 재리뷰 입력으로 적는다. 첫 라운드면 빈 문자열."""
+def current_branch(cwd: Any) -> str:
+    """cwd 가 가리키는 브랜치 ref. detached 이거나 읽지 못하면 빈 문자열."""
+    return "".join(_git_lines(cwd, "symbolic-ref", "--quiet", "HEAD"))
+
+
+def has_uncommitted_changes(cwd: Any) -> bool:
+    """커밋하지 않은 작업이 있는가. dcNess 와 Claude Code 가 남기는 상태 파일은 작업이 아니다."""
+    return bool(_git_lines(
+        cwd, "status", "--porcelain", "--", ":/", ":(top,exclude).claude", ":(top,exclude).dcness-work"
+    ))
+
+
+def _unmerged(cwd: Any, branch: str, *revs: str) -> List[str]:
+    """revs 에서 이어지는 커밋 중 기본 브랜치에 병합되지 않은 것."""
+    for ref in ("remotes/origin/HEAD", "remotes/origin/main", "remotes/origin/master",
+                "heads/main", "heads/master"):
+        ref = f"refs/{ref}"
+        if ref != branch and _git_lines(cwd, "rev-parse", "--verify", "--quiet", ref):
+            return _git_lines(cwd, "rev-list", *revs, f"^{ref}")
+    return _git_lines(cwd, "rev-list", *revs)
+
+
+def _previous_receipt(
+    agent: str, current: Dict[str, str], cwd: Any, base_dir: Optional[Path]
+) -> Optional[Dict[str, Any]]:
+    """이 작업 폴더에서 하고 있는 작업의 마지막 구현 리뷰. run 과 세션이 달라도 찾는다.
+
+    같은 작업의 리뷰란 지금 브랜치에서 했거나, 리뷰한 커밋이 HEAD 에 이어지는 것이다. amend·squash·
+    rebase 로 커밋이 바뀌어도 브랜치는 같다. 마지막 리뷰가 이미 병합됐으면 끝난 작업이고, 마지막 리뷰의
+    커밋을 확인할 수 없으면 더 오래된 리뷰로 대신하지 않는다. 두 경우 모두 처음부터 리뷰한다.
+    커밋 전 변경을 리뷰했다면 기록된 커밋이 병합돼 있어도 끝난 작업이 아니다.
+    """
+    from harness.session_state import _resolve_base
+
+    branch = current_branch(cwd)
+    history = set(_unmerged(cwd, branch, "HEAD"))
+    prior: Optional[Dict[str, Any]] = None
+    for path in _resolve_base(base_dir).glob(".sessions/*/runs/*/ledger.jsonl"):
+        for event in read_step_events_unverified(path.parent):
+            if (
+                event.get("event") == "step_completed"
+                and event.get("agent") == agent
+                and event.get("mode") != "CODEBASE_SANITY"  # 설계 단계의 코드 점검
+                and event.get("candidate_root") == current["candidate_root"]
+                and (
+                    (branch and event.get("candidate_branch") == branch)
+                    or event.get("candidate_head") in history
+                )
+                and (prior is None or str(event.get("ts")) >= str(prior.get("ts")))
+            ):
+                prior = event
+    if prior is None or prior.get("candidate_uncommitted"):
+        return prior
+    return prior if _unmerged(cwd, branch, str(prior.get("candidate_head"))) else None
+
+
+def previous_receipt_note(agent: str, cwd: Any, *, base_dir: Optional[Path] = None) -> str:
+    """직전 impl-validator receipt 를 재리뷰 입력으로 적는다. 첫 라운드면 빈 문자열."""
     if agent != "impl-validator":
         return ""
-    prior = next(
-        (e for e in reversed(read_step_completed(sid, rid, base_dir=base_dir))
-         if e.get("agent") == agent),
-        None,
-    )
+    current = candidate_identity(cwd)
+    prior = _previous_receipt(agent, current, cwd, base_dir) if current else None
     if prior is None:
         return ""
-    current = candidate_identity(cwd)
 
     def identity(record: Dict[str, Any]) -> str:
         values = [str(record.get(k) or "") for k in _CANDIDATE_KEYS]
         return " / ".join(values) if all(values) else "기록 없음"
 
     return "\n".join([
-        "[PREVIOUS_RECEIPT] 같은 run 의 직전 impl-validator 결과입니다. 재리뷰 delta mode 입력입니다.",
+        "[PREVIOUS_RECEIPT] 이 작업 폴더에서 이어진 직전 impl-validator 결과입니다. 재리뷰 delta mode 입력입니다.",
         f"- prose_file: {prior.get('prose_file')}",
         f"- sha256: {prior.get('sha256')}",
         f"- 직전 candidate HEAD/tree/workspace root: {identity(prior)}",

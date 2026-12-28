@@ -157,16 +157,16 @@ PY
   fi
 }
 
-# 같은 run 의 직전 impl-validator receipt 를 재리뷰 prompt 입력으로 출력한다. 없으면 출력 없음.
+# 이 작업 폴더에서 이어진 직전 impl-validator receipt 를 재리뷰 prompt 입력으로 출력한다. 없으면 출력 없음.
 dcness_previous_receipt_note() {
   [ "${DCNESS_HEADLESS_CONTEXT_DEGRADED:-0}" = "1" ] && return 0
   PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" python3 -c '
 import sys
 from harness.ledger import previous_receipt_note
-note = previous_receipt_note(*sys.argv[1:5])
+note = previous_receipt_note(*sys.argv[1:3])
 if note:
     print(note + "\n")
-' "$RESOLVED_SID" "$RESOLVED_RID" "$AGENT" "$PROJECT_ROOT" 2>/dev/null || :
+' "$AGENT" "$PROJECT_ROOT" 2>/dev/null || :
 }
 
 # Print one hash of the workspace: git status lines, HEAD, staged content,
