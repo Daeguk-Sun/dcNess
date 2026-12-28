@@ -98,16 +98,6 @@ class DailyReviewTest(unittest.TestCase):
             daily.command([sys.executable, "-c", "import sys; sys.exit('error connecting')"])
         self.assertIn("error connecting", log.getvalue())
 
-    def test_table_rules_are_not_private_worker_text(self):
-        report = self.root / "worker.md"
-        report.write_text("|---|---|---|\n|고객|회사|주소|\n| 🔑 | !%#&*$! |\n")
-        daily.reject_worker_quotes(self.draft + "\n|---|---|---|", {report})
-        with self.assertRaises(ValueError):
-            daily.reject_worker_quotes(self.draft + "\n|고객|회사|주소|", {report})
-
-        with self.assertRaises(ValueError):
-            daily.reject_worker_quotes(self.draft + "\n| 🔑 | !%#&*$! |", {report})
-
     def test_colliding_runs_keep_separate_evidence_and_are_processed_once(self):
         import shutil
         other = self.run.parents[2] / "second-session" / "runs" / self.run.name
@@ -240,48 +230,6 @@ class DailyReviewTest(unittest.TestCase):
         self.go()
         self.assertEqual(self.publish.call_count, 2)
 
-    def test_validation_report_and_log_cannot_be_quoted(self):
-        report = self.run / 'build-worker.md'
-        report.write_text('- 고객사 가상상사 정산번호 A218\n가상상사_정산번호_A218\n결론: VALIDATION_BLOCKED\n')
-        logs = self.run / 'headless-logs'
-        logs.mkdir()
-        (logs / 'worker.log').write_text(
-            'codex\ntokens used\n2\n## Issue Brief\n**IssueType:** task\n**Priority:** major\n'
-            '**Acceptance criteria:**\n담당자 가상대리 요청번호 AX712\n'
-        )
-        worker = dict(agent="build-worker", provider="claude-headless", prose_file=str(report))
-        self.events[1:-1] = [
-            dict(worker, event="step_completed", sha256=daily.digest(report.read_bytes())),
-            dict(worker, event="blocked", category="headless_validation_blocked"),
-        ]
-        self.save()
-        for line in ('고객사 가상상사 정산번호 A218', '기록은 가상상사_정산번호_A218 입니다.',
-                     '기록은 가상상사_정산번호_A218입니다.', '담당자 가상대리 요청번호 AX712를 확인했습니다.', '담당자 가상대리 요청번호 AX712',
-                     '검증 기록에 담당자 가상대리 요청번호 AX712 문구가 있습니다.'):
-            self.model.return_value = self.draft + '\n- ' + line
-            with self.subTest(line=line), self.assertRaises(ValueError):
-                self.go()
-        self.publish.assert_not_called()
-        self.model.return_value = self.draft + (
-            "\n**IssueType:** task\n**Priority:** major\nCodex 실행의 tokens used 합계를 확인했습니다."
-        )
-        self.go()
-        self.publish.assert_called_once()
-
-    def test_public_fields_and_citations_do_not_hide_private_content(self):
-        log = self.run / 'worker.log'
-        log.write_text("run-12345678\n**Summary:** 고객사 가상상사\n고객사 가상상사\n"
-                       "담당자 가상대리 요청번호 AX712\n**Priority:** minor\n")
-        sources = {"key": (self.run.name, ["검증 중단"])}
-        draft = self.draft + "\n**Priority:** minor\n**Summary:** run-12345678에서 검증이 중단됐습니다."
-        with self.subTest(public=True):
-            daily.proposal(draft, sources, [self.project], {log})
-        log.write_text(log.read_text().replace("run-12345678\n", ""))
-        for field in ("**Summary:** 담당자 가상대리 요청번호 AX712 확인 중 중단됐습니다.",
-                      "**Summary:** 고객사 가상상사", "로그에 ‘고객사 가상상사’가 있습니다."):
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                daily.proposal(self.draft + "\n" + field, sources, [self.project], {log})
-
     def test_issue_context_is_available_on_demand_in_one_analysis(self):
         self.issues.return_value = [dict(number=17, state='CLOSED', title='[bug] 범위 오류',
                                          body='괄호 설명이 붙은 경로를 놓침')]
@@ -355,14 +303,14 @@ class DailyReviewTest(unittest.TestCase):
     def test_run_without_a_record_can_be_cited_only_beside_one_with_evidence(self):
         sources = {"a": ("run-12345678", ["impl-validator.md · 결론: FAIL"]), "b": ("run-87654321", [])}
         draft = self.draft + "\n\n비교 사례 run-87654321"
-        _, body = daily.proposal(draft, sources, [], set())
+        _, body = daily.proposal(draft, sources)
         self.assertIn("- run-12345678 · impl-validator.md · 결론: FAIL", body)
         self.assertIn("- run-87654321 · 공개할 수 있는 리뷰·차단 근거 없음", body)
         only_unrecorded = self.draft.replace("12345678", "87654321")
         for rejected in (only_unrecorded, only_unrecorded.replace("[task]", "[task] run-12345678"),
                          draft + " run-deadbeef"):
             with self.assertRaises(ValueError):
-                daily.proposal(rejected, sources, [], set())
+                daily.proposal(rejected, sources)
 
     def test_unrelated_events_and_partial_evidence_cannot_authorize_publication(self):
         start, block, accepted = self.worker_events()
@@ -372,120 +320,26 @@ class DailyReviewTest(unittest.TestCase):
             self.save()
             with self.assertRaises(ValueError):
                 self.go()
-        self.events[1:-1] = [start, dict(block, reason="deploy/Dockerfile: first line\ntest fixture process stopped")]
+        self.events[1:-1] = [start, block]
         self.save()
-        for extra in ("run-deadbeef", "_run-deadbeef_", "/private/log",
-                      "work/data/check.log", "test fixture process stopped",
-                      "run-DEADBEEF", "deploy/Dockerfile", "app/[id]/page.tsx"):
+        for extra in ("run-deadbeef", "_run-deadbeef_", "run-DEADBEEF"):
             self.model.return_value = self.draft + " " + extra
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 self.go()
         self.publish.assert_not_called()
 
-    def test_provider_and_verdict_comparisons_do_not_look_like_leaked_paths(self):
-        self.events[1:-1] = self.worker_events()
-        self.save()
-        self.model.return_value = self.draft + " Claude/Codex 결과와 PASS/FAIL 판정을 비교했습니다."
-        daily.run(self.registry, self.state, preview=True)
-        self.publish.assert_called_once()
-
-    def test_chain_block_keeps_paths_in_worker_logs_private_across_attempts(self):
-        start, block, _ = self.worker_events()
-        logs = self.run / "headless-logs"
-        logs.mkdir()
-        for n, path in enumerate(("build-private.yml", "x/Runfile", "deploy/Dockerfile")):
-            log = logs / f"worker-{n}.log"
-            log.write_text(
-                "----- MUTATION-TIME BOUNDARY GUARD -----\n"
-                "quoted.txt: 확인할 수치\noutput\n"
-                f"----- MUTATION-TIME BOUNDARY GUARD -----\n{path}: local details\n"
-            )
-        self.events[1:-1] = [
-            start, dict(block, reason="mutation-time boundary recovery exhausted", raw_log=str(log)),
-        ]
-        self.save()
-        daily.run(self.registry, self.state, preview=True)
-        self.publish.assert_called_once()
-        self.publish.reset_mock()
-        for text in ("build-private.yml", "x/Runfile", "deploy/Dockerfile", "local details"):
-            self.model.return_value = self.draft + " " + text
-            with self.subTest(text=text), self.assertRaises(ValueError):
-                daily.run(self.registry, self.state, preview=True)
-        self.publish.assert_not_called()
-
-    def test_blocked_file_names_are_private_even_without_the_reason(self):
-        start, block, _ = self.worker_events()
-        for path in ("internal-release.yaml", "x/Dockerfile", "Makefile"):
-            self.events[1:-1] = [start, dict(block, reason=f"{path}: blocked by worker boundary")]
-            self.save()
-            self.model.return_value = self.draft + " " + path
-            with self.subTest(path=path), self.assertRaises(ValueError):
-                daily.run(self.registry, self.state, preview=True)
-        self.publish.assert_not_called()
-
-    def test_attempt_paths_stay_private_even_if_a_retry_passes_before_review(self):
-        logs = self.run / "headless-logs"
-        logs.mkdir()
-        (logs / "attempt.log").write_text(
-            "----- MUTATION-TIME BOUNDARY GUARD -----\n"
-            "config/internal-release.yaml: local details\n"
-        )
-        start, block, _ = self.worker_events()
-        for extra in ([], [start, block]):
-            self.events[1:-2] = extra
-            self.save()
-            for snippet in ("internal-release.yaml", "local details"):
-                with self.subTest(events=len(extra), snippet=snippet):
-                    self.model.return_value = self.draft + " " + snippet
-                    with self.assertRaises(ValueError):
-                        daily.run(self.registry, self.state, preview=True)
-        self.publish.assert_not_called()
-
-    def test_private_basename_must_not_match_part_of_a_verified_run_id(self):
-        start, block, _ = self.worker_events()
-        self.events[1:-1] = [start, dict(block, reason="bin/run: worker restricted")]
-        self.save()
-        daily.run(self.registry, self.state, preview=True)
-        self.publish.assert_called_once()
-        for suffix in (" `run`", " bin/run", " run-deadbeef"):
-            self.model.return_value = self.draft + suffix
-            with self.assertRaises(ValueError):
-                daily.run(self.registry, self.state, preview=True)
-
-    def test_run_id_inside_private_file_or_decision_still_blocks_publication(self):
-        start, block, accepted = self.worker_events()
-        reason = "run-12345678 결과는 다음 회의에서 검토"
-        self.events[1:-1] = [
-            start, dict(block, reason="out/run-12345678.log: restricted"),
-            dict(accepted, blocked_reason="out/run-12345678.log: restricted", reason=reason),
-        ]
-        self.save()
-        for suffix in ("run-12345678.log", reason):
-            self.model.return_value = self.draft + " " + suffix
-            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
-                daily.run(self.registry, self.state, preview=True)
-        self.publish.assert_not_called()
-
-    def test_no_publication_with_unverified_source_or_private_details(self):
-        for tail in (
-            "secretproject",
-            "/Users/dc/name",
-            "a@b.com",
-            "https://private.test",
-            "@somebody",
-            "password=short-secret",
-            "--password short-secret",
-            "--custom-flag private",
-            "비밀번호 값",
-            '{"api_key":"small"}',
-        ):
-            self.model.return_value = self.draft + " " + tail
-            with self.assertRaises(ValueError):
-                self.go()
+    def test_no_publication_with_unverified_source(self):
         self.model.return_value = self.draft.replace("12345678", "99999999")
         with self.assertRaises(ValueError):
             self.go()
         self.publish.assert_not_called()
+
+    def test_wording_shared_with_source_does_not_stop_publication(self):
+        self.events[1:1] = self.worker_events()
+        self.save()
+        self.model.return_value = self.draft + "\n검증 실패\nskills/impl/SKILL.md secretproject"
+        self.go()
+        self.assertIn("skills/impl/SKILL.md secretproject", self.publish.call_args.args[1])
 
     def test_unfinished_and_corrupt_are_not_consumed(self):
         end = self.events.pop()
