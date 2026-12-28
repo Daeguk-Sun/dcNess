@@ -42,6 +42,7 @@ class DailyReviewTest(unittest.TestCase):
         self.draft = "[task] 반복 검증 개선\n\n## Issue Brief\n\nrun-12345678\n\n확인할 수치"
         self.issues = self.enter("issues", return_value=[])
         self.model = self.enter("analyze", return_value=self.draft)
+        self.check = self.enter("check")
         self.publish = self.enter(
             "publish", return_value="https://github.com/Daeguk-Sun/dcNess/issues/3"
         )
@@ -166,6 +167,53 @@ class DailyReviewTest(unittest.TestCase):
             self.go()
         self.go()
         self.assertEqual(self.publish.call_count, 2)
+
+    def two_issues(self):
+        return self.draft + "\n\n" + self.draft.replace("반복 검증 개선", "인계 누락")
+
+    def test_every_finding_becomes_its_own_issue(self):
+        self.model.return_value = "찾은 문제입니다.\n\n" + self.two_issues()
+        self.go()
+        self.go()
+        self.model.assert_called_once()
+        calls = [c.args for c in self.publish.call_args_list]
+        self.assertEqual([c[0] for c in calls], ["[task] 반복 검증 개선", "[task] 인계 누락"])
+        self.assertNotIn("인계 누락", calls[0][1])
+        self.assertNotEqual(calls[0][1].splitlines()[-1], calls[1][1].splitlines()[-1])
+
+    def test_interrupted_batch_publishes_only_the_missing_issue(self):
+        self.model.return_value = self.two_issues()
+        self.publish.side_effect = ["url", TimeoutError, "url"]
+        with self.assertRaises(TimeoutError):
+            self.go()
+        title, body, _ = self.publish.call_args_list[0].args
+        self.issues.return_value = [dict(title=title, body=body, number=13, state="OPEN")]
+        self.go()
+        self.model.assert_called_once()
+        self.assertEqual([c.args[0] for c in self.publish.call_args_list],
+                         ["[task] 반복 검증 개선", "[task] 인계 누락", "[task] 인계 누락"])
+        self.assertFalse((self.state / "publishing.json").exists())
+
+    def test_one_malformed_issue_does_not_discard_the_others(self):
+        self.model.return_value = self.two_issues() + "\n\n[task] 근거 없는 문제\n\n## Issue Brief\n\nrun-deadbeef"
+        with patch("sys.stderr", new_callable=io.StringIO) as log:
+            self.go()
+        self.assertEqual(self.publish.call_count, 2)
+        self.assertIn("근거 없는 문제", log.getvalue())
+
+    def test_body_line_starting_with_task_does_not_split_the_issue(self):
+        self.model.return_value = self.two_issues() + "\n[task]로 시작하는 제목이 거부됩니다."
+        self.go()
+        self.assertEqual(self.publish.call_count, 2)
+        self.assertIn("거부됩니다", self.publish.call_args.args[1])
+
+    def test_title_without_a_space_is_not_merged_into_the_previous_issue(self):
+        self.model.return_value = self.two_issues().replace("[task] 인계", "[task]인계")
+        with patch("sys.stderr", new_callable=io.StringIO) as log:
+            self.go()
+        self.publish.assert_called_once()
+        self.assertNotIn("인계 누락", self.publish.call_args.args[1])
+        self.assertIn("인계 누락", log.getvalue())
 
     def test_same_title_as_open_issue_is_not_reposted(self):
         self.issues.return_value = [{"title": "[task] 반복 검증 개선", "number": 33, "state": "OPEN", "body": ""}]

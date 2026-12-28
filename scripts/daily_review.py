@@ -334,15 +334,45 @@ def proposal(answer, sources):
     return title, body + "\n\n### 실행 기록에서 확인한 근거\n\n" + "\n".join(notes)
 
 
-def publish(title, body, preview=False):
+def check(body):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "issue.md"
         path.write_text(body)
         command(
             ["node", "scripts/check_issue_body.mjs", "--body-file", str(path), "--labels", "task"]
         )
-        if preview:
-            return title + "\n\n" + body
+
+
+def proposals(answer, sources):
+    """Split the answer into issues. One malformed issue must not discard the rest."""
+    # Body text may also start with [task]; only a title is followed by the brief.
+    drafts = re.split(r"(?m)^(?=\[task\][^\n]*\n\s*## Issue Brief)", answer)[1:]
+    if not drafts:
+        if answer and answer.splitlines()[-1].strip() == NONE:
+            return []
+        raise ValueError("Issue Brief 형식을 확인할 수 없습니다.")
+    valid = []
+    error = None
+    for draft in drafts:
+        try:
+            title, body = proposal(draft.strip(), sources)
+            check(body)
+        except (ValueError, subprocess.CalledProcessError) as exc:
+            error = exc
+            print(f"이슈로 등록하지 못한 분석 결과 ({exc})\n{draft}", file=sys.stderr)
+        else:
+            valid.append((title, body))
+    if error and not valid:
+        raise error
+    return valid
+
+
+def publish(title, body, preview=False):
+    if preview:
+        return title + "\n\n" + body
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "issue.md"
+        path.write_text(body)
         return command(
             [
                 "gh",
@@ -381,35 +411,42 @@ def run(registry, state, preview=False):
         if pending.exists():
             batch = json.loads(pending.read_text())
             history = issues()
-            if any(batch["marker"] in (i.get("body") or "") for i in history):
-                prior["seen"] = sorted(set(prior["seen"]) | set(batch["inputs"]))
-                if batch["title"] not in prior["titles"]:
-                    prior["titles"].append(batch["title"])
-                if not preview:
-                    save(record, prior)
-                    pending.unlink()
+            for title, body in batch["issues"]:
+                # The marker is the last line, so a renamed issue is still found.
+                if not any(body.splitlines()[-1] in (i.get("body") or "") for i in history):
+                    print(publish(title, body, preview))
+                if title not in prior["titles"]:
+                    prior["titles"].append(title)
+            prior["seen"] = sorted(set(prior["seen"]) | set(batch["inputs"]))
+            if not preview:
+                save(record, prior)
+                pending.unlink()
+            history = None  # Include the issues published just now.
         inputs = collect(projects, set(prior["seen"]), Path(tmp))
         if not inputs:
             return "새로 완료된 실행이 없습니다."
         if history is None:
             history = issues()
-        marker = "<!-- dcness-daily:" + digest("".join(sorted(inputs)).encode()) + " -->"
+        marker = "<!-- dcness-daily:" + digest("".join(sorted(inputs)).encode())
         # A previous publication may have succeeded before the local state was saved.
-        posted = next((i for i in history if marker in (i.get("body") or "")), None)
-        if posted:
-            prior["titles"].append(posted["title"])
+        posted = [i["title"] for i in history if marker in (i.get("body") or "")]
+        prior["titles"].extend(posted)
         answer = NONE if posted else analyze(Path(tmp), issue_context(Path(tmp), history, prior["titles"]))
         result = f"{len(inputs)}건 분석. 새 후보가 없습니다."
-        if not answer or answer.splitlines()[-1].strip() != NONE:
-            title, body = proposal(answer, inputs)
-            # Closed issues may recur. The batch marker still protects retries.
-            titles = set(prior["titles"]) - {i["title"] for i in history}
-            titles.update(i["title"] for i in history if i["state"] == "OPEN")
-            if title_key(title) not in {title_key(t) for t in titles}:
-                if not preview:
-                    save(pending, {"marker": marker, "inputs": list(inputs), "title": title})
-                result = publish(title, body + "\n\n" + marker, preview)
-                prior["titles"].append(title)
+        # Closed issues may recur. The batch marker still protects retries.
+        titles = set(prior["titles"]) - {i["title"] for i in history}
+        titles.update(i["title"] for i in history if i["state"] == "OPEN")
+        known = {title_key(t) for t in titles}
+        batch = []
+        for title, body in proposals(answer, inputs):
+            if title_key(title) not in known:
+                known.add(title_key(title))
+                batch.append((title, f"{body}\n\n{marker}-{len(batch) + 1} -->"))
+        if batch:
+            if not preview:
+                save(pending, {"inputs": list(inputs), "issues": batch})
+            result = "\n".join(publish(title, body, preview) for title, body in batch)
+            prior["titles"].extend(title for title, _ in batch)
         if not preview:
             prior["seen"].extend(inputs)
             save(record, prior)
