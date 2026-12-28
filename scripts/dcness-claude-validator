@@ -171,6 +171,7 @@ if ! dcness_ensure_validator_step; then
   echo "[dcness-claude-validator] begin-step failed; Claude validation not started" >&2
   exit 1
 fi
+dcness_keep_awake
 
 STATUS_READ_FAILED=0
 BEFORE_GIT_STATUS="$(dcness_validator_git_status "$PROJECT_ROOT")" || STATUS_READ_FAILED=1
