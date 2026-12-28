@@ -139,7 +139,7 @@ PreToolUse intent가 없거나 current step identity가 다르면 ledger를 추�
 | Rule | 효과 |
 |---|---|
 | `DCNESS_INFRA_PATTERNS` | sub-agent 의 `.claude/`, `hooks/`, `harness/*.py`, `docs/plugin/*.md`, `scripts/*.mjs` 등 infra path **쓰기** 차단. 읽기는 막지 않는다 |
-| `ALLOW_MATRIX` | agent 별 Write 허용 path 제한. 현재 작업 폴더가 하위 폴더여도 그 폴더가 속한 worktree 루트를 기준으로 판단하고, 그 루트 밖의 파일은 막는다 |
+| `ALLOW_MATRIX` | agent 별 Write 허용 path 제한. sub-agent 의 작업 폴더가 속한 worktree 루트를 기준으로 판단하고(하위 폴더이거나 훅 프로세스가 메인 저장소에서 실행돼도 같다), 그 루트 밖의 파일은 막는다 |
 | `.dcness/boundary.json` | **프로젝트별 override** — agent 별 `add`(허용 확장) / `remove`(코어 기본 제거)로 코어 `ALLOW_MATRIX` 를 양방향 커스텀 (아래 참조) |
 | `READ_DENY_MATRIX` | agent 별 Read 금지 path 제한. Read 를 막는 규칙은 이것 하나다. 모든 agent 에 적용되는 읽기 금지는 없다 |
 | 외부 변경 차단 목록 | sub-agent 의 `git push`, Bash `gh pr create/merge/review`, Bash `gh issue create/edit/close/comment`, 상태 변경 `gh api`, GitHub MCP PR/repo 외부 상태 변경 차단 |
@@ -150,8 +150,9 @@ PreToolUse intent가 없거나 current step identity가 다르면 ledger를 추�
 
 - 대상: Bash `gh pr create`, 본문·제목 인자가 있는 `gh pr edit`, GitHub MCP `create_pull_request` / `update_pull_request`.
 - 판정: 본문은 [`scripts/check_pr_body.mjs`](../../scripts/check_pr_body.mjs), 제목은 [`scripts/check_git_naming.mjs`](../../scripts/check_git_naming.mjs) `--title` 을 그대로 실행한다. CI 의 `pr-body-validation.yml` / `git-naming-validation.yml` 과 같은 스크립트이므로 판정이 같다.
+- 같은 명령에서 고정값으로 한 번만 정한 쉘 변수(`S=/경로; … --body-file $S/pr.md`)와 `cd <폴더>` 뒤의 상대경로는 풀어서 읽는다. `U=$(gh pr create …)` 처럼 명령 치환 안에 있는 PR 명령도 검사한다.
 - 본문 출처: `--body-file <파일>`, `--body "<글자 그대로>"`, `--body "$(cat <<'EOF' … EOF)"` 를 읽는다.
-- 본문을 명령에서 확정할 수 없으면 차단한다: `--fill` 계열, 본문 인자 없음, 쉘 변수·명령 치환, 구분자에 따옴표가 없고 본문에 `$`·백틱·역슬래시가 있는 heredoc(`<<EOF`), `--body-file -`, 같은 명령에서 쓰는 본문 파일, 같은 명령이 `cd` 로 작업 디렉터리를 바꾼 뒤의 상대경로 본문 파일. 검사하지 못한 본문으로 PR 을 만들면 이 검사의 목적이 사라지기 때문이다. 차단 메시지는 `--body-file <파일>` 사용과 허용 트레일러 형식을 안내한다.
+- 본문을 명령에서 확정할 수 없으면 차단한다: `--fill` 계열, 본문 인자 없음, 값을 알 수 없는 쉘 변수·명령 치환, 구분자에 따옴표가 없고 본문에 `$`·백틱·역슬래시가 있는 heredoc(`<<EOF`), `--body-file -`, 같은 명령에서 쓰는 본문 파일, 어디로 옮겼는지 알 수 없는 `cd`(없는 폴더, 서브쉘, `pushd`) 뒤의 상대경로 본문 파일. 검사하지 못한 본문으로 PR 을 만들면 이 검사의 목적이 사라지기 때문이다. 차단 메시지는 `--body-file <절대경로>` 예시와 허용 트레일러 형식을 안내한다.
 - 통과: `--web`, `--help`, 본문·제목 인자가 없는 `gh pr edit`, 쉘 변수로 준 제목.
 - `node` 가 없거나 판정 스크립트가 비정상 종료하면 통과시키고 `pr_precheck_node_missing` / `pr_precheck_checker_error` fail-open event 를 남긴다.
 - 차단은 `guard=file-guard`, `category=pr_precheck` 로 기록된다.
@@ -171,7 +172,7 @@ PreToolUse intent가 없거나 current step identity가 다르면 ledger를 추�
 - 차단 대상
   - `git push` 의 `--no-verify` (git 이 받는 약어 `--no-veri` 이상 포함). `git push -n` 은 `--dry-run` 이라 허용
   - `git -c core.hooksPath=…`, `git --config-env=core.hooksPath=…`
-  - `git config core.hooksPath …` 설정·해제. `--get`·`--list` 같은 읽기는 허용
+  - `git config core.hooksPath …` 설정·해제. 값을 적지 않은 조회와 `get`·`--get`·`--list` 는 허용
   - `.git/hooks/`(linked worktree 는 공통 git 디렉터리의 hooks 포함) 파일에 대한 `Edit`·`Write`·`NotebookEdit`, Bash 쓰기 대상(redirect, `rm`, `mv`, `cp`, `tee`, in-place edit)
 - `bash -c "…"` 안의 명령도 검사함
 - 차단은 `guard=file-guard`, `category=local_check_bypass` 로 기록됨
