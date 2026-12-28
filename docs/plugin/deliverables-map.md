@@ -125,6 +125,27 @@ impl task 파일명 `NN-<task-slug>.md` 의 zero-padded `NN` 은 새 설계 pack
 - 특정 모듈에만 적용되는 dependency policy 또는 기술 검토 결론
 - 전역 문서에 두면 다른 모듈 작업자가 매번 무관한 세부사항을 읽게 되는 반복 입력
 
+### 다음 번호 정하기
+
+결정 기록의 `NNNN` 과 Story AC 의 `AC-NNN` 은 프로젝트 전체에서 겹치지 않아야 한다. 새 번호를 정하기 전에 메인이 프로젝트 루트에서 아래 명령을 실행한다. 원격과 로컬 브랜치의 기록, 같은 컴퓨터의 다른 작업 폴더에 있는 커밋 전 문서까지 확인해 이미 쓴 마지막 번호들을 출력한다. 삭제된 번호도 다시 쓰지 않는다.
+
+```bash
+git fetch --quiet --all || echo "원격을 갱신하지 못해 로컬에 있는 기록만 확인합니다" >&2
+worktrees="$(git worktree list --porcelain | sed -n 's/^worktree //p')"
+echo "결정 번호:"
+{
+  git log --all --full-history -m --no-renames --diff-filter=A --name-only --format= -- docs/decisions
+  printf '%s\n' "$worktrees" | while IFS= read -r w; do find "$w/docs/decisions" -name '*.md' 2>/dev/null; done
+} | sed -nE 's#.*docs/decisions/([0-9]{4})-.*#\1#p' | sort -u | tail -5
+echo "AC 번호:"
+{
+  git log --all --full-history -m -p -U0 --format= -G'AC-[0-9]+' -- docs/epics
+  printf '%s\n' "$worktrees" | while IFS= read -r w; do grep -rhE 'AC-[0-9]+' "$w/docs/epics" 2>/dev/null; done
+} | grep -oE 'AC-[0-9]{3,}' | sort -t- -k2 -n -u | tail -5
+```
+
+결정 기록을 쓰는 설계 agent 는 메인이 넘긴 마지막 번호 다음부터 쓴다. 번호를 받지 못했으면 현재 작업 폴더의 번호로 정하고, 다른 브랜치와 확인하지 못했다고 보고한다.
+
 결정 기록은 위치를 분산하지 않고 계속 `docs/decisions/NNNN-slug.md` 에 둔다. frontmatter `scope` 값만 확장한다.
 
 ```yaml
