@@ -126,7 +126,7 @@ echo "[<entry>] run started: $RUN_ID"
 - 메인이 `begin-run` 으로 직접 연 run 은 메인의 helper 호출에서 명시 없이 이어 쓴다.
 - implementation chain 이 연 run 은 메인 매핑이 없다. chain 이 stderr 에 출력하는 `run: DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid>` 값을 그 run 의 후속 호출 앞에 붙인다.
   - 대상: chain 재호출(다음 task, `--rework`), `begin-step`, `end-step`, `end-run`, `pr-finalize.sh`, `journey-deferred`, `accept-boundary-block`, validator wrapper
-  - 훅은 이 run 을 모르므로 이 run 의 foreground Agent 결과도 메인이 `begin-step` → `end-step --prose-file` 로 기록한다. 절차는 아래 "표준 1 step 시퀀스" 절에 있다
+  - 이 run 에서 Agent 를 쓰려면 메인이 먼저 `begin-step` 으로 step 을 연다. 훅이 그 step 에 Agent 결과를 기록한다. 절차는 아래 "표준 1 step 시퀀스" 절에 있다
 - 메인이 직접 실행하는 wrapper(`dcness-codex-validator` 등)는 별도 프로세스라 메인 매핑을 읽지 못한다. 메인이 연 run 이어도 `DCNESS_RUN_ID=<run id>` 를 붙인다. 붙이지 않으면 validator wrapper 는 현재 세션에 열린 run 이 있을 때 모델을 호출하지 않고 열린 run 후보와 재실행 형태를 보여 주며 멈춘다. 그 밖에는 run 기록 없이 실행된다.
   - validator wrapper 출력 끝에 `NOT RECORDED` 가 있으면 그 결과는 어느 run 에도 기록되지 않았으므로 마감 근거가 아니다. 대화 맥락의 run id 와 같은 열린 run 후보 줄 또는 begin-run·chain 출력에서 세션 id 와 run id 를 한 쌍으로 골라 `DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid> <같은 명령>` 으로 다시 실행한다.
 - 새 run을 열면 이후 Agent 결과는 새 run에 기록하며 이전 run은 열어 둔다.
@@ -178,7 +178,7 @@ TaskUpdate("<task>", completed)
 Agent tool input을 만들기 **전** [`agent-prompt-slots.md`](templates/agent-prompt-slots.md)를 읽고 3슬롯을 self-check한다. 이 정적 작성 원칙은 `begin-step` stdout reminder가 아니며 hook이 prompt 내용을 판정·차단하지 않는다. 동적 정보는 대상 실행 경로가 직접 넣는다.
 
 - foreground Claude Agent: `SubagentStart`가 실제 spawn 뒤 worktree와 build-worker의 `[PREVIOUS_TASKS]`를 첫 prompt 처리 전 `additionalContext`로 전달한다.
-- 기존 Agent 재개(`SendMessage`): 재개된 Agent는 메인의 현재 작업 폴더에서 시작한다. 메인이 Bash `cd`로 다른 곳에 들어갔으면 작업할 worktree 루트로 돌아온 뒤 재개한다. 다른 worktree나 메인 저장소에 있는 채로 재개하면 원래 worktree 파일 쓰기가 막힌다.
+- 기존 Agent 재개(`SendMessage`): 재개한 결과도 훅이 앞선 결과가 있는 열린 run 에 새 step 으로 기록한다. 메인이 `begin-step` 으로 같은 agent 의 step 을 열어 두었으면 그 step 에 기록하고, 다른 step 이 열려 있으면 기록하지 않는다. 재개된 Agent는 메인의 현재 작업 폴더에서 시작한다. 메인이 Bash `cd`로 다른 곳에 들어갔으면 작업할 worktree 루트로 돌아온 뒤 재개한다. 다른 worktree나 메인 저장소에 있는 채로 재개하면 원래 worktree 파일 쓰기가 막힌다.
 - headless build-worker: worker wrapper가 project/worktree root와 `[PREVIOUS_TASKS]`를 최종 prompt에 직접 합성한다.
 - `[PREVIOUS_TASKS]`는 메인이 통과한 task를 `dcness-story-runner mark --status completed --summary "<한 줄>"`로 완료 표시할 때 기록한 직전 task 산출 요약이다. build-worker는 provider와 상관없이 요약을 보고에만 남기고 파일에 직접 기록하지 않는다. 메인 Bash stdout relay 대상이 아니다.
 - 열린 build-worker step에 기록된 chain state와 다른 `--chain-state`로 같은 run을 이어 쓰려 하면 chain은 요약을 읽거나 지우거나 쓰기 전에 멈춘다. 같은 state로 다시 호출하면 열린 step을 이어 쓴다.
@@ -192,14 +192,15 @@ active run(`entry_point=design|impl|ux`)의 mode 없는 Claude Agent는 PreToolU
 
 단, 이 close sequence의 mode 없는 `impl-validator`도 Agent 호출 전에 명시적 `begin-step impl-validator`를 실행한다. modeful acceptance와 함께 두 step 모두 helper가 clean candidate HEAD/tree/workspace root를 원자적으로 freeze해야 하기 때문이다. 이후 spawn identity bind와 completion receipt는 일반 Agent lifecycle과 같다(비동기 실행이면 `SubagentStop`이 기록).
 
-modeful Claude Agent는 공개 Agent tool field로 mode를 안정 전달할 수 없으므로 Agent 호출 전에 `begin-step <agent> <mode>`를 명시한다. `SubagentStart`가 그 step에 spawn identity를 bind하고 성공 `PostToolUse` 또는 비동기 실행의 `SubagentStop`이 완료를 기록하므로 메인의 별도 `end-step`은 없다(아래 메인 매핑 없는 run 의 예외 참조). `/impl-loop` headless build-worker는 implementation chain이 provider fork 전에 `begin-step`을 정확히 한 번 기록하고 worker wrapper가 성공 `end-step`을 기록한다. 메인이 둘 중 어느 것도 선행 호출하지 않는다.
+modeful Claude Agent는 공개 Agent tool field로 mode를 안정 전달할 수 없으므로 Agent 호출 전에 `begin-step <agent> <mode>`를 명시한다. `SubagentStart`가 그 step에 spawn identity를 bind하고 성공 `PostToolUse` 또는 비동기 실행의 `SubagentStop`이 완료를 기록하므로 메인의 별도 `end-step`은 없다(메인 매핑이 없는 run 도 같다). `/impl-loop` headless build-worker는 implementation chain이 provider fork 전에 `begin-step`을 정확히 한 번 기록하고 worker wrapper가 성공 `end-step`을 기록한다. 메인이 둘 중 어느 것도 선행 호출하지 않는다.
 
-훅은 메인이 `begin-run` 으로 직접 연 run 의 매핑으로만 대상 run 을 정한다. 매핑이 없으면 Agent 호출은 run 밖 호출로 통과하고 훅은 기록하지 않는다. 그래서 implementation chain 이 연 run 처럼 메인 매핑이 없는 run 의 마감에서 foreground Agent(`impl-validator`, `product-acceptance`)를 쓰면 메인이 직접 기록한다. 흐름은 Codex validator wrapper 의 `begin-step` → `end-step` 과 같다.
+implementation chain 이 연 run 처럼 메인 매핑이 없는 run 에서 Agent(`impl-validator`, `product-acceptance`)를 쓸 때는 메인이 step 만 열고 완료는 훅이 기록한다.
 
 1. `DCNESS_RUN_ID=<rid> begin-step <agent> [mode]` 로 step 을 연다. 순서 검사와 candidate freeze 는 여기서 일어난다
-2. foreground Agent 를 호출한다
-3. Agent 결과 원문을 요약하지 않고 그대로 파일로 저장한다
-4. `DCNESS_RUN_ID=<rid> end-step <agent> [mode] --prose-file <파일>` 로 완료를 기록한다
+2. Agent 를 호출한다. 훅이 이 Agent 를 1에서 연 step 에 연결하고, Agent 가 끝나면 결과 원문과 시각, step 을 열 때의 커밋을 기록한다
+3. ledger 에 `step_completed` 가 있으면 끝이다. 메인이 결과를 옮겨 적거나 `end-step` 을 부르지 않는다. 없을 때만 Agent 결과 원문을 고치지 않고 파일로 저장해 `DCNESS_RUN_ID=<rid> end-step <agent> [mode] --prose-file <파일>` 로 기록한다
+
+step 을 열지 않고 받은 결과는 기록되지 않는다. 결과를 받은 뒤에 `begin-step` 을 부르면 그 시점의 커밋이 검토 대상으로 남으므로, 리뷰를 먼저 받은 뒤 step 을 열지 않는다.
 
 이 순서 검사는 `entry_point=design|impl|ux` 에 공통이다. 정상 `/design` 은 `begin-run design` 로 시작하며 같은 lifecycle 검사를 탄다.
 
@@ -224,7 +225,7 @@ else
 fi
 ```
 
-Codex wrapper 는 Codex 실행 전에 `begin-step <agent> [MODE]` 로 step 시작을 기록한다. `dcness-claude-validator` 도 같은 방식으로 시작을 기록한다. 같은 run 에 시작 기록이 없는 validator 완료 기록은 마감 판정 증거가 아니다. 호출자가 같은 agent/mode step 을 이미 열었으면(예: 마감 시퀀스의 candidate freeze) 그 step 을 이어 쓴다. 이어서 설치된 `dcness-<agent>/SKILL.md` 내용을 prompt 에 직접 포함한 뒤 `codex exec -C "$PROJECT_ROOT" -s read-only` 로 실행한다. 마지막 응답은 `/tmp` prose 파일에 받은 뒤 `dcness-helper end-step <agent> --provider codex-headless --prose-file ...` 로 저장한다. 따라서 Codex 분기 경로에서는 메인이 별도 `begin-step`·`end-step` 을 한 번 더 부르지 않는다. Claude Agent의 완료는 PostToolUse lifecycle hook이, Codex wrapper의 완료는 wrapper가 소유하며 둘 다 메인이 prose를 읽어 집계한다. wrapper가 end-step까지 수행해도 counter 소유자는 메인이다. `DCNESS_CODEX_MODEL` 을 설정하면 wrapper 가 `-m` 모델 override 를, `DCNESS_CODEX_EFFORT` 를 설정하면 `-c model_reasoning_effort=...` override 를 전달한다. 둘 다 미설정이면 사용자 Codex config 를 그대로 상속하며, dcNess 는 특정 Codex 모델명을 하드코딩하지 않는다. 분기 config 파일명은 `routing.json` 이고 repo 파일이 아니라 `~/.claude/plugins/data/dcness-dcness/routing.json` 에 있으며, validation 비활성/미설정 기본값은 Claude 다.
+Codex wrapper 는 Codex 실행 전에 `begin-step <agent> [MODE]` 로 step 시작을 기록한다. `dcness-claude-validator` 도 같은 방식으로 시작을 기록한다. 같은 run 에 시작 기록이 없는 validator 완료 기록은 마감 판정 증거가 아니다. 호출자가 같은 agent/mode step 을 이미 열었으면(예: 마감 시퀀스의 candidate freeze) 그 step 을 이어 쓴다. 앞선 wrapper 가 끝내지 못하고 종료된 step 이면 `step_aborted(category=interrupted)` 로 닫고 새 시작 시각으로 다시 연다. macOS 에서는 리뷰가 도는 동안 유휴 절전을 막는다. 이어서 설치된 `dcness-<agent>/SKILL.md` 내용을 prompt 에 직접 포함한 뒤 `codex exec -C "$PROJECT_ROOT" -s read-only` 로 실행한다. 마지막 응답은 `/tmp` prose 파일에 받은 뒤 `dcness-helper end-step <agent> --provider codex-headless --prose-file ...` 로 저장한다. 따라서 Codex 분기 경로에서는 메인이 별도 `begin-step`·`end-step` 을 한 번 더 부르지 않는다. Claude Agent의 완료는 PostToolUse lifecycle hook이, Codex wrapper의 완료는 wrapper가 소유하며 둘 다 메인이 prose를 읽어 집계한다. wrapper가 end-step까지 수행해도 counter 소유자는 메인이다. `DCNESS_CODEX_MODEL` 을 설정하면 wrapper 가 `-m` 모델 override 를, `DCNESS_CODEX_EFFORT` 를 설정하면 `-c model_reasoning_effort=...` override 를 전달한다. 둘 다 미설정이면 사용자 Codex config 를 그대로 상속하며, dcNess 는 특정 Codex 모델명을 하드코딩하지 않는다. 분기 config 파일명은 `routing.json` 이고 repo 파일이 아니라 `~/.claude/plugins/data/dcness-dcness/routing.json` 에 있으며, validation 비활성/미설정 기본값은 Claude 다.
 
 **headless validator 의 작업 공간 검사**: `dcness-codex-validator` 와 `dcness-claude-validator` 는 실행 전후 `git status` 에서 추적 안 된 파일(`??`) 행을 뺀 나머지(추적 중 파일 수정·staged·삭제, 서브모듈 변경)와 HEAD, staged 내용, 추적 중 파일의 작업 내용을 비교한다. 내용은 상위 저장소가 보는 기준이라, 서브모듈 내부 파일·추적 안 된 중첩 저장소 내부·줄바꿈 변환으로 같아지는 변경은 비교하지 않는다. 이미 수정된 파일을 다시 고치거나 커밋해 `git status` 표시가 같아도 바뀐 것으로 본다. 바뀌었거나 git 상태를 읽지 못하면 end-step 없이 BLOCKED 로 끝난다. 실행 전 상태를 읽지 못하면 모델을 호출하지 않는다. 시작 전부터 있던 변경이 그대로면 차단하지 않는다. headless 구현기와 `dcness-implementation-chain` 도 같은 기준에 시작 전부터 있던 추적 안 된 파일의 내용까지 비교한다. 이 기준으로 변경 뒤 실패했거나 상태를 읽지 못하면 다른 provider 로 넘기지 않는다. 추적 안 된 파일은 검증 명령의 빌드 도구가 validator 없이 만들 수 있으므로 차단하지 않는다. 실행 중 새로 생긴 파일은 `UNTRACKED_REMAINING`, 사라진 파일은 `UNTRACKED_REMOVED` 목록으로 stderr 와 raw log 에 남기고, 자동으로 지우거나 되돌리지 않는다. 메인은 목록이 있으면 validator 결과를 쓰기 전에 파일마다 판단한다.
 - 검증 명령이 만든 빌드 도구 산출물로 판단되면 지우지 않고 진행한다. 남은 경로와 판단 근거를 보고하고, 프로젝트 `.gitignore` 보강이 근본 해결임을 사용자에게 알린다.
