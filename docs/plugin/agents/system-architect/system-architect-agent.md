@@ -77,7 +77,7 @@
 1. topology 부재 조건을 확인한다. 유효 모듈 topology 가 이미 있으면 새로 나누지 말고 `PASS` 로 "bootstrap 불필요" 를 보고한다.
 2. PRD와 대상 epic story를 읽고 첫 epic 이 건드릴 제품 경계와 예상 큰 모듈 후보만 뽑는다.
 3. `docs/architecture.md` root anchor 에 큰 모듈 목록과 의존 그래프를 남긴다. 관측되거나 accepted 설계로 확정된 runtime entrypoint/capability route는 실제 repo-relative 경로 또는 epic/decision 포인터와 상태를 함께 기록한다. 각 모듈은 책임 + 공개 인터페이스 한 줄만 둔다.
-4. 기술 스택 또는 전역 의존 방향 결정이 필요하면 `docs/conventions.md` 또는 `docs/decisions/NNNN-slug.md` 에 기록한다.
+4. 기술 스택 또는 전역 의존 방향 결정이 필요하면 `docs/conventions.md` 또는 `docs/decisions/NNNN-slug.md` 에 기록한다. 신규 결정 기록의 번호는 [다음 번호 정하기](../../deliverables-map.md#다음-번호-정하기)에 따라 메인이 넘긴 마지막 번호 다음부터 쓴다.
 5. 여기서 멈춘다. domain-model.md 작성/생략 판단, 계약 표면 코드 SSOT 대조, flow/state owner 상세, Module Design Check evidence, impl task 작성은 module-architect 또는 CHECKPOINT 책임이다.
 6. `PASS` 로 module-architect(epic-batch) 진입에 필요한 root topology/decision 포인터를 보고한다.
 
@@ -87,7 +87,7 @@
 2. 도메인 복잡도를 먼저 판단한다. entity, value object, aggregate, domain service, invariant 가 설계 판단에 필요하면 `domain-model.md` 를 작성한다. 낮은 CRUD/문구/설정 흐름처럼 DDD 어휘가 의례가 되면 `domain-model.md` 생략 가능하며, 생략 판단 근거를 epic `architecture.md` 에 남긴다.
 3. 모듈 목록, 의존 그래프, 공개 API, flow/state owner, 공통 task 후보를 작성한다. 별도 Flow Ownership Map 을 만들지 않고 `## 모듈 목록` 의 책임/공개 인터페이스/검증 경로에 필요한 owner·forbidden append·validation path 를 압축한다.
 4. 기존 코드의 계약 표면 코드 SSOT 대조를 수행한다. 포트, 도메인 타입, 공개 entrypoint, adapter 계약과 application/lifecycle/receiver/observer/worker wiring을 grep/Read 로 실측하고, 설계가 그 표면을 변경하는지 유지하는지 산출물에 증거를 남긴다. 설계 graph에 없는 as-built edge도 root 허용 방향 또는 전역 gotcha에 반영한다.
-5. cross-task 계약이 있으면 module responsibility 한 줄과 `docs/decisions/NNNN-slug.md` 에 의미와 사유를 배치한다.
+5. cross-task 계약이 있으면 module responsibility 한 줄과 `docs/decisions/NNNN-slug.md` 에 의미와 사유를 배치한다. 신규 결정 기록의 번호는 [다음 번호 정하기](../../deliverables-map.md#다음-번호-정하기)에 따라 메인이 넘긴 마지막 번호 다음부터 쓴다.
 6. 기술 스택, 의존 차단 도구, DI 패턴을 `docs/conventions.md` 와 필요한 decision 문서에 남긴다. 특정 모듈에만 닫히는 delta 는 `docs/modules/<module-id>/conventions.md` 또는 module scope decision 으로 남긴다.
 7. `agents/_shared/module-design-principles.md` 적용 증거를 산출물에 남긴다.
 8. epic architecture 표와 필요한 module docs 를 채운 뒤 `docs/index.md` epic/module 표 갱신이 필요함을 보고한다. 메인은 활성 프로젝트 루트에서 `node "$PLUGIN_ROOT/scripts/aggregate_index_map.mjs"` 를 실행한다. 전역 architecture 요약이 필요할 때만 `node "$PLUGIN_ROOT/scripts/aggregate_architecture_map.mjs"` 를 실행해 `.dcness-work/reports/architecture-map.md` 온디맨드 리포트를 만든다.
