@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -460,6 +461,65 @@ class SubdirectoryWorkingFolderTests(unittest.TestCase):
             for path in (relative, str((cwd / relative).resolve())):
                 with self.subTest(agent=agent, path=path):
                     self.assertIsNone(check_write_allowed(agent, path, cwd=cwd))
+
+    def _hook(self, tool: str, tool_input: dict, *, process: Path, payload_cwd: object) -> int:
+        from harness.hooks import handle_pretooluse_file_op, handle_session_start
+
+        previous = Path.cwd()
+        os.chdir(process)
+        self.addCleanup(os.chdir, previous)
+        state = self.main.parent / "state"
+        handle_session_start({"session_id": "sid-cwd"}, 12345, base_dir=state)
+        with patch("sys.stderr"):
+            return handle_pretooluse_file_op(
+                {
+                    "session_id": "sid-cwd",
+                    "agent_type": "dcness:designer",
+                    "tool_name": tool,
+                    "tool_input": tool_input,
+                    "cwd": payload_cwd,
+                },
+                12345,
+                base_dir=state,
+            )
+
+    def test_hook_uses_the_agent_folder_when_its_process_runs_in_the_main_repo(self) -> None:
+        for folder in (self.worktree, self.variants):
+            for process in (self.main, self.sibling):
+                for tool, tool_input in (
+                    ("Edit", {"file_path": str(self.worktree / "docs/prd.md")}),
+                    ("Bash", {"command": f"echo x > {self.worktree}/docs/prd.md"}),
+                ):
+                    with self.subTest(folder=folder.name, process=process.name, tool=tool):
+                        self.assertEqual(
+                            self._hook(tool, tool_input, process=process, payload_cwd=str(folder)), 0
+                        )
+
+    def test_hook_keeps_blocking_files_outside_the_agent_worktree(self) -> None:
+        for root in (self.main, self.sibling, self.other):
+            with self.subTest(root=root.name):
+                self.assertNotEqual(
+                    self._hook(
+                        "Edit",
+                        {"file_path": str(root / "docs/prd.md")},
+                        process=self.main,
+                        payload_cwd=str(self.worktree),
+                    ),
+                    0,
+                )
+
+    def test_hook_ignores_an_agent_folder_of_another_project(self) -> None:
+        for folder in (str(self.other), str(self.main.parent / "absent"), "", None):
+            with self.subTest(folder=folder):
+                self.assertNotEqual(
+                    self._hook(
+                        "Edit",
+                        {"file_path": str(self.other / "docs/prd.md")},
+                        process=self.main,
+                        payload_cwd=folder,
+                    ),
+                    0,
+                )
 
     def test_paths_outside_the_worktree_stay_blocked(self) -> None:
         for root in (self.main, self.sibling, self.other):
