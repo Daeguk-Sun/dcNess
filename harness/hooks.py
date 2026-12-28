@@ -1057,14 +1057,12 @@ def _subagent_start_context(
             "[WORKTREE] 이 호출의 작업 루트는 "
             f"`{worktree_root}`입니다. main repo 경로 대신 이 절대경로를 사용하세요."
         )
-    run = (rid or _run_with_begun_step(sid, agent, base_dir)) if sid else ""
-    if run:
-        try:
-            note = previous_receipt_note(sid, run, agent, cwd, base_dir=base_dir)
-            if note:
-                lines.append(note)
-        except Exception:  # noqa: BLE001 # nosec B110
-            pass
+    try:
+        note = previous_receipt_note(agent, cwd, base_dir=base_dir)
+        if note:
+            lines.append(note)
+    except Exception:  # noqa: BLE001 # nosec B110
+        pass
     if agent == "build-worker":
         try:
             from harness.prev_tasks import chain_id_from_state

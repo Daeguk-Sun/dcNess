@@ -881,6 +881,13 @@ def _apply_step_transition(
                 raise ValueError(f"lifecycle identity mismatch: {mismatch}")
             return current, False
         _warn_stale_step(slot)
+        if data.get("candidate_root"):
+            # amend·rebase 로 커밋이 바뀐 뒤에도 같은 작업의 리뷰를 찾는 기준이다.
+            data = {
+                **data,
+                "candidate_branch": ledger.current_branch(data["candidate_root"]),
+                "candidate_uncommitted": ledger.has_uncommitted_changes(data["candidate_root"]),
+            }
         now = _now_iso()
         next_step = {
             "agent": agent,
@@ -898,6 +905,8 @@ def _apply_step_transition(
                     "candidate_head",
                     "candidate_tree",
                     "candidate_root",
+                    "candidate_branch",
+                    "candidate_uncommitted",
                     "chain_state",
                 )
                 if data.get(key)
@@ -918,6 +927,8 @@ def _apply_step_transition(
                     "candidate_head",
                     "candidate_tree",
                     "candidate_root",
+                    "candidate_branch",
+                    "candidate_uncommitted",
                     "chain_state",
                 )
                 if data.get(key)
@@ -988,7 +999,10 @@ def _apply_step_transition(
         tool_use_id=data.get("tool_use_id"), agent_id=data.get("agent_id"),
     )
     if isinstance(current, dict):
-        for key in ("candidate_head", "candidate_tree", "candidate_root"):
+        for key in (
+            "candidate_head", "candidate_tree", "candidate_root",
+            "candidate_branch", "candidate_uncommitted",
+        ):
             if current.get(key):
                 receipt[key] = current[key]
     result = _append_ledger_record(
