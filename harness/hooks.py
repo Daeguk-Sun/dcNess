@@ -32,6 +32,7 @@ from harness.agent_names import normalize_agent_type
 from harness.guard_core import GuardContext, GuardDecision, HookRequest
 from harness.session_state import (
     _active_worktree_root_for_prompt,
+    _resolve_state_root_for_cwd,
     cleanup_stale_pid_files,
     cleanup_stale_run_dirs,
     evaluate_order_gate_for_step,
@@ -678,6 +679,25 @@ def _main_pr_precheck(
     )
 
 
+def _file_op_cwd(payload_cwd: Any) -> Path:
+    """경로 판정의 기준 폴더 — 도구를 부른 쪽의 작업 폴더.
+
+    worktree 에서 일하는 sub-agent 의 훅 프로세스가 메인 저장소에서 실행될 수 있다. 그때 프로세스
+    위치를 기준으로 삼으면 worktree 안의 모든 파일이 `.claude/` 아래로 보여 막힌다. 다른 저장소로
+    옮긴 폴더는 이 프로젝트의 기준이 될 수 없으므로 쓰지 않는다.
+    """
+    process = Path.cwd()
+    if not isinstance(payload_cwd, str) or not payload_cwd:
+        return process
+    folder = Path(payload_cwd)
+    if not folder.is_absolute() or not folder.is_dir():
+        return process
+    same_repo = _resolve_state_root_for_cwd(str(folder.resolve())) == _resolve_state_root_for_cwd(
+        str(process.resolve())
+    )
+    return folder if same_repo else process
+
+
 def handle_pretooluse_file_op(
     stdin_data: Optional[Dict[str, Any]] = None,
     cc_pid: Optional[int] = None,
@@ -760,7 +780,7 @@ def handle_pretooluse_file_op(
     acting_agent = request.context.agent
     tool_name = request.context.tool
     tool_input = request.tool_input
-    cwd = Path.cwd()
+    cwd = _file_op_cwd(stdin_data.get("cwd"))
     # 로컬 lint-build-test 우회 차단 — 메인과 sub-agent 공통. push 는 메인만 하지만
     # hook 파일 쓰기는 누구든 할 수 있다.
     if not (is_opt_out(cwd) or is_infra_project(cwd)):

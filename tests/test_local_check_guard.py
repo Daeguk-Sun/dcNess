@@ -72,12 +72,29 @@ class BashCommandTests(unittest.TestCase):
             "git --config-env=core.hooksPath=X push",
             "git config core.hooksPath .nohooks",
             "git config --unset core.hooksPath",
+            "git config set core.hooksPath .nohooks",
+            "git config unset core.hooksPath",
+            "git config --add core.hooksPath x",
+            "git config --local core.hooksPath x 2>/dev/null",
+            "git config core.hooksPath ''",
+            "git config core.hooksPath 2>/dev/null /dev/null",
+            "git config --unset 2> /dev/null core.hooksPath",
+            "git config core.hooksPath 2>&1 /dev/null",
         ):
             with self.subTest(command=command):
                 self.assertIsNotNone(self._bash(command))
 
     def test_allows_reading_hooks_path(self) -> None:
-        self.assertIsNone(self._bash("git config --get core.hooksPath"))
+        for command in (
+            "git config --get core.hooksPath",
+            "git config core.hooksPath",
+            "git config --local core.hooksPath 2>/dev/null || echo none",
+            "git -C . config core.hookspath 2>&1",
+            "git config get core.hooksPath",
+            "git config get --all core.hooksPath",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self._bash(command))
 
     def test_blocks_writes_to_git_hooks(self) -> None:
         for command in (

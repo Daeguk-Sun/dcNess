@@ -140,14 +140,77 @@ class BashCommandVerdictTests(unittest.TestCase):
         assert reason is not None
         self.assertIn("같은 명령", reason)
 
-    def test_relative_body_file_after_directory_change_blocks(self) -> None:
+    def test_body_file_path_fixed_in_the_same_command_is_checked(self) -> None:
+        out = self.cwd / "out"
+        out.mkdir()
+        title = f"--title \"{GOOD_TITLE}\""
+        forms = (
+            f"S={self.cwd}; git push && gh pr create {title} --body-file $S/out/pr.md",
+            f"S={self.cwd}\nD=\"$S/out\"\ngh pr create {title} --body-file \"${{D}}/pr.md\"",
+            f"export S={out}; gh pr edit 3 -F$S/pr.md",
+            f"cd {out} && gh pr create {title} --body-file pr.md",
+            f"S={self.cwd}; cd $S/out && gh pr create {title} --body-file ./pr.md",
+            f"S={out}; U=$(gh pr create {title} --body-file $S/pr.md); echo $U",
+            f"S={out}; echo \"$(gh pr create {title} --body-file \"$S/pr.md\")\"",
+            f"body={out}/pr.md; U=$(gh pr create {title} --body-file \"$body\")",
+            f"F={out}/pr.md; gh pr create {title} -F \"$F\"",
+            f"S={out}; U=`gh pr create {title} --body-file $S/pr.md`",
+        )
+        for body, passes in ((PASSING_BODIES[0], True), (NO_TRAILER, False)):
+            (out / "pr.md").write_text(body, encoding="utf-8")
+            for command in forms:
+                with self.subTest(command=command, passes=passes):
+                    reason = _check(command, self.cwd)
+                    if passes:
+                        self.assertIsNone(reason)
+                    else:
+                        self.assertIn("PR 본문 검사 실패", reason or "")
+
+    def test_body_path_that_can_change_is_unknown(self) -> None:
+        self._body_file(PASSING_BODIES[0])
+        create = f"gh pr create --title \"{GOOD_TITLE}\" --body-file $S/body.md"
+        for command in (
+            create,
+            f"S={self.cwd} {create}",
+            f"{create}; S={self.cwd}",
+            f"S=/other; S={self.cwd}; {create}",
+            f"S={self.cwd}; read S; {create}",
+            f"S=$(mktemp -d); {create}",
+        ):
+            with self.subTest(command=command):
+                reason = _check(command, self.cwd) or ""
+                self.assertIn("확정할 수 없어", reason)
+                self.assertIn("--body-file /", reason)
+
+    def test_body_file_written_through_a_variable_in_the_same_command_blocks(self) -> None:
+        self._body_file(PASSING_BODIES[0])
+        for command in (
+            f"S={self.cwd}; cat > $S/body.md <<'EOF'\n{NO_TRAILER}EOF\ngh pr edit 3 -F $S/body.md",
+            f"S={self.cwd}; echo x > $S/body.md; U=$(gh pr edit 3 -F $S/body.md)",
+            f"cd {self.cwd}; echo x > body.md; gh pr edit 3 -F body.md",
+            f"P={self.cwd}/body.md; cd {self.cwd} && echo x > body.md && cd .. && gh pr edit 3 -F $P",
+        ):
+            with self.subTest(command=command):
+                self.assertIn("같은 명령", _check(command, self.cwd.parent) or "")
+
+    def test_pr_command_inside_substitution_is_checked(self) -> None:
+        for command in ("U=$(gh pr create --fill)", "echo `gh pr merge 3 --merge`"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(_check(command, self.cwd))
+        for command in ("U=$(gh pr view 3)", "echo '$(gh pr create --fill)'"):
+            with self.subTest(command=command):
+                self.assertIsNone(_check(command, self.cwd))
+
+    def test_relative_body_file_after_uncertain_directory_change_blocks(self) -> None:
         self._body_file(PASSING_BODIES[0], "body.md")
         sub = self.cwd / "sub"
         sub.mkdir()
         absolute = self._body_file(PASSING_BODIES[0], "abs.md")
         title = f"--title \"{GOOD_TITLE}\""
         for command in (
-            f"cd sub && gh pr create {title} --body-file body.md",
+            f"cd absent; gh pr create {title} --body-file body.md",
+            f"cd $DIR && gh pr create {title} --body-file body.md",
+            f"cd sub && echo x > body.md && cd .. && gh pr create {title} --body-file sub/body.md",
             f"(cd sub; gh pr create {title} -F body.md)",
             f"pushd sub\ngh pr create {title} --body-file ./body.md",
         ):
