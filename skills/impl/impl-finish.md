@@ -38,7 +38,7 @@
 
 ## 격리 holistic `impl-validator`
 
-리뷰 지적을 고칠 때는 [수정 중간 단계의 테스트 범위](../../docs/plugin/agents/_shared/rerun-judgment.md#수정-중간-단계의-테스트-범위)에 따라 검사합니다. 첫 리뷰와 재리뷰 모두 [요청하기 전에 근거를 갖춥니다](../../docs/plugin/agents/_shared/rerun-judgment.md#리뷰를-요청하기-전에-갖출-근거). 재리뷰를 요청할 때는 이번 수정의 판단 맥락으로 검사 범위와 근거, 실행한 명령과 종료 코드를 함께 넘깁니다. 같은 변경분과 검사 조건에서 구현 담당자가 이미 실행한 검사는 그 결과를 넘깁니다.
+리뷰 지적을 고칠 때는 [수정 중간 단계의 테스트 범위](../../docs/plugin/agents/_shared/rerun-judgment.md#수정-중간-단계의-테스트-범위)에 따라 검사합니다. 첫 리뷰와 재리뷰 모두 [요청하기 전에 근거를 갖춥니다](../../docs/plugin/agents/_shared/rerun-judgment.md#리뷰를-요청하기-전에-갖출-근거). 재리뷰를 요청할 때는 이번 수정의 판단 맥락으로 검사 범위와 근거, 실행한 명령과 종료 코드를 함께 넘깁니다. 같은 변경분과 검사 조건에서 구현 담당자가 이미 실행한 검사는 그 결과를 넘깁니다. 완료 조건을 완화하거나 예외를 더해야 지적이 풀리면 [고치기 전에 사용자에게 확인합니다](../../docs/plugin/agents/_shared/rerun-judgment.md#완료-조건을-바꿔야-지적이-풀릴-때).
 
 1. 검토 대상이 commit이면 commit id와 변경 파일 목록을 전달한다. uncommitted diff일 때만 diff 파일을 사용한다.
 2. [`agent-prompt-slots.md`](../../docs/plugin/templates/agent-prompt-slots.md)를 이 호출 직전에 읽는다.
@@ -85,7 +85,7 @@ node "$PLUGIN_ROOT/scripts/check_issue_body.mjs" \
 
 ## 종료
 
-머지 승인 뒤 `pr-finalize.sh`도 백그라운드에서 실행한다. run이 있으면 `DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid>`를 붙인다. 마지막 재검증과 PR 마감이 끝난 뒤에도 run이 열려 있을 때만 `dcness-helper end-run`으로 닫는다. 최종 보고에는 구현 경로, review provider, 변경 요약, 검증 명령과 종료코드, review round 수, PR URL, AC close audit 결과, 남은 위험 또는 사람 확인을 포함한다.
+머지 승인 뒤 `pr-finalize.sh`도 백그라운드에서 실행한다. run이 있으면 `DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid>`를 붙인다. 마지막 재검증과 PR 마감이 끝난 뒤에도 run이 열려 있을 때만 `dcness-helper end-run`으로 닫는다. 최종 보고에는 구현 경로, review provider, 변경 요약, 검증 명령과 종료코드, review round 수, 리뷰 중 바뀐 완료 조건, PR URL, AC close audit 결과, 남은 위험 또는 사람 확인을 포함한다.
 구현·검증·candidate freeze·필수 review·AC audit 중 하나라도 증거가 없으면 clean으로 보고하지 않는다.
 
 PR/merge handoff가 끝나기 전에는 worktree를 유지한다. 종료 시점에만 [`loop-procedure.md` worktree 분기](../../docs/plugin/loop-procedure.md#worktree-분기-action-루프-한정)를 읽고, 커밋 흡수와 clean 상태가 모두 증명되면 remove를 검토하며 dirty/unmerged 상태는 keep한다. `pr-finalize.sh` 결과 줄의 `preserved` 에 현재 작업 폴더가 `current worktree kept` 로 남으면 [머지 후 작업 폴더 정리](../../docs/plugin/loop-procedure.md#머지-후-작업-폴더-정리)대로 EnterWorktree 세션은 `ExitWorktree(action="remove")`, 수동으로 만든 폴더는 원래 저장소로 이동한 뒤 같은 PR 번호로 다시 실행해 정리한다.
