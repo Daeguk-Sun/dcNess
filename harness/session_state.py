@@ -533,6 +533,7 @@ def _append_ledger_record(
     event: str,
     *,
     base_dir: Optional[Path] = None,
+    at: Any = None,
     **fields: Any,
 ) -> Dict[str, Any]:
     """Canonical append-only ledger writer; transition() owns every call."""
@@ -540,7 +541,7 @@ def _append_ledger_record(
 
     if event not in ledger.EVENT_TYPES:
         raise ValueError(f"unknown ledger event: {event!r}")
-    record = {"event": event, "ts": _now_iso()}
+    record = {"event": event, "ts": at or _now_iso()}
     record.update({key: value for key, value in fields.items() if key not in {"event", "ts"}})
     path = ledger.ledger_path(session_id, run_id, base_dir=base_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -631,6 +632,7 @@ _RUNTIME_TRANSITIONS = {
     "pending_agent_set",
     "pending_agent_spawned",
     "pending_agent_cleared",
+    "agent_resumed",
     "step_identity_bound",
     "active_agent_set",
     "prose_staged",
@@ -826,6 +828,13 @@ def _apply_run_transition(
         if slot.get("completed_at"):
             return None, False
         now = _now_iso()
+        step = slot.get("current_step")
+        if isinstance(step, dict) and step.get("agent_id"):
+            # 끝나지 않은 채 닫아도 그 에이전트가 이 run 에서 일했다는 사실은 남긴다.
+            _append_ledger_record(
+                session_id, run_id, "step_aborted", base_dir=base_dir, category="run_finished",
+                **{key: step[key] for key in ("agent", "mode", "agent_id") if step.get(key)},
+            )
         slot.update(completed_at=now, last_confirmed_at=now, current_step=None)
         active[run_id] = slot
         _append_ledger_record(session_id, run_id, "run_finished", base_dir=base_dir)
@@ -840,6 +849,20 @@ def _apply_run_transition(
         _append_ledger_record(session_id, run_id, event, base_dir=base_dir, **data),
         False,
     )
+
+
+def _candidate_context(data: Dict[str, Any]) -> Dict[str, Any]:
+    """리뷰를 시작한 시점의 브랜치와 커밋 전 변경 여부.
+
+    amend·rebase 로 커밋이 바뀐 뒤에도 같은 작업의 리뷰를 찾는 기준이다.
+    """
+    from harness import ledger
+
+    root = data.get("candidate_root")
+    return {} if not root else {
+        "candidate_branch": ledger.current_branch(root),
+        "candidate_uncommitted": ledger.has_uncommitted_changes(root),
+    }
 
 
 def _apply_step_transition(
@@ -881,14 +904,9 @@ def _apply_step_transition(
                 raise ValueError(f"lifecycle identity mismatch: {mismatch}")
             return current, False
         _warn_stale_step(slot)
-        if data.get("candidate_root"):
-            # amend·rebase 로 커밋이 바뀐 뒤에도 같은 작업의 리뷰를 찾는 기준이다.
-            data = {
-                **data,
-                "candidate_branch": ledger.current_branch(data["candidate_root"]),
-                "candidate_uncommitted": ledger.has_uncommitted_changes(data["candidate_root"]),
-            }
-        now = _now_iso()
+        if "started_at" not in data:
+            data = {**data, **_candidate_context(data)}
+        now = data.get("started_at") or _now_iso()
         next_step = {
             "agent": agent,
             "mode": data.get("mode"),
@@ -907,6 +925,7 @@ def _apply_step_transition(
                     "candidate_root",
                     "candidate_branch",
                     "candidate_uncommitted",
+                    "not_close_evidence",
                     "chain_state",
                 )
                 if data.get(key)
@@ -929,13 +948,14 @@ def _apply_step_transition(
                     "candidate_root",
                     "candidate_branch",
                     "candidate_uncommitted",
+                    "not_close_evidence",
                     "chain_state",
                 )
                 if data.get(key)
             },
         }
         _append_ledger_record(
-            session_id, run_id, "step_started", base_dir=base_dir,
+            session_id, run_id, "step_started", base_dir=base_dir, at=now,
             **event_fields,
         )
         return None, True
@@ -951,6 +971,9 @@ def _apply_step_transition(
             if data.get("strict_identity"):
                 raise ValueError(f"lifecycle identity mismatch: {mismatch}")
             return None, False
+        if "expected_owner" in data and current.get("lifecycle_owner") != data["expected_owner"]:
+            return None, False  # 판단한 뒤에 다른 쪽이 step 을 새로 열었다.
+        data.setdefault("agent_id", current.get("agent_id"))
         event_fields = {
             key: data[key]
             for key in (
@@ -986,6 +1009,10 @@ def _apply_step_transition(
                 return event, False
 
     current = slot.get("current_step")
+    # 늦게 끝난 headless wrapper 의 결과는 남기되, 그사이 새로 열린 step 을 대신 닫지 않는다.
+    late = bool(data.get("owner")) and not _shares_step(current, data["owner"])
+    if late:
+        current = None
     if data.get("strict_identity"):
         if not isinstance(current, dict):
             raise ValueError("lifecycle identity mismatch: current_step missing")
@@ -993,18 +1020,23 @@ def _apply_step_transition(
         if mismatch:
             raise ValueError(f"lifecycle identity mismatch: {mismatch}")
 
+    agent_id = data.get("agent_id")
+    if not agent_id and isinstance(current, dict) and not identity_mismatch(current):
+        agent_id = current.get("agent_id")  # 메인이 end-step 으로 복구해도 누가 일했는지 남긴다.
     receipt = ledger.build_receipt(
         agent, data.get("mode"), data.get("enum", "PROSE_LOGGED"),
         data.get("prose", ""), data.get("prose_path"), provider=data.get("provider"),
-        tool_use_id=data.get("tool_use_id"), agent_id=data.get("agent_id"),
+        tool_use_id=data.get("tool_use_id"), agent_id=agent_id,
     )
     if isinstance(current, dict):
         for key in (
             "candidate_head", "candidate_tree", "candidate_root",
-            "candidate_branch", "candidate_uncommitted",
+            "candidate_branch", "candidate_uncommitted", "not_close_evidence",
         ):
             if current.get(key):
                 receipt[key] = current[key]
+    if late:
+        receipt["not_close_evidence"] = "시작한 step 이 이미 닫힌 뒤에 온 결과"
     result = _append_ledger_record(
         session_id, run_id, "step_completed", base_dir=base_dir, **receipt
     )
@@ -1014,9 +1046,27 @@ def _apply_step_transition(
     ) != (agent, data.get("mode")):
         return result, False
     slot["current_step"] = None
+    _drop_pending_of_agent(slot, agent_id)
     slot["last_confirmed_at"] = _now_iso()
     active[run_id] = slot
     return result, True
+
+
+def _drop_pending_of_agent(slot: Dict[str, Any], agent_id: Optional[str]) -> None:
+    """step 이 끝난 에이전트의 대기 정보를 지운다. 메인이 end-step 으로 복구한 경우에 남아 있다."""
+    pending = {
+        key: record for key, record in (slot.pop("pending_agents", None) or {}).items()
+        if not agent_id or record.get("agent_id") != agent_id
+    }
+    if pending:
+        slot["pending_agents"] = pending
+
+
+def _shares_step(current: Any, owner: str) -> bool:
+    """owner(`headless:<pid>`)가 지금 step 을 함께 실행하는 wrapper 인가."""
+    kind, _, pid = owner.partition(":")
+    held, _, pids = str((current or {}).get("lifecycle_owner") or "").partition(":")
+    return held == kind and pid in pids.split(",")
 
 
 def _record_headless_validation_block(
@@ -1123,7 +1173,16 @@ def _bind_current_step_identity(
             )
         if value:
             current[key] = value
-    current["lifecycle_owner"] = data.get("lifecycle_owner") or "hook"
+    owner = data.get("lifecycle_owner") or "hook"
+    shared = str(current.get("lifecycle_owner") or "")
+    if shared.startswith("headless:"):
+        if not owner.startswith("headless:"):
+            raise ValueError("lifecycle identity mismatch: step is run by a headless wrapper")
+        # 같은 step 을 함께 쓰는 wrapper 는 모두 남긴다. 모두 끝나야 중단된 step 이다.
+        owner = f"{shared},{owner.partition(':')[2]}"
+    elif owner.startswith("headless:") and current.get("agent_id"):
+        raise ValueError("lifecycle identity mismatch: step is run by an Agent")
+    current["lifecycle_owner"] = owner
     slot["current_step"] = current
     active[resolved_run_id] = slot
     return dict(current), True
@@ -1176,6 +1235,22 @@ def _apply_runtime_transition(
             slot.pop("pending_agents", None)
         active[run_id] = slot
         return result, True
+    if action == "agent_resumed":
+        # 이어서 부른 에이전트의 시작 정보. 결과가 오면 이 시각으로 step 을 기록하고 지운다.
+        run_id = _required_run_id(run_id)
+        slot = _active_slot(active, run_id, missing_ok=True)
+        if slot is None:
+            return None, False
+        resumed = dict(slot.get("resumed_agents") or {})
+        resumed.pop(data["agent_id"], None)
+        if not data.get("ended"):
+            resumed[data["agent_id"]] = {
+                **{key: value for key, value in data.items() if value},
+                **_candidate_context(data), "started_at": _now_iso(),
+            }
+        slot["resumed_agents"] = resumed
+        active[run_id] = slot
+        return None, True
     if action == "step_identity_bound":
         return _bind_current_step_identity(run_id, active, data)
     if action == "active_agent_set":
@@ -1655,6 +1730,12 @@ def evaluate_order_gate_for_step(
         from harness.report_conclusion import parse_report
         result = parse_report(prose, agent="impl-validator")
         conclusion = result.conclusion or result.error
+        if validator.get("not_close_evidence"):
+            return (
+                "[순서 차단 훅: close fail-fast] 마지막 impl-validator 결과는 마감 근거로 쓸 수 "
+                f"없습니다({validator['not_close_evidence']}). begin-step 으로 step 을 연 뒤 "
+                "다시 판정받으세요."
+            )
         if conclusion != "PASS":
             return (
                 "[순서 차단 훅: close fail-fast] holistic impl-validator가 terminal "

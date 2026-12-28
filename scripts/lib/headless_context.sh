@@ -122,7 +122,8 @@ dcness_append_final_prose_to_raw_log() {
 # Claude Agent 경로는 begin-step 또는 SubagentStart 훅이 step 시작을 기록한다. headless
 # validator 경로에는 그 훅이 없으므로 wrapper 가 같은 시작 기록을 남긴다. 시작 기록이 없는
 # 완료 기록은 마감 판정이 증거로 인정하지 않는다. 호출자가 같은 agent/mode 로 이미
-# begin-step 을 열었으면 같은 검토 대상일 때만 이어 쓴다.
+# begin-step 을 열었으면 같은 검토 대상일 때만 이어 쓴다. 앞선 wrapper 가 쓰다가 끝내지 못하고
+# 종료된 step 은 이어 쓰지 않고 중단으로 닫아, 소요 시간이 새 시작부터 계산되게 한다.
 # 호출 전 SCRIPT_DIR·HELPER·AGENT·MODE 와 dcness_resolve_headless_context 결과가 있어야 한다.
 dcness_ensure_validator_step() {
   local state=""
@@ -131,13 +132,34 @@ dcness_ensure_validator_step() {
   state="$(
     PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
       python3 - "$RESOLVED_SID" "$RESOLVED_RID" "$AGENT" "$MODE" <<'PY'
+import os
 import sys
 from harness.ledger import candidate_identity
 from harness.session_state import _slot_for_run, transition
 
 sid, rid, agent, mode = sys.argv[1:5]
-step = _slot_for_run(sid, rid).get("current_step") or {}
-if step.get("agent") == agent and (step.get("mode") or "") == mode:
+
+
+def owner_state(owner):
+    """이 step 을 함께 쓰는 wrapper: 없음 / 하나라도 살아 있으면 live / 모두 끝났으면 dead."""
+    kind, _, pids = owner.partition(":")
+    if kind != "headless":
+        return ""
+    for pid in pids.split(","):
+        try:
+            os.kill(int(pid), 0)
+        except ProcessLookupError:
+            continue
+        except (OSError, ValueError):
+            pass
+        return "live"
+    return "dead"
+
+
+while True:
+    step = _slot_for_run(sid, rid).get("current_step") or {}
+    if step.get("agent") != agent or (step.get("mode") or "") != mode:
+        break
     if agent == "impl-validator" or step.get("candidate_head"):
         current = candidate_identity(".")
         if not current and step.get("candidate_head"):
@@ -145,16 +167,39 @@ if step.get("agent") == agent and (step.get("mode") or "") == mode:
         if any(step.get(k) != v for k, v in current.items()):
             transition(sid, "step_aborted", run_id=rid, agent=agent, mode=mode or None,
                        strict_identity=True, category="candidate_changed")
-            sys.exit(0)
-    print("active")
+            break
+    owner = str(step.get("lifecycle_owner") or "")
+    if owner_state(owner) != "dead":
+        print("active")
+        break
+    # 동시에 다시 시작한 다른 wrapper 가 먼저 닫고 새로 열었으면 그 step 을 다시 판단한다.
+    transition(sid, "step_aborted", run_id=rid, agent=agent, mode=mode or None,
+               category="interrupted", expected_owner=owner)
 PY
   )" || return $?
-  [ "$state" = "active" ] && return 0
-  if [ -n "$MODE" ]; then
-    "$HELPER" begin-step "$AGENT" "$MODE" >/dev/null
-  else
-    "$HELPER" begin-step "$AGENT" >/dev/null
+  if [ "$state" != "active" ]; then
+    if [ -n "$MODE" ]; then
+      "$HELPER" begin-step "$AGENT" "$MODE" >/dev/null || return $?
+    else
+      "$HELPER" begin-step "$AGENT" >/dev/null || return $?
+    fi
   fi
+  # 등록했으면 end-step 이 이 wrapper 의 step 인지 확인할 수 있게 넘긴다.
+  if PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" python3 -c '
+import sys
+from harness.session_state import transition
+sid, rid, agent, mode, pid = sys.argv[1:6]
+transition(sid, "step_identity_bound", run_id=rid, agent=agent, mode=mode or None,
+           lifecycle_owner="headless:" + pid)
+' "$RESOLVED_SID" "$RESOLVED_RID" "$AGENT" "$MODE" "$$" 2>/dev/null; then
+    export DCNESS_STEP_OWNER="headless:$$"
+  fi
+}
+
+# macOS 에서 wrapper 가 사는 동안 유휴 절전을 막는다. 명령이 없는 환경에서는 아무 일도 하지 않는다.
+dcness_keep_awake() {
+  command -v caffeinate >/dev/null 2>&1 || return 0
+  caffeinate -i -w "$$" </dev/null >/dev/null 2>&1 &
 }
 
 # 이 작업 폴더에서 이어진 직전 impl-validator receipt 를 재리뷰 prompt 입력으로 출력한다. 없으면 출력 없음.

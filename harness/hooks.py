@@ -47,6 +47,7 @@ from harness.session_state import (
 from harness.ledger import (
     candidate_identity,
     previous_receipt_note,
+    read_step_events_unverified,
     read_events,
     read_step_completed,
 )
@@ -322,7 +323,7 @@ def _resolve_rid(
 
     매핑이 없으면 빈 문자열이다. 세션의 다른 열린 run 을 추측해 고르지 않는다.
     매핑 없는 run(implementation chain 이 연 run 등)의 Agent 호출은 run 밖 호출로
-    통과하고, 그 run 의 step 은 메인이 run id 를 붙인 begin-step/end-step 으로 기록한다.
+    통과하고, 메인이 run id 를 붙여 begin-step 으로 연 step 에만 결과를 연결한다.
     """
     if cc_pid is not None and valid_cc_pid(cc_pid):
         return read_pid_current_run(cc_pid, base_dir=base_dir)
@@ -1028,6 +1029,7 @@ def _begun_step_runs(runs: dict, agent: str) -> list[str]:
         and isinstance(slot.get("current_step"), dict)
         and slot["current_step"].get("agent") == agent
         and not slot["current_step"].get("agent_id")
+        and not str(slot["current_step"].get("lifecycle_owner") or "").startswith("headless:")
     ]
 
 
@@ -1038,6 +1040,67 @@ def _run_with_begun_step(sid: str, agent: str, base_dir: Optional[Path]) -> str:
     except Exception:  # noqa: BLE001
         return ""
     return found[0] if len(found) == 1 else ""
+
+
+def _bound_step_run(sid: str, agent_id: str, base_dir: Optional[Path]) -> str:
+    """현재 step 이 이 agent_id 에 연결된 열린 run."""
+    try:
+        runs = (read_live(sid, base_dir=base_dir) or {}).get("active_runs", {})
+    except (OSError, ValueError):
+        return ""
+    for rid, slot in runs.items():
+        current = slot.get("current_step") if isinstance(slot, dict) else None
+        if isinstance(current, dict) and current.get("agent_id") == agent_id:
+            return rid
+    return ""
+
+
+def _last_step_of_agent(
+    sid: str, agent_id: str, base_dir: Optional[Path]
+) -> tuple[str, Dict[str, Any]]:
+    """이 agent_id 가 마지막으로 일한 run 과 그 step 기록. 처음 부른 에이전트면 빈 값.
+
+    live 상태는 하루가 지나면 정리되므로 ledger 에서 찾는다. 다른 step 의 원문이 없어져도
+    소속은 알 수 있으므로 receipt 검증 없이 읽는다.
+    """
+    found = [
+        (path.parent.name, event)
+        for path in (session_dir(sid, base_dir=base_dir) / "runs").glob("*/ledger.jsonl")
+        for event in read_step_events_unverified(path.parent)
+        if event.get("agent_id") == agent_id
+    ]
+    return max(found, key=lambda item: str(item[1].get("ts") or ""), default=("", {}))
+
+
+def _note_resumed_agent(
+    sid: str, rid: str, agent: str, agent_id: str, mode: Optional[str], cwd: Any,
+    *, base_dir: Optional[Path] = None,
+) -> None:
+    """이어서 부른 에이전트의 시작 시각과 대상 커밋을 적어 둔다. step 은 결과가 왔을 때 연다."""
+    transition(
+        sid, "agent_resumed", run_id=rid, sub_type=agent, mode=mode, agent_id=agent_id,
+        base_dir=base_dir,
+        **(candidate_identity(cwd) if agent == "impl-validator" else {}),
+    )
+
+
+def _open_resumed_step(
+    sid: str, rid: str, pending: Dict[str, Any], *, base_dir: Optional[Path] = None
+) -> Dict[str, Any]:
+    """결과가 온 재개 호출의 step 을 실제 시작 시각으로 연다. 기록할 수 없는 run 이면 ValueError."""
+    slot = (read_live(sid, base_dir=base_dir) or {})["active_runs"][rid]
+    if slot.get("completed_at") or slot.get("current_step"):
+        raise ValueError("run 이 끝났거나 다른 step 이 진행 중이라 이어서 부른 결과를 기록하지 않았습니다")
+    tool_use_id = f"resume:{pending['agent_id']}:{pending['started_at']}"
+    transition(
+        sid, "step_started", run_id=rid, agent=pending["sub_type"], mode=pending.get("mode"),
+        tool_use_id=tool_use_id, agent_id=pending["agent_id"], lifecycle_owner="hook",
+        started_at=pending["started_at"], strict_identity=True, base_dir=base_dir,
+        # begin-step 의 작업 폴더·순서 검사를 거치지 않았으므로 마감 근거가 되지 않는다.
+        not_close_evidence="begin-step 없이 이어서 부른 결과",
+        **{key: value for key, value in pending.items() if key.startswith("candidate_")},
+    )
+    return {**pending, "tool_use_id": tool_use_id}
 
 
 def _subagent_start_context(
@@ -1102,26 +1165,36 @@ def handle_subagent_start(
     agent = normalize_agent_type(stdin_data.get("agent_type") or "") or ""
     if not valid_session_id(sid) or not agent_id or not agent:
         return 0
-    rid = _resolve_rid(sid, cc_pid, base_dir=base_dir)
-    explicit_run = _run_with_begun_step(sid, agent, base_dir)
+    mapped = _resolve_rid(sid, cc_pid, base_dir=base_dir)
+    begun = _run_with_begun_step(sid, agent, base_dir)
+    home, prior = _last_step_of_agent(sid, agent_id, base_dir)
+    # 이어서 부른 에이전트는 일하던 run, 처음 부른 에이전트는 메인이 step 을 연 run 이 먼저다.
+    # 직전 리뷰 조회와 결과 기록이 같은 run 을 쓴다.
+    rid = home or begun or mapped
+    cwd = stdin_data.get("cwd") or Path.cwd()
+    # worktree 안내는 run 과 무관한 호출 cwd 사실이므로 run 밖 호출에도 전달한다.
     context = _subagent_start_context(
-        agent, stdin_data, sid=sid, rid=explicit_run or rid, base_dir=base_dir
+        agent, stdin_data, sid=sid, rid=rid, base_dir=base_dir
     )
-    if not rid or (explicit_run and explicit_run != rid):
-        # worktree 안내는 run 과 무관한 호출 cwd 사실이므로 run 밖 호출에도 전달한다.
+    if not rid or home or begun != mapped and begun:
+        try:
+            if _bound_step_run(sid, agent_id, base_dir):
+                pass  # 실행 중인 에이전트의 재전달
+            elif begun and begun == rid and (home or agent != "build-worker"):
+                # chain 이 연 build-worker step 은 worker wrapper 가 기록한다.
+                step = (read_live(sid, base_dir=base_dir) or {})["active_runs"][begun]["current_step"]
+                transition(
+                    sid, "step_identity_bound", run_id=begun, agent=agent,
+                    mode=step.get("mode"), agent_id=agent_id, base_dir=base_dir,
+                )
+            elif home:
+                _note_resumed_agent(
+                    sid, home, agent, agent_id, prior.get("mode"), cwd, base_dir=base_dir
+                )
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"[lifecycle 복구] {agent} step 연결 실패: {exc}", file=sys.stderr)
         _emit_hook_context("SubagentStart", context)
         return 0
-
-    try:
-        if any(
-            event.get("agent_id") == agent_id
-            and event.get("event") in {"step_started", "step_aborted", "step_completed"}
-            for event in read_events(sid, rid, base_dir=base_dir)
-        ):
-            _emit_hook_context("SubagentStart", context)
-            return 0
-    except Exception:  # noqa: BLE001 # nosec B110
-        pass
 
     try:
         pending = transition(
@@ -1227,6 +1300,14 @@ def handle_posttooluse_agent(
         agent_name = normalize_agent_type(stdin_data["tool_input"].get("subagent_type") or "")
         if agent_name and _run_with_begun_step(sid, agent_name, base_dir) not in ("", rid):
             return 0
+        # SubagentStart 가 다른 run 의 step 에 연결한 Agent 는 SubagentStop 이 기록한다.
+        response = stdin_data.get("tool_response")
+        agent_id = response.get("agentId") if isinstance(response, dict) else ""
+        if agent_id and (
+            _bound_step_run(sid, agent_id, base_dir)
+            or _last_step_of_agent(sid, agent_id, base_dir)[0]
+        ):
+            return 0
     status = _agent_response_status(stdin_data.get("tool_response"))
     diagnostics: list[str] = []
 
@@ -1308,7 +1389,7 @@ def _finish_agent_step(
         live = read_live(sid, base_dir=base_dir) or {}
         slot = live.get("active_runs", {}).get(rid, {})
         current = slot.get("current_step") if isinstance(slot, dict) else None
-        expected = (agent, mode, tool_use_id, agent_id)
+        expected = (agent, mode, tool_use_id or None, agent_id)
         actual = (
             current.get("agent"),
             current.get("mode"),
@@ -1366,7 +1447,7 @@ def _finish_agent_step(
             prose=prose_text,
             prose_path=prose_path,
             provider="claude-main",
-            tool_use_id=tool_use_id,
+            tool_use_id=tool_use_id or None,
             agent_id=agent_id,
             strict_identity=True,
             base_dir=base_dir,
@@ -1437,28 +1518,31 @@ def handle_posttooluse_failure_agent(
 
 
 def _pending_agent_for_agent_id(
-    sid: str,
-    rid: str,
-    agent_id: str,
-    *,
-    base_dir: Optional[Path] = None,
-) -> Optional[Dict[str, Any]]:
+    sid: str, agent_id: str, *, base_dir: Optional[Path] = None
+) -> tuple[str, Optional[Dict[str, Any]]]:
+    """이 agent_id 의 결과를 기록할 run 과 step 정보. 없으면 ("", None)."""
     try:
-        live = read_live(sid, base_dir=base_dir) or {}
-        slot = live.get("active_runs", {}).get(rid, {})
-        pending = slot.get("pending_agents", {}) if isinstance(slot, dict) else {}
-        for record in pending.values() if isinstance(pending, dict) else ():
-            if isinstance(record, dict) and record.get("agent_id") == agent_id:
-                return dict(record)
+        runs = (read_live(sid, base_dir=base_dir) or {}).get("active_runs", {})
+        for rid, slot in runs.items():
+            for record in (slot.get("pending_agents") or {}).values():
+                if record.get("agent_id") == agent_id:
+                    return rid, dict(record)
+            resumed = (slot.get("resumed_agents") or {}).get(agent_id)
+            if resumed:
+                return rid, {**resumed, "resumed": True}
+        rid = _bound_step_run(sid, agent_id, base_dir)
+        if rid:
+            step = runs[rid]["current_step"]
+            return rid, {"sub_type": step.get("agent"), "mode": step.get("mode"),
+                         "tool_use_id": step.get("tool_use_id"), "agent_id": agent_id}
     except Exception:  # noqa: BLE001 # nosec B110
         pass
-    return None
+    return "", None
 
 
 def _record_subagent_stop(
     stdin_data: Dict[str, Any],
     sid: str,
-    cc_pid: Optional[int],
     *,
     base_dir: Optional[Path] = None,
 ) -> None:
@@ -1470,16 +1554,30 @@ def _record_subagent_stop(
     """
     agent_id = stdin_data.get("agent_id") or ""
     final_message = stdin_data.get("last_assistant_message")
-    if not agent_id or not isinstance(final_message, str):
+    if not agent_id:
         return
-    rid = _resolve_rid(sid, cc_pid, base_dir=base_dir)
-    if not rid:
-        return
-    pending = _pending_agent_for_agent_id(sid, rid, agent_id, base_dir=base_dir)
+    rid, pending = _pending_agent_for_agent_id(sid, agent_id, base_dir=base_dir)
     if pending is None:
         return
+    resumed = pending.get("resumed")
+    if resumed:
+        transition(sid, "agent_resumed", run_id=rid, agent_id=agent_id, ended=True, base_dir=base_dir)
+    if not isinstance(final_message, str):
+        return
+    if resumed:
+        try:
+            pending = _open_resumed_step(sid, rid, pending, base_dir=base_dir)
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"[lifecycle 복구] {exc}", file=sys.stderr)
+            return
     for line in _finish_agent_step(sid, rid, pending, final_message, base_dir=base_dir):
         print(line, file=sys.stderr)
+    if resumed and _bound_step_run(sid, agent_id, base_dir):
+        # 이어서 부른 리뷰어가 판정 없이 설명만 답한 경우다.
+        _abort_agent_step(
+            sid, rid, pending, category="no_conclusion",
+            detail="resumed Agent answered without a recordable conclusion", base_dir=base_dir,
+        )
 
 
 def handle_subagent_stop(
@@ -1515,7 +1613,7 @@ def handle_subagent_stop(
     if not valid_session_id(sid):
         return 0
 
-    _record_subagent_stop(stdin_data, sid, cc_pid, base_dir=base_dir)
+    _record_subagent_stop(stdin_data, sid, base_dir=base_dir)
 
     # issue #598 — namespaced(`dcness:build-worker`) 정규화 후 match-guard 비교.
     agent_type = normalize_agent_type(stdin_data.get("agent_type", "") or "") or ""
@@ -1795,6 +1893,18 @@ def _close_validation_sequence_status(
                 "close receipts without a matching step_started in this run are not "
                 f"close evidence: {', '.join(orphans)}",
             )
+
+    unfit = [
+        f"{_receipt_label(step)} ({step['not_close_evidence']})"
+        for step in receipts
+        if step.get("not_close_evidence")
+    ]
+    if unfit:
+        return (
+            "receipt_not_close_evidence",
+            f"latest results are recorded but not close evidence: {', '.join(unfit)} — "
+            "open the step with begin-step before asking for the result again",
+        )
 
     def conclusion_for(step: dict) -> Optional[str]:
         prose_file = step.get("prose_file")

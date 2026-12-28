@@ -8,6 +8,7 @@ working.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -210,6 +211,7 @@ def _append_step_status(
         prose=prose,
         prose_path=prose_path,
         provider=provider,
+        owner=os.environ.get("DCNESS_STEP_OWNER"),
     )
 
 
