@@ -76,11 +76,12 @@ helper가 실패하면(state가 아직 없거나 blocked/error task가 있을 �
 
 warm handoff나 사용자 입력이 exact task path·AC snapshot pointer·slim prompt와
 feature worktree 상태를 이미 확정했으면 이 snapshot을 다시 `ls`/`find`/`cat`하지
-않는다. one-shot launch가 첫 tool-bearing turn에 포함된다. 진행 뷰는 launch 뒤에
+않는다. 화면을 바꾸는 task면 받은 prompt에도 [3절](#3-ui-checkpoint와-slim-prompt)의
+화면 조건을 확인해 넣는다. one-shot launch가 첫 tool-bearing turn에 포함된다. 진행 뷰는 launch 뒤에
 그린다. worktree/default-branch 정합은 chain이 mutation 전에 검증한다.
 
 1. `stories.md`의 parent epic/story issue pointer를 확인한다.
-2. 대상 issue 본문을 한 번 읽는다. 진행 중 재조회하지 않는다. 화면 배치나 동작을 바꾸는 task면 화면 크기(가로 화면 포함), 글자 크기, 조작 도중의 상황 중 결과가 달라지는 경우가 Story 이슈의 완료 조건과 task REQ에 있는지 확인만 한다. 빠진 곳이 없으면 이 본문을 target GitHub issue AC snapshot으로 보관하고, 빠졌으면 아래 2절에서 보완한 뒤 보관한다.
+2. 대상 issue 본문을 한 번 읽어 target GitHub issue AC snapshot을 보관한다. 진행 중 재조회하지 않는다.
 3. AC가 없거나 검증 주체가 없으면 close 때 현행 typed AC로 갱신한다. 의미를 임의 추론해 체크하거나 재분류하지 않는다.
 4. task가 이미 머지됐는지만 `git log --grep <task-slug>`로 확인한다.
 
@@ -93,7 +94,6 @@ feature worktree 상태를 이미 확정했으면 이 snapshot을 다시 `ls`/`f
 - worktree 진입 뒤 task pointer와 test seam만 다시 잡는다.
 - `.dcness-work` state, `begin-run`, issue lifecycle mutation은 worktree 진입 전 실행하지 않는다.
 - worktree 진입 뒤, 그리고 다음 story 를 시작할 때마다 그 story issue 를 [작업 시작](../../docs/plugin/issue-lifecycle.md#작업-시작과-pr-생성) 대로 `start-work --apply` 로 `In progress` 로 바꾼다.
-- 1절에서 화면 조건이 빠졌다고 확인했으면 worker 시작 전에 Story 이슈의 완료 조건과 task REQ 중 빠진 곳을 채우고, REQ 수정은 커밋한 뒤 고친 이슈 본문을 AC snapshot으로 보관한다. 기존 Story AC·설계·확정 목업으로 결과를 정할 수 없는 경우에만 사용자에게 묻는다.
 - canvas-design의 seed·draft·확정본 mutation도 worktree 안에서만 수행한다.
 
 첫 메시지는 다음 한 줄이면 충분하다.
@@ -118,6 +118,9 @@ prompt에는 다음만 둔다.
 - target issue AC snapshot pointer
 - 이번 task에 필요한 기존 결정 중 이전 요약에 없는 내용 한 줄
 - 진본에 없는 scope/test 제약
+- 화면 배치나 동작을 바꾸는 task면, 화면 크기(가로 화면 포함), 글자 크기, 조작 도중의 상황 중 결과가 달라지는데 AC snapshot이나 task REQ에 없는 조건
+
+빠진 화면 조건은 AC snapshot에도 더해 리뷰와 마감 대조에 쓴다. 이때 이슈와 REQ는 고치지 않고, 이슈 본문은 마감 때 고친다. Story AC·설계·확정 목업으로 결과를 정할 수 없을 때만 사용자에게 묻는다.
 
 과거 transcript, review/close 절차, provider 설명, worktree 경로, `[PREVIOUS_TASKS]`를 복사하지 않는다. wrapper가 worktree와 이전 task 요약을 동적으로 합성한다. chain이 `FALLBACK_TO_CLAUDE_MAIN`으로 끝났을 때만 chain이 출력한 `CHAIN CONTEXT` 블록을 build-worker prompt에 그대로 넣는다. 구현 방법·assert 방식·알고리즘을 처방하지 않는다.
 

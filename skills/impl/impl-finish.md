@@ -70,8 +70,8 @@ PR이 target issue close를 발동하기 직전에만 다음을 수행한다.
 2. 증거가 없는 항목, 남은 사람 확인 항목, validator가 실행하지 못한 확인은 `human verification 대기`를 보고하기 전에 메인이 직접 확인한다. 관찰할 동작과 통과 조건이 있으면 모두 대상이다. 확인을 제안만 하고 멈추지 않는다. 판단 기준은 [에이전트 검증과 사용자 결정 구분](../../docs/plugin/issue-lifecycle.md#에이전트-검증과-사용자-결정-구분)이다.
    - 화면 항목은 브라우저나 에뮬레이터를 띄워 확인한다. 프로젝트 의존성에 도구가 없으면 PATH와 전역 설치 패키지에서도 찾는다.
    - 확인한 사람 확인 안내 항목의 문구는 issue body 에서 고치지 않고 증거를 마감 보고에 남긴다.
-3. 자동 판정 가능한 `[command]`/`[agent-read]` 항목만 충족 증거가 있을 때 체크한다.
-4. 체크박스를 갱신하는 issue body write는 이 close 경계에서 한 번만 수행한다.
+3. 자동 판정 가능한 `[command]`/`[agent-read]` 항목만 충족 증거가 있을 때 체크한다. 착수 때 AC snapshot에 더한 화면 조건도 이슈의 완료 조건에 typed AC로 적는다.
+4. issue body write는 이 close 경계에서 한 번만 수행한다.
 5. `scripts/check_issue_body.mjs`가 있으면 같은 body를 다음처럼 감사한다.
 
 ```bash
