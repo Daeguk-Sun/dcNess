@@ -30,16 +30,6 @@ REPO = "Daeguk-Sun/dcNess"
 STATE = DEFAULT_PROJECTS_FILE.parent / "daily-review"
 NONE = "결론: 없음"
 RUN = re.compile(r"(?<![A-Za-z0-9])run-[0-9a-f]{8}(?:-[0-9]+)?(?![A-Za-z0-9])")
-PRIVATE = re.compile(
-    r"[\w.$@+\[\]()-]+/(?:[\w.$@+\[\]()-]+/)*[\w.$@+\[\]()-]+\.[a-z0-9]+|"
-    r"(?<![\w-])--[a-z0-9][\w-]*(?:=|[ \t]+(?=[a-z0-9_./'\"]+))|"
-    r"(?:passw(?:or)?d|passphrase|secret|credential|api[_ -]?key|access[_ -]?key|authorization|비밀번호|비밀키)|"
-    r"""(?:token|auth|cookie)['"\s]*[:=]|"""
-    r"@|://|/Users/|/home/|/private/|/tmp/|~/|\.\./|\\\\|<|>|"
-    r"(?:gh[pousr]_|github_pat_|sk-|AKIA|Bearer\s)\S+|[a-zA-Z0-9_+/=-]{40,}|"
-    r"\b(?:\d{1,3}\.){3}\d{1,3}\b|\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b",
-    re.I,
-)
 
 
 def digest(blob):
@@ -130,7 +120,7 @@ def conversation(session, events, out):
         return
 
 
-def collect(projects, seen, folder, private):
+def collect(projects, seen, folder):
     inputs = {}
     failed = False
     logs = [sorted((p / ".claude/harness-state/.sessions").glob("*/runs/*/ledger.jsonl"))
@@ -150,8 +140,7 @@ def collect(projects, seen, folder, private):
                 label = f"{label}-{serial[label]}"
             out = context / label
             try:
-                run_private = set()
-                item = collect_run(log, session, seen, out, run_private)
+                item = collect_run(log, session, seen, out)
             except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
                 # One incomplete project must not stall the other projects.
                 if out.exists():
@@ -163,7 +152,6 @@ def collect(projects, seen, folder, private):
                 failed = True
                 continue
             if item:
-                private.update(run_private)
                 key, evidence = item
                 inputs[key] = (label, evidence)
         if context.exists() and any(context.iterdir()):
@@ -207,39 +195,7 @@ def worker_block_evidence(events):
     return notes
 
 
-def private_block_values(text):
-    """Keep the worker's path and reason local, even when quoted separately."""
-    for line in text.casefold().splitlines():
-        if not line.strip():
-            continue
-        yield line.strip()
-        path, sep, detail = line.partition(": ")
-        if sep and path.strip() and detail.strip():
-            yield path.strip()
-            name = Path(path.strip()).name
-            if name:
-                yield name
-            yield detail.strip()
-
-
-def worker_log_violations(log):
-    """Both worker wrappers append path: reason lines at the end of the log.
-    The provider can quote earlier attempts, so only keep the final section.
-    """
-    details = None
-    with log.open(errors="replace") as stream:
-        for line in stream:
-            if line.strip() == "----- MUTATION-TIME BOUNDARY GUARD -----":
-                details = set()
-            elif details is not None and line.strip():
-                if ": " in line:
-                    details.update(private_block_values(line))
-                else:
-                    details = None
-    return details or set()
-
-
-def collect_run(log, session, seen, out, private):
+def collect_run(log, session, seen, out):
     run = log.parent
     if log.resolve() != log:
         raise ValueError("연결된 실행 경로는 사용할 수 없습니다.")
@@ -255,14 +211,7 @@ def collect_run(log, session, seen, out, private):
     out.mkdir(parents=True)
     (out / log.name).write_bytes(blob)
     (out / "timings.json").write_text(json.dumps(timings(events), ensure_ascii=False))
-    for row in events:
-        if row.get("event") in ("blocked", "boundary_block_accepted"):
-            for field in ("reason", "blocked_reason", "raw_log", "blocked_raw_log"):
-                value = row.get(field)
-                if isinstance(value, str):
-                    private.update(private_block_values(value))
     evidence = worker_block_evidence(events)
-    validation_blocked = False
     for index, row in enumerate(events):
         if row.get("event") == "run_finished":
             break
@@ -284,8 +233,6 @@ def collect_run(log, session, seen, out, private):
                 and parse_report(report.decode(), agent="build-worker").conclusion == "VALIDATION_BLOCKED"
             ):
                 evidence.append("구현 작업자가 검증을 실행하지 못했습니다.")
-                validation_blocked = True
-                private.add(out / name)
             continue
         lines = [
             s.strip()
@@ -304,14 +251,7 @@ def collect_run(log, session, seen, out, private):
     logs = run / "headless-logs"
     if logs.is_dir() and not logs.is_symlink():
         for source in logs.glob("*.log"):
-            target = out / source.name
-            copy_file(source, target)
-            # The chain records one generic reason. Every attempt's actual
-            # violations are in the worker log, not just the last attempt.
-            # A successful retry can leave no block event in the ledger.
-            private.update(worker_log_violations(target))
-            if validation_blocked:
-                private.add(target)
+            copy_file(source, out / source.name)
     conversation(session, events, out)
     return key, evidence
 
@@ -373,57 +313,11 @@ def title_key(title):
     return digest(re.sub(r"\W+", "", title.casefold()).encode())
 
 
-def reject_worker_quotes(answer, private):
-    template = (ROOT / "skills/to-issue/templates/issue-brief.md").read_text().casefold()
-    fields = tuple(s.partition("{{")[0].strip() for s in template.splitlines() if s.startswith("**"))
-    public = template + "\n" + instructions().casefold()
-
-    def normalize(line):
-        text = " ".join(line.casefold().strip().lstrip("- >").strip('`"').split())
-        if text.startswith(fields):
-            text = text.partition(":**")[2].strip()
-        return text
-
-    lines = set(map(normalize, answer.splitlines()))
-    text = "\n".join(lines)
-    for path in private:
-        if not isinstance(path, Path):
-            continue
-        with path.open(errors="replace") as stream:
-            for line in map(normalize, stream):
-                if not line or line not in text or line in public or RUN.fullmatch(line):
-                    continue
-                # Markdown table delimiters have no cell contents.
-                if "|" in line and all(re.fullmatch(":?-+:?", cell.strip())
-                                       for cell in line.strip("|").split("|")):
-                    continue
-                # Match complete quotations and embedded phrases/identifiers.
-                # A lone CLI word or number in surrounding prose is not a quote.
-                token = line.strip(".,:;!?")
-                if line in lines or (any(c.isalpha() for c in token) and not token.isalpha()):
-                    raise ValueError("검증 중단 원문이 포함돼 게시하지 않았습니다.")
-
-
-def proposal(answer, sources, projects, private):
+def proposal(answer, sources):
     title, sep, body = answer.partition("\n")
     body = body.strip()
     if not sep or not title.startswith("[task] ") or not body.startswith("## Issue Brief"):
         raise ValueError("Issue Brief 형식을 확인할 수 없습니다.")
-    folded = answer.casefold()
-    # Run IDs are checked against the collected sources below. Their fixed
-    # prefix must not be mistaken for a filename from the worker's output.
-    prose = RUN.sub(" ", folded)
-    # A filename or reason can itself contain a whole run ID. Compare
-    # those values against the original text, including the ID.
-    reject_worker_quotes(folded, private)
-    if any(value in (folded if RUN.search(value) else prose) for value in private if isinstance(value, str)):
-        raise ValueError("차단 기록 원문이 포함돼 게시하지 않았습니다.")
-    if PRIVATE.search(answer) or any(
-        len(p.name) >= 3 and p.name.casefold() in folded
-        for p in projects
-        if p.name.casefold() != "dcness"
-    ):
-        raise ValueError("외부 프로젝트 정보일 수 있어 게시하지 않았습니다.")
     cited = set(RUN.findall(answer.lower()))
     evidence = dict(sources.values())
     if not cited.issubset(evidence) or not any(evidence[r] for r in RUN.findall(body.lower())):
@@ -440,15 +334,45 @@ def proposal(answer, sources, projects, private):
     return title, body + "\n\n### 실행 기록에서 확인한 근거\n\n" + "\n".join(notes)
 
 
-def publish(title, body, preview=False):
+def check(body):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "issue.md"
         path.write_text(body)
         command(
             ["node", "scripts/check_issue_body.mjs", "--body-file", str(path), "--labels", "task"]
         )
-        if preview:
-            return title + "\n\n" + body
+
+
+def proposals(answer, sources):
+    """Split the answer into issues. One malformed issue must not discard the rest."""
+    # Body text may also start with [task]; only a title is followed by the brief.
+    drafts = re.split(r"(?m)^(?=\[task\][^\n]*\n\s*## Issue Brief)", answer)[1:]
+    if not drafts:
+        if answer and answer.splitlines()[-1].strip() == NONE:
+            return []
+        raise ValueError("Issue Brief 형식을 확인할 수 없습니다.")
+    valid = []
+    error = None
+    for draft in drafts:
+        try:
+            title, body = proposal(draft.strip(), sources)
+            check(body)
+        except (ValueError, subprocess.CalledProcessError) as exc:
+            error = exc
+            print(f"이슈로 등록하지 못한 분석 결과 ({exc})\n{draft}", file=sys.stderr)
+        else:
+            valid.append((title, body))
+    if error and not valid:
+        raise error
+    return valid
+
+
+def publish(title, body, preview=False):
+    if preview:
+        return title + "\n\n" + body
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "issue.md"
+        path.write_text(body)
         return command(
             [
                 "gh",
@@ -487,36 +411,42 @@ def run(registry, state, preview=False):
         if pending.exists():
             batch = json.loads(pending.read_text())
             history = issues()
-            if any(batch["marker"] in (i.get("body") or "") for i in history):
-                prior["seen"] = sorted(set(prior["seen"]) | set(batch["inputs"]))
-                if batch["title"] not in prior["titles"]:
-                    prior["titles"].append(batch["title"])
-                if not preview:
-                    save(record, prior)
-                    pending.unlink()
-        private = set()
-        inputs = collect(projects, set(prior["seen"]), Path(tmp), private)
+            for title, body in batch["issues"]:
+                # The marker is the last line, so a renamed issue is still found.
+                if not any(body.splitlines()[-1] in (i.get("body") or "") for i in history):
+                    print(publish(title, body, preview))
+                if title not in prior["titles"]:
+                    prior["titles"].append(title)
+            prior["seen"] = sorted(set(prior["seen"]) | set(batch["inputs"]))
+            if not preview:
+                save(record, prior)
+                pending.unlink()
+            history = None  # Include the issues published just now.
+        inputs = collect(projects, set(prior["seen"]), Path(tmp))
         if not inputs:
             return "새로 완료된 실행이 없습니다."
         if history is None:
             history = issues()
-        marker = "<!-- dcness-daily:" + digest("".join(sorted(inputs)).encode()) + " -->"
+        marker = "<!-- dcness-daily:" + digest("".join(sorted(inputs)).encode())
         # A previous publication may have succeeded before the local state was saved.
-        posted = next((i for i in history if marker in (i.get("body") or "")), None)
-        if posted:
-            prior["titles"].append(posted["title"])
+        posted = [i["title"] for i in history if marker in (i.get("body") or "")]
+        prior["titles"].extend(posted)
         answer = NONE if posted else analyze(Path(tmp), issue_context(Path(tmp), history, prior["titles"]))
         result = f"{len(inputs)}건 분석. 새 후보가 없습니다."
-        if not answer or answer.splitlines()[-1].strip() != NONE:
-            title, body = proposal(answer, inputs, projects, private)
-            # Closed issues may recur. The batch marker still protects retries.
-            titles = set(prior["titles"]) - {i["title"] for i in history}
-            titles.update(i["title"] for i in history if i["state"] == "OPEN")
-            if title_key(title) not in {title_key(t) for t in titles}:
-                if not preview:
-                    save(pending, {"marker": marker, "inputs": list(inputs), "title": title})
-                result = publish(title, body + "\n\n" + marker, preview)
-                prior["titles"].append(title)
+        # Closed issues may recur. The batch marker still protects retries.
+        titles = set(prior["titles"]) - {i["title"] for i in history}
+        titles.update(i["title"] for i in history if i["state"] == "OPEN")
+        known = {title_key(t) for t in titles}
+        batch = []
+        for title, body in proposals(answer, inputs):
+            if title_key(title) not in known:
+                known.add(title_key(title))
+                batch.append((title, f"{body}\n\n{marker}-{len(batch) + 1} -->"))
+        if batch:
+            if not preview:
+                save(pending, {"inputs": list(inputs), "issues": batch})
+            result = "\n".join(publish(title, body, preview) for title, body in batch)
+            prior["titles"].extend(title for title, _ in batch)
         if not preview:
             prior["seen"].extend(inputs)
             save(record, prior)

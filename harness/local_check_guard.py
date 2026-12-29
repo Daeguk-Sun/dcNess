@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import re
 import subprocess  # nosec B404
 from pathlib import Path
 from typing import Any, Optional
@@ -29,6 +30,10 @@ from harness.ci_workflows import LOCAL_SCRIPT
 _FILE_TOOLS = frozenset({"Edit", "Write", "NotebookEdit"})
 _HOOKS_PATH_KEY = "core.hookspath"
 _CONFIG_READ_FLAGS = frozenset({"--get", "--get-all", "--get-regexp", "--list", "-l"})
+_CONFIG_SCOPE_FLAGS = frozenset({"--local", "--global", "--system", "--worktree", "--show-origin", "--show-scope"})
+# `2>&1` 의 `&` 는 명령 구분자가 아니다. 뒤에 오는 인자를 잃지 않도록 먼저 지운다.
+_FD_DUP_RE = re.compile(r"\d*[<>]&(?:\d+|-)")
+_REDIRECT_RE = re.compile(r"\d*[<>]+[&|]?(.*)", re.DOTALL)
 _NO_VERIFY = "--no-verify"
 # git 은 모호하지 않은 long option 약어를 받는다. `--no-ve` 까지는 `--no-verbose` 와 겹친다.
 _NO_VERIFY_MIN = len("--no-veri")
@@ -63,6 +68,25 @@ def _in_hooks_dir(path: str, cwd: Path, hooks_dirs: list[Path]) -> bool:
     return any(target == d or d in target.parents for d in hooks_dirs)
 
 
+def _reads_config(rest: list[str]) -> bool:
+    """`git config` 인자가 값을 바꾸지 않는 조회인가. 모르는 형태는 변경으로 본다."""
+    args: list[str] = []
+    words = iter(rest)
+    for word in words:
+        redirect = _REDIRECT_RE.fullmatch(word)
+        if redirect:
+            if not redirect.group(1):
+                next(words, None)  # `> 파일` 처럼 띄어 쓴 대상
+        elif word not in _CONFIG_SCOPE_FLAGS:
+            args.append(word)
+    # `git config <key>` 는 값이 없으면 조회다. `get` 하위 명령은 언제나 조회다.
+    return (
+        args[:1] == ["get"]
+        or [a.lower() for a in args] == [_HOOKS_PATH_KEY]
+        or any(a in _CONFIG_READ_FLAGS for a in args)
+    )
+
+
 def _git_reason(toks: list[str]) -> Optional[str]:
     args = toks[1:]
     i = 0
@@ -83,7 +107,7 @@ def _git_reason(toks: list[str]) -> Optional[str]:
     ):
         return "git push --no-verify 차단"
     if sub == "config" and any(a.lower() == _HOOKS_PATH_KEY for a in rest):
-        if not any(a in _CONFIG_READ_FLAGS for a in rest):
+        if not _reads_config(rest):
             return "git hook 경로 설정(core.hooksPath) 변경 차단"
     return None
 
@@ -91,7 +115,7 @@ def _git_reason(toks: list[str]) -> Optional[str]:
 def _bash_reason(command: str, depth: int = 0) -> Optional[str]:
     if depth > _RECURSION_LIMIT:
         return None
-    for segment in _split_segments_quote_aware(_strip_heredocs(command)):
+    for segment in _split_segments_quote_aware(_FD_DUP_RE.sub(" ", _strip_heredocs(command))):
         toks = _peel_wrappers(_segment_tokens(segment))
         if not toks:
             continue

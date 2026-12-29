@@ -146,7 +146,8 @@ Part of #N
    # 다중 story/epic base = 첫 story는 main, 이후 story는 직전 story branch
 2. (작업 + 커밋)
 3. git push -u origin {브랜치명}
-4. gh pr create --base {base} --title "..." --body-file {본문 파일}
+4. gh pr create --base {base} --title "..." --body-file {본문 파일의 절대경로}
+   # 본문 파일은 앞선 명령에서 먼저 쓴다. 같은 명령에서 쓰면 사전 검사가 차단한다.
    # 다중 story PR은 생성 시 stack base를 유지해 순수 story diff를 보인다.
    # /impl-loop는 final tip 수렴·review·acceptance·AC audit·tree-preserving consolidate 뒤 clean branch를 push하고 이 단계를 처음 수행한다.
 5. 필요한 review/acceptance/AC close audit 완료 후 host repo merge policy를 따른다.

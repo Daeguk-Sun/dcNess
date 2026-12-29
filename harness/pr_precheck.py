@@ -17,8 +17,9 @@ PR 직접 머지(`gh pr merge`, `mcp__github__merge_pull_request`)는 차단하�
 feature worktree 정리를 하지 않기 때문이다. 같은 명령 앞에
 `DCNESS_ALLOW_DIRECT_MERGE=1` 을 붙이면 통과한다.
 
-본문을 명령에서 확정할 수 없으면(`--fill`, 쉘 변수, stdin 등) 차단하고
-`--body-file <파일>` 사용을 안내한다. 검사하지 못한 본문으로 PR 을 만들면
+같은 명령에서 고정값으로 한 번만 정한 쉘 변수와 `cd` 로 옮긴 폴더는 풀어서 읽는다.
+본문을 명령에서 확정할 수 없으면(`--fill`, 값을 모르는 쉘 변수, stdin 등) 차단하고
+`--body-file <절대경로>` 사용을 안내한다. 검사하지 못한 본문으로 PR 을 만들면
 이 검사의 목적이 사라지기 때문이다. `--web` 과 `--help` 는 통과시킨다.
 
 한계 (실수 방지용 검사이며 보안 경계가 아니다):
@@ -32,7 +33,7 @@ import os
 import re
 import shutil
 import subprocess  # nosec B404
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -61,6 +62,10 @@ _PLACEHOLDER_RE = re.compile(r"__DCNESS_PR_BODY_(\d+)__")
 _ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # 따옴표 없는 heredoc 구분자(`<<EOF`)는 본문 안의 이 문자들을 쉘이 확장한다.
 _HEREDOC_EXPANSION_RE = re.compile(r"[$`\\]")
+_SHELL_VAR_RE = re.compile(r"\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})")
+# 따옴표 없이 써도 한 단어로 남는 값. 공백과 glob 이 있으면 여러 단어로 나뉠 수 있다.
+_PLAIN_VALUE_RE = re.compile(r"[^\s*?\[]+")
+_REBIND_WORDS = "read|for|select|unset|mapfile|readarray|getopts|printf"
 _CHDIR_COMMANDS = frozenset({"cd", "pushd", "popd"})
 # `$'…'` (ANSI-C 인용) 안에서 값이 고정된 이스케이프. 그 밖의 이스케이프는 확정 불가로 본다.
 _ANSI_C_ESCAPES = {
@@ -105,7 +110,8 @@ _DIRECT_MERGE_REASON = (
 
 _BODY_FILE_GUIDE = (
     "PR 본문을 파일에 먼저 쓰고, 다음 명령에서 "
-    "`gh pr create --title \"<제목>\" --body-file <파일>` 을 실행하십시오.\n"
+    "절대경로를 직접 적어 실행하십시오.\n"
+    "    gh pr create --title \"<제목>\" --body-file /절대/경로/pr-body.md\n"
     "  본문에는 다음 중 하나가 있어야 합니다:\n"
     "    Closes #N                              (이 PR 이 issue 를 닫는다)\n"
     "    Part of #N                             (issue 의 중간 단계다)\n"
@@ -117,6 +123,32 @@ _BODY_FILE_GUIDE = (
 class _Word:
     text: str
     dynamic: bool = False  # 쉘 확장($VAR, $(...), backtick)이 있어 값을 확정할 수 없다
+    nested: tuple[list[list["_Word"]], ...] = ()  # `$(...)`·backtick 안의 명령
+
+
+@dataclass
+class _Shell:
+    """명령을 앞에서부터 읽으며 확정한 쉘 상태."""
+
+    text: str
+    env: dict[str, str] = field(default_factory=dict)
+    grouped: bool = False  # `( … )` 가 있으면 `cd` 가 어디까지 적용되는지 알 수 없다
+
+    def nested(self) -> "_Shell":
+        return _Shell(self.text, dict(self.env))
+
+    def assign(self, words: list[_Word]) -> None:
+        """대입만 있는 segment 의 값을 기억한다."""
+        if words[0].text == "export":
+            words = words[1:]
+        if not all(_ENV_ASSIGN_RE.match(word.text) for word in words):
+            return
+        for word in words:
+            name, _, value = word.text.partition("=")
+            sets = re.findall(rf"(?<![\w$-]){name}(?:\+?=|\[)", self.text)
+            rebinds = re.search(rf"\b(?:{_REBIND_WORDS})\b[^;|&\n]*(?<![\w${{-]){name}(?!\w)", self.text)
+            if not word.dynamic and _PLAIN_VALUE_RE.fullmatch(value) and len(sets) == 1 and not rebinds:
+                self.env[name] = value
 
 
 def _consume_substitution(command: str, start: int) -> int:
@@ -141,27 +173,37 @@ def _consume_substitution(command: str, start: int) -> int:
     return i
 
 
-def _lex(command: str) -> list[list[_Word]]:
-    """명령을 segment 별 단어 목록으로 나눈다. 따옴표와 역슬래시 이스케이프를 해석한다."""
+def _lex(command: str, shell: _Shell) -> list[list[_Word]]:
+    """명령을 segment 별 단어 목록으로 나눈다. 따옴표, 이스케이프, 값을 아는 변수를 해석한다."""
     segments: list[list[_Word]] = [[]]
     buf: list[str] = []
     dynamic = False
     in_word = False
+    nested: list[list[list[_Word]]] = []
 
     def end_word() -> None:
-        nonlocal buf, dynamic, in_word
+        nonlocal buf, dynamic, in_word, nested
         if in_word:
-            segments[-1].append(_Word("".join(buf), dynamic))
-        buf, dynamic, in_word = [], False, False
+            segments[-1].append(_Word("".join(buf), dynamic, tuple(nested)))
+        buf, dynamic, in_word, nested = [], False, False, []
 
     def expansion(i: int) -> int:
         nonlocal dynamic
+        variable = _SHELL_VAR_RE.match(command, i)
+        value = shell.env.get(variable.group(1) or variable.group(2)) if variable else None
+        if variable and value is not None:
+            buf.append(value)
+            return variable.end()
         dynamic = True
         if command[i] == "`":
             end = command.find("`", i + 1)
-            return len(command) if end < 0 else end + 1
+            end = len(command) if end < 0 else end
+            nested.append(_lex(command[i + 1:end], shell.nested()))
+            return end + 1
         if command[i + 1:i + 2] == "(":
-            return _consume_substitution(command, i + 2)
+            end = _consume_substitution(command, i + 2)
+            nested.append(_lex(command[i + 2:end - 1], shell.nested()))
+            return end
         return i + 1
 
     def ansi_c(i: int) -> int:
@@ -220,7 +262,9 @@ def _lex(command: str) -> list[list[_Word]]:
             i = n if end < 0 else end
         elif c in ";|&()\n":
             end_word()
+            shell.grouped = shell.grouped or c == "("
             if segments[-1]:
+                shell.assign(segments[-1])
                 segments.append([])
             i += 1
         elif c.isspace():
@@ -384,29 +428,31 @@ def _unknown_body(why: str) -> str:
 
 
 def _read_body_file(
-    raw: str, command: str, cwd: Path, cwd_changed: bool
+    raw: str, command: str, shell: _Shell, start: Path, cwd: Optional[Path]
 ) -> tuple[Optional[str], Optional[str]]:
-    """(본문, 차단 사유). 둘 중 하나만 값이 있다."""
+    """(본문, 차단 사유). 둘 중 하나만 값이 있다. cwd 가 None 이면 옮긴 폴더를 모른다."""
     if raw == "-":
         return None, _unknown_body("본문을 stdin 으로 넘김")
     path = Path(os.path.expanduser(raw))
-    if not path.is_absolute() and cwd_changed:
+    if cwd is None and not path.is_absolute():
         return None, (
             f"PR 본문 파일 `{raw}` 이 상대경로인데 같은 명령이 작업 디렉터리를 바꿔 "
             "어느 파일인지 확정할 수 없습니다.\n"
             "  본문 파일을 절대경로로 지정하십시오."
         )
-    if not path.is_absolute():
-        path = cwd / path
-    path = Path(os.path.normpath(path))
+    folders = {start, cwd or start}
+    path = Path(os.path.normpath((cwd or start) / path))
 
     def same(target: str) -> bool:
+        target = _SHELL_VAR_RE.sub(
+            lambda m: shell.env.get(m.group(1) or m.group(2), m.group(0)), target
+        )
         other = Path(os.path.expanduser(target))
-        if not other.is_absolute():
-            other = cwd / other
-        return Path(os.path.normpath(other)) == path
+        if cwd is None and not other.is_absolute():
+            return other.name == path.name  # 어느 폴더에 썼는지 모르면 이름만으로 판단한다
+        return any(Path(os.path.normpath(folder / other)) == path for folder in folders)
 
-    if any(same(target) for target in extract_bash_paths(command)):
+    if any(same(target) for target in extract_bash_paths(command, follow_cd=True)):
         return None, (
             f"PR 본문 파일 `{raw}` 을 같은 명령에서 쓰고 있어 검사할 내용이 아직 없습니다.\n"
             "  본문 파일을 쓰는 명령과 `gh pr create` 명령을 따로 실행하십시오."
@@ -423,9 +469,7 @@ def _read_body_file(
 def _check_gh_pr(
     verb: str,
     args: list[_Word],
-    command: str,
-    cwd: Path,
-    cwd_changed: bool,
+    read_file: Callable[[str], tuple[Optional[str], Optional[str]]],
     on_fail_open: Optional[FailOpen],
 ) -> Optional[str]:
     flags = _parse_flags(args)
@@ -439,9 +483,9 @@ def _check_gh_pr(
     else:
         word: _Word = flags[source]
         if word.dynamic:
-            return _unknown_body("본문 인자에 쉘 변수나 명령 치환이 있음")
+            return _unknown_body("본문 인자에 값을 알 수 없는 쉘 변수나 명령 치환이 있음")
         if source == "body_file":
-            body, reason = _read_body_file(word.text, command, cwd, cwd_changed)
+            body, reason = read_file(word.text)
             if reason:
                 return reason
         else:
@@ -453,6 +497,17 @@ def _check_gh_pr(
     if title is not None and not title.dynamic:
         return _check_title(title.text, on_fail_open)
     return None
+
+
+def _after_chdir(args: list[_Word], cwd: Optional[Path]) -> Optional[Path]:
+    """`cd <폴더>` 로 옮긴 위치. 어디로 옮기는지 확정할 수 없으면 None."""
+    if len(args) != 1 or args[0].dynamic or args[0].text.startswith("-"):
+        return None
+    target = Path(os.path.expanduser(args[0].text))
+    if cwd is None and not target.is_absolute():
+        return None
+    moved = (cwd or target) / target
+    return moved if moved.is_dir() else None
 
 
 def check_bash_command(
@@ -480,29 +535,45 @@ def check_bash_command(
         text = _PLACEHOLDER_RE.sub(lambda m: bodies[int(m.group(1))][0], word.text)
         return _Word(text, word.dynamic or any(expands for _, expands in used))
 
-    cwd_changed = False
-    for segment in _lex(stripped):
-        words = _command_words(segment)
-        if words and words[0].text in _CHDIR_COMMANDS:
-            cwd_changed = True
-            continue
-        target = _gh_pr_args(words)
-        if target is None:
-            continue
-        verb, args = target
-        if verb == "merge":
-            env = {word.text for word in segment[: len(segment) - len(words)]}
-            if _MERGE_ALLOW_ENV in env or any(w.text in _MERGE_PASS_FLAGS for w in args):
+    shell = _Shell(stripped)
+    start = cwd
+
+    def check(segments: list[list[_Word]], here: Optional[Path]) -> Optional[str]:
+        for segment in segments:
+            for word in segment:
+                for inner in word.nested:
+                    reason = check(inner, here)
+                    if reason:
+                        return reason
+            words = _command_words(segment)
+            if words and words[0].text in _CHDIR_COMMANDS:
+                # 두 번 이상 옮기면 같은 명령에서 쓴 파일이 어느 폴더에 있는지 비교할 수 없다.
+                known = words[0].text == "cd" and not shell.grouped and here is start
+                here = _after_chdir(words[1:], here) if known else None
                 continue
-            return _DIRECT_MERGE_REASON
-        if _checker_unavailable(on_fail_open):
-            return None
-        reason = _check_gh_pr(
-            verb, [restore(word) for word in args], command, cwd, cwd_changed, on_fail_open
-        )
-        if reason:
-            return reason
-    return None
+            target = _gh_pr_args(words)
+            if target is None:
+                continue
+            verb, args = target
+            if verb == "merge":
+                env = {word.text for word in segment[: len(segment) - len(words)]}
+                if _MERGE_ALLOW_ENV in env or any(w.text in _MERGE_PASS_FLAGS for w in args):
+                    continue
+                return _DIRECT_MERGE_REASON
+            if _checker_unavailable(on_fail_open):
+                return None
+            at = here
+            reason = _check_gh_pr(
+                verb,
+                [restore(word) for word in args],
+                lambda raw: _read_body_file(raw, command, shell, start, at),
+                on_fail_open,
+            )
+            if reason:
+                return reason
+        return None
+
+    return check(_lex(stripped, shell), cwd)
 
 
 def check_mcp_tool(

@@ -99,7 +99,7 @@ PASS prose 판정은 `end-step` 저장 규칙과 같은 파일명을 본다. 즉
 | implementation gate | 설계 산출물 없이 build-worker 가 src 구현으로 진입 — 같은 run 의 module-architect PASS *또는* `begin-run --design-doc` 으로 기록된 설계 문서 실존 *또는* direct 구현 경로 기록, 셋 중 하나로 충족 |
 | 진행 순서 검사 | 명시적 modeful/current step과 다른 agent/mode 호출, 이미 완료된 stale step. mode 없는 foreground Claude Agent의 current step 부재는 SubagentStart 자동 시작 대상으로 허용 |
 
-**대상 run**: Claude Agent 경로의 훅(이 훅과 Agent lifecycle 훅)은 메인이 `begin-run` 으로 직접 연 run 의 매핑으로만 대상 run 을 정한다. 매핑이 없으면 run 밖 호출로 통과하고 기록하지 않는다. 같은 세션의 다른 열린 run 을 추측해 고르지 않으므로, implementation chain 이 연 백그라운드 run 의 `current_step` 이 관계없는 작업의 Agent 호출을 막지 않는다. 그 run 의 step 은 메인이 run id 를 붙인 `begin-step` 으로 열며 순서 검사는 거기서 일어난다. 완료 기록은 [`loop-procedure.md`](loop-procedure.md)의 "표준 1 step 시퀀스" 절을 따른다.
+**대상 run**: Claude Agent 경로의 훅(이 훅과 Agent lifecycle 훅)은 메인이 `begin-run` 으로 직접 연 run 의 매핑으로만 대상 run 을 정한다. 매핑이 없으면 run 밖 호출로 통과하고 기록하지 않는다. 같은 세션의 다른 열린 run 을 추측해 고르지 않으므로, implementation chain 이 연 백그라운드 run 의 `current_step` 이 관계없는 작업의 Agent 호출을 막지 않는다. 그 run 의 step 은 메인이 run id 를 붙인 `begin-step` 으로 열며 순서 검사는 거기서 일어난다. 메인이 연 step 에는 lifecycle 훅이 Agent 결과를 연결한다. 절차는 [`loop-procedure.md`](loop-procedure.md)의 "표준 1 step 시퀀스" 절을 따른다.
 
 **진행 순서 검사 대상**: `entry_point=design|impl|ux`. 정상 `/design` 은 `begin-run design` 로 시작하며 같은 진행 순서 검사를 탄다. module-architect 는 `/design` 기본 선두 진입, greenfield thin bootstrap 이후 진입, opt-in system checkpoint 이후 재진입 모두 별도 validator 게이트 없이 허용한다. checkpoint 필요 여부와 재진입 흐름은 `skills/design/design-routing.md` 의 agent enum(`SYSTEM_CHECKPOINT_REQUIRED`)과 lifecycle identity/mode 검사로만 다룬다.
 
@@ -124,7 +124,9 @@ PASS prose 판정은 `end-step` 저장 규칙과 같은 파일명을 본다. 즉
 - mode 없는 Claude Agent면 실제 spawn 뒤 `step_started`를 1건 기록. `run_in_background` 호출과 Claude Code 가 비동기로 띄운 호출도 같으며, 완료는 [subagent-stop-clear.sh](#subagent-stop-clearsh)가 기록
 - modeful Claude Agent면 선행 explicit `begin-step <agent> <mode>`에 identity만 bind하고 시작 receipt를 중복 생성하지 않음
 - worktree 절대경로와 build-worker `[PREVIOUS_TASKS]`를 `additionalContext`로 sub-agent의 첫 prompt 처리 전에 직접 전달. worktree 경로는 호출 cwd 기준 사실이므로 메인 매핑이 없는 run 밖 호출에도 전달하며, 이때 run 상태는 기록하지 않음. `[PREVIOUS_TASKS]`는 `/impl-loop` chain이 현재 run의 build-worker step에 기록한 chain state의 요약만 전달하고, 그 기록이 없으면 전달하지 않음
-- 같은 `agent_id` 재전달은 멱등 처리
+- 메인 매핑이 없는 run 이라도 메인이 `begin-step` 으로 같은 agent 의 step 을 하나 열어 두었으면 그 step 에 `agent_id`를 bind. chain 이 연 build-worker step 은 worker wrapper 가 기록하므로 제외
+- 이어서 부른(`SendMessage`) Agent 는 같은 `agent_id`로 이 event 가 다시 온다. 시작 시각과 대상 커밋만 적어 두고, 결과가 오면 그 agent 가 일한 run 에 step 시작과 완료를 함께 기록한다. 그 run 이 끝났거나 다른 step 이 진행 중이면 기록하지 않는다. 이렇게 기록한 결과는 마감 근거가 되지 않으므로, 마감 판정을 다시 받을 때는 `begin-step` 으로 step 을 연 뒤 이어서 부른다
+- 실행 중인 `agent_id` 재전달은 멱등 처리
 
 PreToolUse intent가 없거나 current step identity가 다르면 ledger를 추측 보정하지 않고 `lifecycle 복구` 진단만 전달한다.
 
@@ -139,7 +141,7 @@ PreToolUse intent가 없거나 current step identity가 다르면 ledger를 추�
 | Rule | 효과 |
 |---|---|
 | `DCNESS_INFRA_PATTERNS` | sub-agent 의 `.claude/`, `hooks/`, `harness/*.py`, `docs/plugin/*.md`, `scripts/*.mjs` 등 infra path **쓰기** 차단. 읽기는 막지 않는다 |
-| `ALLOW_MATRIX` | agent 별 Write 허용 path 제한. 현재 작업 폴더가 하위 폴더여도 그 폴더가 속한 worktree 루트를 기준으로 판단하고, 그 루트 밖의 파일은 막는다 |
+| `ALLOW_MATRIX` | agent 별 Write 허용 path 제한. sub-agent 의 작업 폴더가 속한 worktree 루트를 기준으로 판단하고(하위 폴더이거나 훅 프로세스가 메인 저장소에서 실행돼도 같다), 그 루트 밖의 파일은 막는다 |
 | `.dcness/boundary.json` | **프로젝트별 override** — agent 별 `add`(허용 확장) / `remove`(코어 기본 제거)로 코어 `ALLOW_MATRIX` 를 양방향 커스텀 (아래 참조) |
 | `READ_DENY_MATRIX` | agent 별 Read 금지 path 제한. Read 를 막는 규칙은 이것 하나다. 모든 agent 에 적용되는 읽기 금지는 없다 |
 | 외부 변경 차단 목록 | sub-agent 의 `git push`, Bash `gh pr create/merge/review`, Bash `gh issue create/edit/close/comment`, 상태 변경 `gh api`, GitHub MCP PR/repo 외부 상태 변경 차단 |
@@ -150,8 +152,9 @@ PreToolUse intent가 없거나 current step identity가 다르면 ledger를 추�
 
 - 대상: Bash `gh pr create`, 본문·제목 인자가 있는 `gh pr edit`, GitHub MCP `create_pull_request` / `update_pull_request`.
 - 판정: 본문은 [`scripts/check_pr_body.mjs`](../../scripts/check_pr_body.mjs), 제목은 [`scripts/check_git_naming.mjs`](../../scripts/check_git_naming.mjs) `--title` 을 그대로 실행한다. CI 의 `pr-body-validation.yml` / `git-naming-validation.yml` 과 같은 스크립트이므로 판정이 같다.
+- 같은 명령에서 고정값으로 한 번만 정한 쉘 변수(`S=/경로; … --body-file $S/pr.md`)와 `cd <폴더>` 뒤의 상대경로는 풀어서 읽는다. `U=$(gh pr create …)` 처럼 명령 치환 안에 있는 PR 명령도 검사한다.
 - 본문 출처: `--body-file <파일>`, `--body "<글자 그대로>"`, `--body "$(cat <<'EOF' … EOF)"` 를 읽는다.
-- 본문을 명령에서 확정할 수 없으면 차단한다: `--fill` 계열, 본문 인자 없음, 쉘 변수·명령 치환, 구분자에 따옴표가 없고 본문에 `$`·백틱·역슬래시가 있는 heredoc(`<<EOF`), `--body-file -`, 같은 명령에서 쓰는 본문 파일, 같은 명령이 `cd` 로 작업 디렉터리를 바꾼 뒤의 상대경로 본문 파일. 검사하지 못한 본문으로 PR 을 만들면 이 검사의 목적이 사라지기 때문이다. 차단 메시지는 `--body-file <파일>` 사용과 허용 트레일러 형식을 안내한다.
+- 본문을 명령에서 확정할 수 없으면 차단한다: `--fill` 계열, 본문 인자 없음, 값을 알 수 없는 쉘 변수·명령 치환, 구분자에 따옴표가 없고 본문에 `$`·백틱·역슬래시가 있는 heredoc(`<<EOF`), `--body-file -`, 같은 명령에서 쓰는 본문 파일, 어디로 옮겼는지 알 수 없는 `cd`(없는 폴더, 서브쉘, `pushd`) 뒤의 상대경로 본문 파일. 검사하지 못한 본문으로 PR 을 만들면 이 검사의 목적이 사라지기 때문이다. 차단 메시지는 `--body-file <절대경로>` 예시와 허용 트레일러 형식을 안내한다.
 - 통과: `--web`, `--help`, 본문·제목 인자가 없는 `gh pr edit`, 쉘 변수로 준 제목.
 - `node` 가 없거나 판정 스크립트가 비정상 종료하면 통과시키고 `pr_precheck_node_missing` / `pr_precheck_checker_error` fail-open event 를 남긴다.
 - 차단은 `guard=file-guard`, `category=pr_precheck` 로 기록된다.
@@ -171,7 +174,7 @@ PreToolUse intent가 없거나 current step identity가 다르면 ledger를 추�
 - 차단 대상
   - `git push` 의 `--no-verify` (git 이 받는 약어 `--no-veri` 이상 포함). `git push -n` 은 `--dry-run` 이라 허용
   - `git -c core.hooksPath=…`, `git --config-env=core.hooksPath=…`
-  - `git config core.hooksPath …` 설정·해제. `--get`·`--list` 같은 읽기는 허용
+  - `git config core.hooksPath …` 설정·해제. 값을 적지 않은 조회와 `get`·`--get`·`--list` 는 허용
   - `.git/hooks/`(linked worktree 는 공통 git 디렉터리의 hooks 포함) 파일에 대한 `Edit`·`Write`·`NotebookEdit`, Bash 쓰기 대상(redirect, `rm`, `mv`, `cp`, `tee`, in-place edit)
 - `bash -c "…"` 안의 명령도 검사함
 - 차단은 `guard=file-guard`, `category=local_check_bypass` 로 기록됨
@@ -295,7 +298,7 @@ PR/repo 외부 상태 변경 (`gh pr ...` / `merge_pull_request` / `push_files` 
 
 **역할**:
 
-- payload 의 `agent_id` 로 spawn 때 묶인 pending step 을 찾고, `last_assistant_message` 를 최종 prose 로 삼아 [post-agent-clear.sh](#post-agent-clearsh)와 같은 identity 검사·prose 저장·`step_completed` receipt 기록을 수행한다. 비동기로 실행된 Agent 는 `PostToolUse(completed)` 가 오지 않으므로 이 지점이 유일한 완료 기록이다. foreground Agent 도 여기서 먼저 기록되면 뒤이은 PostToolUse 는 같은 `tool_use_id` receipt 를 보고 중복 기록하지 않는다.
+- payload 의 `agent_id` 로 spawn 때 묶인 pending step 또는 `agent_id` 가 연결된 열린 step 을 찾고, `last_assistant_message` 를 최종 prose 로 삼아 [post-agent-clear.sh](#post-agent-clearsh)와 같은 identity 검사·prose 저장·`step_completed` receipt 기록을 수행한다. 비동기로 실행된 Agent 는 `PostToolUse(completed)` 가 오지 않으므로 이 지점이 유일한 완료 기록이다. foreground Agent 도 여기서 먼저 기록되면 뒤이은 PostToolUse 는 같은 `tool_use_id` receipt 를 보고 중복 기록하지 않는다.
 - `last_assistant_message` 가 없으면 receipt 를 추측하지 않고 PostToolUse 에 맡긴다.
 - `agent_type` 으로 active agent state 를 정리한다. PostToolUse Agent clear 보다 sub-agent 종료 시점에 더 가깝기 때문에 stale state 를 줄이는 보조 안전망이다.
 
