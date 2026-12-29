@@ -238,7 +238,8 @@ class BashPipelineSmokeTests(unittest.TestCase):
             "dcNess 절차와 다르면 dcNess 절차를 따른다",
             "다른 세션의 작업을 이어받을 때도",
             "`/impl-loop`",
-            "`/ux`",
+            "시안을 만들고 고치는 동안에는 skill 을 열지 않는다",
+            "시안을 고른 뒤",
             "하지 말라고 한 범위",
             "사용자 메시지 원문",
         ):

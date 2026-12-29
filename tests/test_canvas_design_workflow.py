@@ -253,6 +253,7 @@ class CanvasDesignWorkflowTests(unittest.TestCase):
         self.assertIn("목업 없이", text)
         self.assertIn("UI 기준:", text)
         self.assertIn("사용자 제공 이미지", text)
+        self.assertIn("대화 중 사용자가 고른 시안", text)
         self.assertIn("기존 확정본", text)
         self.assertIn("impl-routing.md", self.impl)
 
