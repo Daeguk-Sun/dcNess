@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 from tests.claude_stream_stub import write_claude_text_stub
 
@@ -79,6 +80,7 @@ class DirectHeadlessImplTests(unittest.TestCase):
             count=$((count + 1))
             printf '%s' "$count" > "$PROVIDER_COUNT"
             cat > "$PROMPT_CAPTURE"
+            [ -z "${WORKER_EDIT:-}" ] || sh -c "$WORKER_EDIT" >/dev/null
             printf '%s' "$FINAL_REPORT"
             """,
         )
@@ -414,6 +416,75 @@ class DirectHeadlessImplTests(unittest.TestCase):
                 ],
             )
             self.assertEqual(events[-1]["provider"], "claude-headless")
+
+    def _rework_that_edits_a_mockup(
+        self, *, grant: str | None, commit_plan: bool = True
+    ) -> tuple[subprocess.CompletedProcess[str], list[dict]]:
+        """계획에 없던 목업을 고치라는 재작업. grant 는 재작업 전에 메인이 계획에 더하는 경로다."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            primary, worktree = self._fixture(base)
+            plan = worktree / "docs" / "epics" / "issue-1192.md"
+            plan.write_text("### 수정 허용\n- src/\n", encoding="utf-8")
+            _git(worktree, "commit", "-qam", "plan")
+            first = self._launch(
+                primary=primary, project=worktree, base=base,
+                extra_args=("--design-doc", "docs/epics/issue-1192.md"),
+            )
+            self.assertEqual(first.returncode, 0, first.stderr)
+            (run_dir,) = (
+                primary / ".claude/harness-state/.sessions/sid-direct-impl/runs"
+            ).glob("run-*")
+            if grant:
+                with plan.open("a", encoding="utf-8") as handle:
+                    handle.write(f"- {grant}\n")
+                if commit_plan:
+                    _git(worktree, "commit", "-qam", "plan scope")
+            edit = (
+                "mkdir -p src docs/design-variants/screens"
+                " && echo app > src/editor.py"
+                " && echo mock > docs/design-variants/screens/s30.html"
+                " && git add src docs/design-variants && git commit -qm rework"
+            )
+            with mock.patch.dict(os.environ, {"WORKER_EDIT": edit}):
+                rework = self._launch(
+                    primary=primary, project=worktree, base=base, provider=None,
+                    extra_args=("--rework", "--resume-provider", "claude-headless"),
+                    run_id=run_dir.name,
+                )
+            events = [
+                json.loads(line)
+                for line in (run_dir / "ledger.jsonl").read_text(encoding="utf-8").splitlines()
+            ]
+            return rework, events
+
+    def test_rework_outside_the_plan_scope_is_still_blocked_after_the_work(self) -> None:
+        rework, events = self._rework_that_edits_a_mockup(grant=None)
+
+        self.assertEqual(rework.returncode, 1, rework.stderr)
+        self.assertIn("docs/design-variants/screens/s30.html", rework.stderr)
+        self.assertEqual(events[-1]["event"], "blocked")
+        self.assertEqual(events[-1]["category"], "worker_boundary")
+
+    def test_same_rework_completes_after_the_plan_scope_is_corrected(self) -> None:
+        rework, events = self._rework_that_edits_a_mockup(
+            grant="docs/design-variants/screens/s30.html"
+        )
+
+        self.assertEqual(rework.returncode, 0, rework.stderr)
+        self.assertNotIn("blocked", [event["event"] for event in events])
+        self.assertEqual(events[-1]["event"], "step_completed")
+
+    def test_plan_correction_must_be_a_committed_file_path(self) -> None:
+        """폴더 경로나 커밋하지 않은 계획 수정은 문서 쓰기를 열지 않는다."""
+        mockup = "docs/design-variants/screens/s30.html"
+        for grant, commit_plan in (("docs/design-variants/screens/", True), (mockup, False)):
+            with self.subTest(grant=grant, commit_plan=commit_plan):
+                rework, _events = self._rework_that_edits_a_mockup(
+                    grant=grant, commit_plan=commit_plan
+                )
+                self.assertEqual(rework.returncode, 1, rework.stderr)
+                self.assertIn("category=boundary_violation", rework.stderr)
 
     def test_direct_pre_mutation_failure_falls_back_and_reports_actual_provider(
         self,

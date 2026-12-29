@@ -40,7 +40,7 @@
 
 ## 격리 holistic `impl-validator`
 
-리뷰 지적을 고칠 때는 [수정 중간 단계의 테스트 범위](../../docs/plugin/agents/_shared/rerun-judgment.md#수정-중간-단계의-테스트-범위)에 따라 검사합니다. 첫 리뷰와 재리뷰 모두 [요청하기 전에 근거를 갖춥니다](../../docs/plugin/agents/_shared/rerun-judgment.md#리뷰를-요청하기-전에-갖출-근거). 재리뷰를 요청할 때는 이번 수정의 판단 맥락으로 검사 범위와 근거, 실행한 명령과 종료 코드를 함께 넘깁니다. 같은 변경분과 검사 조건에서 구현 담당자가 이미 실행한 검사는 그 결과를 넘깁니다. 완료 조건을 완화하거나 예외를 더해야 지적이 풀리면 [고치기 전에 사용자에게 확인합니다](../../docs/plugin/agents/_shared/rerun-judgment.md#완료-조건을-바꿔야-지적이-풀릴-때).
+리뷰 지적을 고칠 때는 [수정 중간 단계의 테스트 범위](../../docs/plugin/agents/_shared/rerun-judgment.md#수정-중간-단계의-테스트-범위)에 따라 검사합니다. 구현 작업자에게 맡기기 전에는 [지시할 파일이 작업자의 수정 범위 안인지 대조하고, 밖이면 계획이나 담당을 먼저 바로잡습니다](../../docs/plugin/agents/_shared/rerun-judgment.md#재작업을-맡기기-전에-확인할-수정-범위). 첫 리뷰와 재리뷰 모두 [요청하기 전에 근거를 갖춥니다](../../docs/plugin/agents/_shared/rerun-judgment.md#리뷰를-요청하기-전에-갖출-근거). 재리뷰를 요청할 때는 이번 수정의 판단 맥락으로 검사 범위와 근거, 실행한 명령과 종료 코드를 함께 넘깁니다. 같은 변경분과 검사 조건에서 구현 담당자가 이미 실행한 검사는 그 결과를 넘깁니다. 완료 조건을 완화하거나 예외를 더해야 지적이 풀리면 [고치기 전에 사용자에게 확인합니다](../../docs/plugin/agents/_shared/rerun-judgment.md#완료-조건을-바꿔야-지적이-풀릴-때).
 
 1. 검토 대상이 commit이면 commit id와 변경 파일 목록을 전달한다. uncommitted diff일 때만 diff 파일을 사용한다.
 2. [`agent-prompt-slots.md`](../../docs/plugin/templates/agent-prompt-slots.md)를 이 호출 직전에 읽는다.
