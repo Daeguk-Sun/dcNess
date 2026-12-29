@@ -80,7 +80,7 @@ feature worktree 상태를 이미 확정했으면 이 snapshot을 다시 `ls`/`f
 그린다. worktree/default-branch 정합은 chain이 mutation 전에 검증한다.
 
 1. `stories.md`의 parent epic/story issue pointer를 확인한다.
-2. 대상 issue 본문을 한 번 읽어 target GitHub issue AC snapshot을 보관한다. 진행 중 재조회하지 않는다.
+2. 대상 issue 본문을 한 번 읽어 target GitHub issue AC snapshot을 보관한다. 구현 중에는 재조회하지 않는다.
 3. AC가 없거나 검증 주체가 없으면 close 때 현행 typed AC로 갱신한다. 의미를 임의 추론해 체크하거나 재분류하지 않는다.
 4. task가 이미 머지됐는지만 `git log --grep <task-slug>`로 확인한다.
 
