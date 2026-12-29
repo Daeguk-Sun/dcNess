@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import subprocess
 import unittest
@@ -31,7 +32,7 @@ def _env() -> dict[str, str]:
     return env
 
 
-class PrePushLocalChecksTests(unittest.TestCase):
+class PrePushFixture(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = TemporaryDirectory()
         self.root = Path(self._tmp.name) / "project"
@@ -75,7 +76,7 @@ class PrePushLocalChecksTests(unittest.TestCase):
         )
         wrapper.chmod(0o755)
         (self.root / "vendor").mkdir()
-        (self.root / "app").mkdir()
+        (self.root / "app").mkdir(exist_ok=True)
         (self.root / "code").write_text("original")
         (self.root / "settings.gradle.kts").write_text(settings)
         (self.root / ".gradle").mkdir()
@@ -94,6 +95,8 @@ class PrePushLocalChecksTests(unittest.TestCase):
     def _counts(self) -> list[str]:
         return (self.root / "app/build/reports/tasks").read_text().splitlines()
 
+
+class PrePushLocalChecksTests(PrePushFixture):
     def test_finish_and_push_run_the_installed_suite_once(self) -> None:
         refs = self._candidate()
         self._finish()
@@ -303,6 +306,245 @@ class PrePushLocalChecksTests(unittest.TestCase):
         result = self._push()
 
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class DocsOnlyPushTests(PrePushFixture):
+    """`docs/` 아래 문서만 바뀐 push 는 로컬 검사를 건너뛴다. 확실하지 않으면 모두 검사한다."""
+
+    SKIPPED = "문서만 바뀌어"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._script(f'touch "{self.root.parent}/ran"\nexit 3\n')
+        self._write("app/Main.kt", "".join(f"val line{i} = {i}\n" for i in range(20)))
+        self._write("docs/prd.md", "기획\n")
+        # 검사가 실패하면 훅이 남기는 기록이 다음 커밋에 섞이지 않게 한다.
+        exclude = self.root / ".git/info/exclude"
+        exclude.parent.mkdir(exist_ok=True)
+        exclude.write_text(".claude/\n")
+        self._git("symbolic-ref", "HEAD", "refs/heads/main")
+        self._commit("base")
+        self._git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self._git("checkout", "-qb", "feature/local_checks")
+
+    def _git(self, *args: str) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            cwd=self.root, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    def _write(self, name: str, text: str = "변경\n") -> None:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def _commit(self, message: str = "change") -> str:
+        self._git("add", "-A")
+        self._git("commit", "-qm", message)
+        return self._git("rev-parse", "HEAD")
+
+    def _update(self, sha: str, branch: str = "feature/local_checks") -> str:
+        return f"refs/heads/{branch} {sha} refs/heads/{branch} {ZERO}\n"
+
+    def _assert_skipped(self, refs: str) -> None:
+        result = self._push(refs)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(self.SKIPPED, result.stderr)
+        self.assertFalse((self.root.parent / "ran").exists())
+
+    def _assert_checked(self, refs: str) -> None:
+        ran = self.root.parent / "ran"
+        ran.unlink(missing_ok=True)
+        result = self._push(refs)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertNotIn(self.SKIPPED, result.stderr)
+        self.assertTrue(ran.exists())
+
+    def test_real_push_of_docs_only_branch_skips_checks(self) -> None:
+        remote = self.root.parent / "remote.git"
+        subprocess.run(["git", "init", "--bare", "-q", str(remote)], check=True)
+        self._git("remote", "add", "origin", str(remote))
+        self._git("push", "-q", "origin", "main")
+        hook = self.root / ".git/hooks/pre-push"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_bytes(PRE_PUSH.read_bytes())
+        hook.chmod(0o755)
+        self._write("docs/prd.md")
+        head = self._commit()
+
+        pushed = subprocess.run(
+            ["git", "push", "origin", "HEAD"],
+            cwd=self.root, env=_env(), capture_output=True, text=True, timeout=30,
+        )
+
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+        self.assertIn(self.SKIPPED, pushed.stderr)
+        self.assertFalse((self.root.parent / "ran").exists())
+        self.assertIn(head, self._git("ls-remote", "origin", "refs/heads/feature/local_checks"))
+
+    def test_unusual_document_paths_are_still_documents(self) -> None:
+        for name in ("docs/기획 문서.md", "docs/줄\n바꿈.md", "docs/epics/epic-01/stories.md"):
+            self._write(name)
+        self._assert_skipped(self._update(self._commit()))
+
+    def test_non_document_change_runs_checks(self) -> None:
+        base = self._git("rev-parse", "HEAD")
+        for name in (
+            "app/Main.kt", "settings.gradle", "README.md", "docs-tool/a.md", "app/docs/a.md",
+            "docs/design-variants/home.html", "x\ndocs/a.md", "한글 코드.kt",
+        ):
+            with self.subTest(name=name):
+                self._git("reset", "-q", "--hard", base)
+                self._write("docs/prd.md")
+                self._write(name)
+                self._assert_checked(self._update(self._commit()))
+
+    def test_code_only_change_in_an_earlier_commit_runs_checks(self) -> None:
+        self._write("app/Main.kt")
+        self._commit()
+        self._git("update-ref", "refs/remotes/origin/feature/local_checks", "HEAD")
+        self._write("docs/prd.md")
+        self._assert_checked(self._update(self._commit()))
+
+    def test_merging_main_with_code_changes_still_skips(self) -> None:
+        self._write("docs/prd.md")
+        self._commit()
+        self._git("checkout", "-q", "main")
+        self._write("app/Main.kt")
+        self._git("update-ref", "refs/remotes/origin/main", self._commit("main code"))
+        self._git("checkout", "-q", "feature/local_checks")
+        self._git("merge", "-q", "--no-edit", "origin/main")
+        self._assert_skipped(self._update(self._git("rev-parse", "HEAD")))
+
+    def test_moving_or_deleting_code_runs_checks(self) -> None:
+        base = self._git("rev-parse", "HEAD")
+        self._git("config", "diff.renames", "copies")
+        for args in (("mv", "app/Main.kt", "docs/Main.kt"), ("rm", "-q", "app/Main.kt")):
+            with self.subTest(args=args):
+                self._git("reset", "-q", "--hard", base)
+                self._git(*args)
+                self._write("docs/prd.md")
+                self._assert_checked(self._update(self._commit()))
+
+    def test_moving_mockup_to_documents_runs_checks(self) -> None:
+        self._write("docs/design-variants/home.html", "<p>home</p>\n" * 20)
+        self._git("update-ref", "refs/remotes/origin/main", self._commit())
+        self._git("mv", "docs/design-variants/home.html", "docs/home.html")
+        self._assert_checked(self._update(self._commit()))
+
+    def test_unknown_changes_run_checks(self) -> None:
+        base = self._git("rev-parse", "HEAD")
+        with self.subTest("바뀐 파일 없음"):
+            self._assert_checked(self._update(base))
+        self._write("docs/prd.md")
+        first = self._commit()
+        self._write("docs/prd.md", "한 번 더\n")
+        second = self._commit()
+        with self.subTest("서로 다른 커밋"):
+            self._assert_checked(self._update(first, "feature/first") + self._update(second))
+        with self.subTest("공통 조상 없음"):
+            orphan = self._git("commit-tree", f"{second}^{{tree}}", "-m", "orphan")
+            self._assert_checked(self._update(orphan))
+        with self.subTest("공통 조상 여러 개"):
+            tree = f"{second}^{{tree}}"
+            other = self._git("commit-tree", f"{base}^{{tree}}", "-p", base, "-m", "other")
+            main = self._git("commit-tree", tree, "-p", other, "-p", first, "-m", "main merge")
+            self._git("update-ref", "refs/remotes/origin/main", main)
+            self._write("docs/prd.md", "마지막\n")
+            final = self._commit()
+            merged = self._git("commit-tree", f"{final}^{{tree}}", "-p", first, "-p", other, "-m", "merge")
+            self.assertEqual(len(self._git("merge-base", "--all", main, merged).split()), 2)
+            self._assert_checked(self._update(merged))
+            self._git("update-ref", "refs/remotes/origin/main", base)
+        with self.subTest("origin/main 없음"):
+            self._git("update-ref", "-d", "refs/remotes/origin/main")
+            self._git("branch", "origin/main", base)
+            self._assert_checked(self._update(second))
+            # Git 은 전체 이름을 받아도 같은 이름의 태그와 브랜치까지 찾는다.
+            for kind in ("tags", "heads"):
+                name = f"refs/{kind}/refs/remotes/origin/main"
+                self._git("update-ref", name, base)
+                self._assert_checked(self._update(second))
+                self._git("update-ref", "-d", name)
+
+    def test_shallow_history_runs_checks(self) -> None:
+        # main 의 코드 변경을 되돌린 커밋의 부모가 잘리면 더 오래된 공통 조상만 보인다.
+        base = self._git("rev-parse", "HEAD")
+        self._write("docs/prd.md")
+        documents = self._commit()
+        self._git("checkout", "-q", "main")
+        self._write("app/Main.kt")
+        main = self._commit("main code")
+        self._git("update-ref", "refs/remotes/origin/main", main)
+        reverted = self._git("commit-tree", f"{documents}^{{tree}}", "-p", main, "-m", "revert code")
+        head = self._git("commit-tree", f"{documents}^{{tree}}", "-p", documents, "-p", reverted, "-m", "merge")
+        self._git("reset", "-q", "--hard", head)
+        self._assert_checked(self._update(head))
+        (self.root / ".git/shallow").write_text(reverted + "\n")
+        self.assertEqual(self._git("merge-base", "--all", main, head), base)
+        self._assert_checked(self._update(head))
+
+    def test_locally_replaced_history_does_not_hide_code(self) -> None:
+        base = self._git("rev-parse", "HEAD")
+        self._write("app/Main.kt")
+        code = self._commit("code")
+        self._write("docs/prd.md")
+        head = self._commit()
+        refs = self._update(head)
+        # origin/main 이 code 를 이미 포함한 것처럼 로컬에서만 부모를 바꾼다.
+        main = self._git("commit-tree", f"{base}^{{tree}}", "-p", base, "-m", "main")
+        self._git("update-ref", "refs/remotes/origin/main", main)
+        with self.subTest("replace"):
+            self._git("replace", "--graft", main, code)
+            self.assertEqual(self._git("merge-base", main, head), code)
+            self._assert_checked(refs)
+            self._git("replace", "-d", main)
+        with self.subTest("grafts"):
+            (self.root / ".git/info").mkdir(exist_ok=True)
+            (self.root / ".git/info/grafts").write_text(f"{main} {code}\n")
+            self.assertEqual(self._git("merge-base", main, head), code)
+            self._assert_checked(refs)
+
+    def test_same_commit_to_several_branches_and_deletion_skip(self) -> None:
+        self._write("docs/prd.md")
+        head = self._commit()
+        self._assert_skipped(
+            self._update(head) + f"(delete) {ZERO} refs/heads/feature/old {head}\n"
+            + self._update(head, "feature/second")
+        )
+
+    def test_failed_comparison_runs_checks(self) -> None:
+        self._write("docs/prd.md")
+        refs = self._update(self._commit())
+        fake = self.root.parent / "bin"
+        fake.mkdir()
+        wrapper = fake / "git"
+        wrapper.write_text(
+            '#!/bin/sh\ncase "$1" in diff*) printf "docs/prd.md\\0"; exit 128 ;; esac\n'
+            f'exec "{shutil.which("git")}" "$@"\n'
+        )
+        wrapper.chmod(0o755)
+        path = f"{fake}{os.pathsep}{os.environ['PATH']}"
+        with unittest.mock.patch.dict(os.environ, {"PATH": path}):
+            self._assert_checked(refs)
+
+    def test_main_push_and_branch_name_are_still_blocked(self) -> None:
+        self._write("docs/prd.md")
+        head = self._commit()
+        for branch, message in (("main", "main 직접 push 금지"), ("Bad_Name", "브랜치명 형식 위반")):
+            with self.subTest(branch=branch):
+                result = self._push(self._update(head, branch))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(message, result.stderr)
+
+    def test_code_change_consumes_the_finish_result_once(self) -> None:
+        refs = self._candidate()
+        self._finish()
+        for runs in (1, 2):
+            result = self._push(refs)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn(self.SKIPPED, result.stderr)
+            self.assertEqual(self._counts(), TASKS * runs)
 
 
 if __name__ == "__main__":
