@@ -211,6 +211,13 @@ class SecretLogRedactionTests(unittest.TestCase):
         self.assertIn("BUILD-OK", "\n".join(run["logs"].values()))
         self.assertEqual(run["config"], PROPERTIES)
 
+    def test_worker_prompt_always_forbids_printing_secret_files(self) -> None:
+        for wrapper in ("dcness-codex-worker", "dcness-claude-worker"):
+            with self.subTest(wrapper=wrapper):
+                prompt = self._run(wrapper)["prompt"]
+                self.assertNotIn("비밀", prompt.split("BEGIN CALLER PROMPT")[1])
+                self.assertIn("비밀값이 들 수 있는 설정 파일의 내용은 출력하지 않는다", prompt)
+
     def test_only_secret_entries_of_untracked_config_are_collected(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
