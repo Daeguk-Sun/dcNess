@@ -371,6 +371,14 @@ git hook 차단도 같은 receipt 체계를 쓰되, 기록은 `is-active` 또는
 - push 대상 브랜치명이 git-spec 을 어기면 차단
 - 저장소 루트에 `.dcness/lint-build-test.sh`가 있으면 push 직전에 확인합니다. 마감 때 `harness/local_checks.py finish`로 실행해 통과했고 커밋과 검사 입력이 같으면 그 결과를 한 번 사용합니다. 기록이 없거나 입력이 달라졌으면 다시 실행하며 실패하면 차단합니다. 브랜치 삭제만 하는 push 는 실행하지 않음. 비공개 저장소에서 `/init-dcness` 가 lint-build-test workflow 대신 설치함 ([`init-dcness.md`](init-dcness.md#lint-build-testyml))
 
+`docs/` 아래 문서만 바뀐 push는 이유를 한 줄로 알리고 로컬 lint·빌드·테스트를 건너뜁니다. 원격의 같은 브랜치가 아니라 `origin/main`과의 공통 조상부터 push할 커밋까지 바뀐 파일을 확인합니다. main 직접 push 차단과 브랜치명 검사는 그대로 적용합니다. 다음 경우에는 건너뛰지 않습니다.
+
+- `docs/` 밖의 파일이나 `docs/design-variants/`의 목업이 하나라도 바뀜. 코드 파일을 지우거나 `docs/`로 옮긴 경우도 포함
+- 바뀐 파일이 없음
+- `origin/main`이 없거나, 공통 조상이 없거나 여러 개이거나, 비교 명령이 실패함
+- 일부 이력만 받은 저장소(shallow clone)라 공통 조상을 확실히 알 수 없음
+- 서로 다른 커밋을 한 번에 push함
+
 마감 담당자가 기본 Android 스크립트의 입력 범위를 확인해 `finish --project-inputs`로 실행한 경우만 성공 기록을 재사용합니다. 저장소 밖의 별도 설정을 읽거나 빌드 출력 경로에 입력이 섞여 있으면 옵션 없이 실행해 push 때 다시 검사합니다. 작업 파일과 환경변수 외에 `GRADLE_USER_HOME` 또는 기본 `~/.gradle`의 사용자 설정과 초기화 스크립트도 비교합니다. Gradle이나 JVM 실행 옵션으로 설정 경로가 달라질 수 있으면 다시 검사합니다. Gradle이 검사 중에 갱신하는 디렉터리도 검사 종료 시점부터 push까지 비교합니다. Git이 추적하지 않는 하네스 실행 기록은 제외합니다. 명령을 직접 편집했거나 입력을 확인할 수 없으면 push 전에 다시 실행합니다.
 
 **차단**: main push, 브랜치명 위반, 로컬 lint-build-test 실패 시 push 실패.
