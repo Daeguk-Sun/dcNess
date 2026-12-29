@@ -151,7 +151,7 @@ flowchart TD
 | `session_state_cli_finalize.py` | 455 | 1 | `agent_names`, `design_run_records`, `ledger`, `report_conclusion`, `run_review`, `session_state`, `signal_io` |
 | `session_state_cli_wave.py` | 331 | 1 | `merge_lock`, `parallel_wave`, `session_state`, `wave_board` |
 | `story_runner.py` | 562 | 2 | `parallel_wave`, `prev_tasks`, `provider_failure_cache` |
-| `local_checks.py` | 161 | 0 | - |
+| `local_checks.py` | 199 | 0 | - |
 | `secret_redaction.py` | 294 | 1 | - |
 | `ci_workflows.py` | 266 | 1 | - |
 | `codex_sandbox_permission.py` | 675 | 0 | `report_conclusion`, `secret_redaction`, `session_state` |

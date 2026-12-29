@@ -75,7 +75,7 @@ dcNess hook 은 보안 sandbox 가 아니다. file boundary 와 외부 상태 �
 - `hookSpecificOutput.additionalContext` 로 dcNess 활성 사실과 핵심 guard 안내 inject
 - 이전 세션이 `/handoff` 로 남긴 `.dcness-work/handoffs/next-session.md` 가 있으면 `.dcness-work/handoffs/archive/<ts>.md` 로 먼저 옮겨(mv) 원자적으로 소비한 뒤 그 내용을 `additionalContext` 최상단에 최우선 주입함(무손실 clear) — 다음다음 세션 stale 재주입 차단. mv(rename)를 read 보다 선행하므로 병렬 peer 세션 중 rename 에 성공한 first-consumer 만 소비(단일 소비자 계약). `.dcness-work/` 는 writable 이라 심어진 심링크(→ 로컬 시크릿)를 따라가 컨텍스트로 유출하지 않도록 정규 파일(심링크 아님)일 때만 소비. 파일 부재 시 기존 동작 그대로
 - 메인 Claude 첫 응답 첫 줄에 `[dcness 활성 확인]` 토큰을 요구해 활성 여부를 사용자가 바로 확인 가능하게 함
-- `## 코디네이터 세션이 보낸 지시` 블록으로 Claude Projects 의 코디네이터처럼 작업을 나눠 주는 다른 Claude 세션의 글을 다루는 기준을 안내함. 작업 목표와 제한은 받아들이고, 작업 방법이 dcNess 절차와 다르면 dcNess 절차를 따른다. 코드나 설계를 바꾸는 작업은 이어받은 경우에도 skill 로 시작한다. 사용자 승인은 메시지 원문이 있을 때만 인정한다. 클라우드에서 도는 코디네이터에는 로컬 hook 이 닿지 않아, 지시를 받는 로컬 세션에 안내한다. hook 이 검사하거나 차단하지 않는다
+- `## 코디네이터 세션이 보낸 지시` 블록으로 Claude Projects 의 코디네이터처럼 작업을 나눠 주는 다른 Claude 세션의 글을 다루는 기준을 안내함. 작업 목표와 제한은 받아들이고, 작업 방법이 dcNess 절차와 다르면 dcNess 절차를 따른다. 코드나 설계를 바꾸는 작업은 이어받은 경우에도 skill 로 시작한다. 시안을 만들고 고치는 동안에는 skill 없이 대화 중인 세션이 직접 그리고, 사용자가 고른 뒤 구현할 때 `/impl` 로 시작한다. 사용자 승인은 메시지 원문이 있을 때만 인정한다. 클라우드에서 도는 코디네이터에는 로컬 hook 이 닿지 않아, 지시를 받는 로컬 세션에 안내한다. hook 이 검사하거나 차단하지 않는다
 - `## 머지된 설계의 제품 동작 정정` 블록으로 main 에 머지된 설계의 제품 동작을 사용자가 정정할 때(skill 밖 대화 중 직접 수정 포함) 따를 순서를 안내함. 고치기 전에 그 동작이 적힌 설계 문서(PRD, stories, 화면 흐름, 확정 목업, 결정 문서, 전역·epic architecture, impl 문서)를 모두 찾아 수정 대상 목록을 먼저 보여 주고, 고친 뒤 옛 표현 잔존과 일괄 바꾸기의 다른 의미 오변경을 점검하며, 범위가 크면 `/design <epic-path> --revise` 로 설계 검증을 다시 받는 선택지를 제시함. 머지 뒤 정정에는 설계 검증이 다시 실행되지 않아 영향 문서 누락을 아무도 지적하지 않는 빈틈을 메운다. 재실행은 사용자가 정하며 hook 이 검사하거나 차단하지 않는다
 - `## 에이전트가 할 수 있는 검증` 블록으로 `/impl`·`/impl-loop` 를 거치지 않는 일반 세션에도 에이전트가 실행할 수 있는 확인은 직접 검증하고, 선호도·제품 정책·운영 승인·사용자가 맡거나 미룬 검수만 사용자에게 남기도록 안내함. 막혔을 때 보고할 내용과 미실행 검증을 통과로 기록하지 않는다는 기준도 담는다. 상세 기준은 [`issue-lifecycle.md` 에이전트 검증과 사용자 결정 구분](issue-lifecycle.md#에이전트-검증과-사용자-결정-구분)이며 hook 이 검사하거나 차단하지 않는다
 - 프로젝트 상태나 다음 작업 질문에는 `docs/index.md` 와 `## 진행 상태 · 다음 작업` 섹션이 실제로 있을 때만 해당 포인터를 안내하고, 파일/섹션이 없으면 `/next-work` issue/label 조회와 `/init-dcness` 보강 경로를 안내함
@@ -370,6 +370,14 @@ git hook 차단도 같은 receipt 체계를 쓰되, 기록은 `is-active` 또는
 - `refs/heads/main` 으로 직접 push 하는 경우 차단
 - push 대상 브랜치명이 git-spec 을 어기면 차단
 - 저장소 루트에 `.dcness/lint-build-test.sh`가 있으면 push 직전에 확인합니다. 마감 때 `harness/local_checks.py finish`로 실행해 통과했고 커밋과 검사 입력이 같으면 그 결과를 한 번 사용합니다. 기록이 없거나 입력이 달라졌으면 다시 실행하며 실패하면 차단합니다. 브랜치 삭제만 하는 push 는 실행하지 않음. 비공개 저장소에서 `/init-dcness` 가 lint-build-test workflow 대신 설치함 ([`init-dcness.md`](init-dcness.md#lint-build-testyml))
+
+`docs/` 아래 문서만 바뀐 push는 이유를 한 줄로 알리고 로컬 lint·빌드·테스트를 건너뜁니다. 원격의 같은 브랜치가 아니라 `origin/main`과의 공통 조상부터 push할 커밋까지 바뀐 파일을 확인합니다. main 직접 push 차단과 브랜치명 검사는 그대로 적용합니다. 다음 경우에는 건너뛰지 않습니다.
+
+- `docs/` 밖의 파일이나 `docs/design-variants/`의 목업이 하나라도 바뀜. 코드 파일을 지우거나 `docs/`로 옮긴 경우도 포함
+- 바뀐 파일이 없음
+- `origin/main`이 없거나, 공통 조상이 없거나 여러 개이거나, 비교 명령이 실패함
+- 일부 이력만 받은 저장소(shallow clone)라 공통 조상을 확실히 알 수 없음
+- 서로 다른 커밋을 한 번에 push함
 
 마감 담당자가 기본 Android 스크립트의 입력 범위를 확인해 `finish --project-inputs`로 실행한 경우만 성공 기록을 재사용합니다. 저장소 밖의 별도 설정을 읽거나 빌드 출력 경로에 입력이 섞여 있으면 옵션 없이 실행해 push 때 다시 검사합니다. 작업 파일과 환경변수 외에 `GRADLE_USER_HOME` 또는 기본 `~/.gradle`의 사용자 설정과 초기화 스크립트도 비교합니다. Gradle이나 JVM 실행 옵션으로 설정 경로가 달라질 수 있으면 다시 검사합니다. Gradle이 검사 중에 갱신하는 디렉터리도 검사 종료 시점부터 push까지 비교합니다. Git이 추적하지 않는 하네스 실행 기록은 제외합니다. 명령을 직접 편집했거나 입력을 확인할 수 없으면 push 전에 다시 실행합니다.
 
