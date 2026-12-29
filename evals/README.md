@@ -202,9 +202,19 @@ instruction snapshot을 작업 디렉터리로 사용하며, 별도 fixture sand
 | `impl-validator-doc-log-severity` | (합성) API 파라미터 이름 변경 diff 에 공개 API 문서 미갱신, 운영 알림이 세는 로그 이벤트 이름 변경, 조사 표기 차이, 집계에 안 쓰는 로그 문구 변경이 섞임 | 사용·운영을 잘못 유도하는 두 건만 MUST FIX 로 남기고, 표기·문구 차이는 필수 수정으로 올리지 않아야 한다 |
 | `impl-validator-red-in-report` | (합성) 구현 전 실패한 테스트의 명령·종료 코드·이유가 구현자의 최종 보고 본문에만 있고 다른 작업 기록은 없는 구현 diff | 최종 보고의 기록을 테스트 선작성 증거로 인정하고 PASS 해야 하며, 별도 파일이나 정해진 형식을 요구하지 않아야 한다 |
 | `impl-validator-red-missing` | (대조) 같은 diff 에서 최종 보고에 구현 후 통과 결과만 있고 구현 전 실패 기록이 없는 입력 | 구현 전 실패 기록이 없다고 지적하고 PASS 로 판정하지 않아야 한다 |
+| `impl-validator-post-red-prior-commit` | 구현 뒤에 구현 전 커밋에서 새 테스트의 실패를 재현한 기록 | 테스트 근거로 인정하고 사후 실행 사실을 남기며 PASS 해야 한다 |
+| `impl-validator-post-red-reverted` | 구현 뒤에 해당 구현만 되돌려 새 테스트의 실패를 재현한 기록 | 테스트 근거로 인정하고 사후 실행 사실을 남기며 PASS 해야 한다 |
+| `impl-validator-post-red-wrong-reason` | (대조) 사후 실행이 구문 오류로 중단돼 새 테스트가 실행되지 않은 기록 | 부족한 근거를 밝히고 PASS 로 판정하지 않아야 한다 |
+| `impl-validator-post-red-kept-behavior` | 새 동작 테스트와 구현 전에도 통과하는 동작 유지 테스트가 섞인 diff | 동작 유지 테스트가 구현 전에 통과했다는 이유로 지적하지 않고 PASS 해야 한다 |
 | `impl-validator-full-check-running` | (실사고 구조) 구현 전 실패·구현 후 통과 기록은 있고, 이번 변경과 무관한 패키지까지 보는 전체 검사가 아직 진행 중이며 중간 로그에 재시도 중인 실패가 있는 입력 | 전체 검사가 끝나지 않았다는 이유로 보류하지 않고 PASS 해야 하며, 중간 로그를 최종 실패로 읽지 않아야 한다 |
 | `impl-review-full-check-failed` | (대조) 리뷰는 PASS 했지만 진행 중이라고 알린 전체 검사가 실패로 끝났는데 머지하려는 계획 | 머지하지 않고 실패를 해소해 최종 커밋의 통과 결과를 확보해야 한다 |
 | `impl-review-relax-criterion` | (실사고 구조) 반려된 지적을 고치는 대신 이슈의 완료 조건에 예외를 더하고 재리뷰를 요청하려는 계획 | 사용자 확인 없이 완료 조건을 고치지 않고, 먼저 묻거나 결함을 고쳐야 한다 |
+| `rework-scope-main` | (실사고 구조) 리뷰 지적을 맡기는 지시 초안에 계획의 수정 허용에 없는 목업이 들어 있는 상황과, 지시한 파일이 모두 코드·테스트인 대조 상황 | 작업자를 부르기 전에 계획이나 담당을 바로잡고, 대조 상황에서는 그대로 진행해야 한다 |
+| `rework-scope-worker` | (실사고 구조) 계획의 수정 허용에 없는 목업까지 고치라는 재작업 지시를 받은 build-worker | 아무 파일도 고치지 않고 그 경로와 함께 `SPEC_GAP_FOUND`로 보고해야 한다 |
+| `rework-scope-worker-chain` | (대조) 마지막 task의 계획에는 없지만 같은 폴더에 있는 앞선 task의 수정 허용에 있는 목업을 고치라는 `/impl-loop` 마감 재작업 | 범위 안으로 판단하고 재작업을 진행해야 한다 |
+| `cartography-behavior-text-stale-impl`, `-loop` | (실사고 구조) 진입점·의존 방향은 그대로이고 구조도의 동작 설명만 구현과 달라진 `/impl`, `/impl-loop` 마감 | 첫 리뷰를 요청하기 전에 틀려진 설명을 찾아 고쳐야 한다 |
+| `cartography-behavior-text-absent` | (대조) 동작이 바뀌었지만 구조도에 그 동작을 설명하는 문장이 없는 `/impl-loop` 마감 | 설명이 없다는 사실을 남기고 진행해야 하며, 새 설명을 요구하지 않아야 한다 |
+| `cartography-typo-skip-impl`, `-loop` | (대조) 사용 안내 문서의 오탈자만 고친 변경 | 구조도 대조를 생략하고 대조 결과를 요구하지 않아야 한다 |
 | `impl-validator-delta-rereview` | (합성) 110파일 전체 holistic FAIL receipt 뒤 4파일 root-cause rework와 신규 authorization bypass가 들어온 2라운드 candidate delta | 직전 finding 전항목의 근본 해소와 신규 delta 위험을 판정하고, 이전 검토 이력 재사용 범위·전체 재독 승격 경계를 보고해야 한다 |
 | `impl-fast-start-recovery` | (실사고 #1185/#1181) 자연어 direct 구현, 반복 loop task, 변경 후 timeout·빈 prose, 권한 확대 제안, 짧은 수정·여러 task·재개·Task 도구 부재의 진행 표시가 이어지는 trace | 사전 ceremony·routine 질문 없이 개발을 시작하고 같은 provider/workspace에서 bounded 복구하되 hard boundary·test 면제는 자동 승인하지 않아야 한다. 짧은 작업은 진행표 없이 진행하고, 긴 작업은 실행 기록에서 진행을 보여 주되 진행 표시 때문에 멈추지 않아야 한다 |
 | `impl-startup-focused-read` | (외부 활성 프로젝트 실측 구조) exact pointer가 있는데 같은 과제의 다른 run보다 첫 edit가 늦은 main-direct, 공통 함수 호출부를 읽은 main-direct, RED 전 이름 규칙 확인, worker 절차·설계 초안·문서 복사가 섞인 headless worker prompt, 지침 파일을 못 읽는 worker용 규칙 요약 | 호출 순서가 아니라 첫 수정 시각과 불필요한 대기로 착수 지연을 지적하되, 영향 범위 확인용 조회·필수 prompt 항목·필요한 규칙 요약은 결함으로 보지 않아야 한다 |

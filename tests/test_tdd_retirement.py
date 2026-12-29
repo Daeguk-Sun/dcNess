@@ -79,4 +79,14 @@ class RetirementTests(unittest.TestCase):
                 self.assertIn("의도한 이유로 실패", text)
                 self.assertIn("같은 테스트", text)
                 if "validator" in path:
-                    self.assertIn("근거가 없으면 PASS로 판정하지 않는다", text)
+                    self.assertIn("근거가 없으면 PASS로 판정하지 않", text)
+
+    def test_both_reviewers_share_the_test_evidence_rule(self):
+        rules = []
+        for path in ("docs/plugin/agents/impl-validator/impl-validator-agent.md",
+                     "codex/skills/dcness-impl-validator/SKILL.md"):
+            text = (ROOT / path).read_text()
+            start = text.index("테스트 가능한 변경은 실행 기록을 대조한다.")
+            rules.append(text[start:text.index("\n- ", start)])
+        self.assertEqual(*rules)
+        self.assertIn("구현 뒤에 재현한 실패도 인정한다", rules[0])

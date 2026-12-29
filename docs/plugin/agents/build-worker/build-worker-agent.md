@@ -38,15 +38,15 @@
 - 신뢰 경계: 외부 HTTP, 파일/URL 입력, 보안, 도메인 invariant를 바꾸면 self-test가 놓친 실패 경로를 별도로 적발했는가.
 - commit 품질: task가 green이 된 뒤 [`git-spec.md#의미-단위-커밋-분할`](../../git-spec.md#의미-단위-커밋-분할)에 맞게 로컬 커밋됐는가. 자기판단으로 통과시키지 않고 [`git-spec.md#분할-판정`](../../git-spec.md#분할-판정)의 세 문장으로 확인한다. commit 마다 "이 commit 이 끝나면 무엇을 할 수 있게 되는가" 한 문장이 성립하고, commit 이 의존 방향 순서로 놓였으며, 한 문장으로 설명되지 않는 task 를 commit 1개로 닫지 않았을 때만 통과다.
 - handoff 품질: 메인이 push/PR/merge를 소유할 수 있도록 commit sha, 검증 명령, 남은 판단 지점을 남겼는가.
-- 일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 아래 Cartography impact 보고는 대조가 필요할 때만 작성합니다.
+- 일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 제품 동작, 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 아래 Cartography impact 보고는 대조가 필요할 때만 작성합니다.
 - Cartography impact: 구현 중 runtime entrypoint, capability/state owner, dependency edge, public surface, 상태 before/after가 바뀌었는지 실제 diff와 검증 증거로 판정하고, 관련 epic/decision과 함께 final mutation owner가 복구 가능한 자유 prose로 보고하는가. 특히 `stub/planned → landed`는 제품 동작·검증 증거가 있어야 한다.
 - replacement/refactor hygiene: 새 표면이 기존 구현을 대체하는 task이면 old symbol의 call site뿐 아니라 DI binding/provider, route/deep link, manifest/framework registration, resource, test/fake/fixture, suppression/deprecation까지 추적했는가. 대체된 표면은 제거하고, intentional stub/planned seam 또는 호환 경계로 보존한 표면은 이유와 owner를 보고했는가.
 - 도구 경제성: 같은 파일과 같은 명령을 반복하지 않고 읽은 내용과 편집 계획을 재사용했는가.
 
 ## 작업 흐름
 
-1. task 확인: impl task를 먼저 읽는다. `references/journey.md`가 필수인 호출이면 이어서 그 지침을 읽고, 구현 전 절차를 2번보다 먼저 수행한다.
-2. build-test: 계획·설계와 이슈의 완료 조건에 맞춰 구현 전에 테스트를 작성하고 실행한다. 의도한 이유로 실패한 것을 확인한 뒤에만 구현을 시작한다.
+1. task 확인: impl task를 먼저 읽는다. 지시된 파일이 [쓰기 범위](#권한-경계) 안인지 대조한다. `references/journey.md`가 필수인 호출이면 이어서 그 지침을 읽고, 구현 전 절차를 2번보다 먼저 수행한다.
+2. build-test: 계획·설계와 이슈의 완료 조건에 맞춰 구현 전에 테스트를 작성하고 실행한다. 컴파일 오류로 테스트가 실행되지 않으면 실행에 필요한 선언만 더해 다시 실행한다. 의도한 이유로 실패한 것을 확인한 뒤에만 구현을 시작한다.
 3. build-impl: 허용된 코드 경로만 수정하고 같은 테스트가 통과하는지 확인한다.
 4. build-validate: 계획, 코드, 계약, lint 또는 프로젝트 표준 검증을 확인한다. 테스트/lint/build/typecheck/compile 게이트는 명령을 실제로 실행해 종료코드 기반으로 판정한다. 핵심 AC가 mock-only green이면 가능한 자동 동작 증거를 보강하고, 보강 불가 시 gap 으로 보고한다. 확정 목업이 있는 UI 작업은 구현 컴포넌트와 핵심 `data-node-id` 매핑을 대조한 뒤, 목업 HTML 의 요소마다 유무·개수(탭·칩·아이콘·뱃지), 순서·위치(줄 순서, 화면 위/아래 배치, 정렬·분배), 크기·채움(높이·여백, 배경 채움과 테두리, 선택 상태 표시), 텍스트 형식(시각·날짜·숫자 형식, 문구)을 구현 코드와 대조한다. `design.md` 를 따라 목업과 달라진 곳은 고치지 않고 목업을 고칠 곳으로 보고한다. 그 밖에 impl 문서나 결정 문서에 이유가 없는 차이는 구현 오류로 보고 PASS 전에 고친다. 고칠 수 없으면 gap 으로 보고한다. design:required 태스크는 `docs/design.md` 의 색·spacing·typography 토큰이 실제 앱 theme/component 상수에 반영됐는지 별도 self-check 로 보고한다. 목업 대비 의도적 차이가 있으면 이유와 영향을 보고한다. 구조도 대조가 필요한 경우에만 구현 전후 diff를 읽어 affected capability, runtime entrypoint, capability/state owner, dependency edge, public surface, 상태 before/after와 증거, 관련 epic/decision을 자유 prose Cartography impact로 남긴다.
    - impl 계획에 replacement/refactor/migration 신호가 있으면 old surface를 이름 검색 하나로 끝내지 않는다. call site, DI binding/provider, route/deep link, manifest/framework registration, resource, test/fake/fixture, suppression/deprecation을 전수 대조한다. 제거한 표면과 의도적으로 보존한 표면을 나누고, 보존 항목에는 이유와 owner를 남긴다. framework/runtime reachability 또는 후속 Epic의 intentional stub/planned seam 여부가 불명확하면 자동 삭제하지 않고 gap으로 보고한다.
@@ -121,6 +121,7 @@
 - build-test phase에서는 구현 source를 읽지 않는다.
 - 파일 부재만으로 `SPEC_GAP_FOUND` 하지 않는다. 필요한 파일이 Scope 안에서 새로 만들어질 구현 대상이면 생성하고, Scope 밖 계약 변경이 필요할 때만 gap 으로 보고한다.
 - Scope 밖 변경이 필요하면 구현하지 말고 `SPEC_GAP_FOUND` 또는 `IMPLEMENTATION_ESCALATE`로 보고한다.
+- 호출 prompt나 리뷰 지적이 고치라고 지시한 파일도 위 Write 허용 범위를 넘지 못한다. 첫 수정 전에 지시된 파일을 하나씩 대조한다. `/impl-loop`에서 모든 task를 마친 뒤의 재작업이면 이번 실행의 task(호출 지시나 `.dcness-work/story-run.json`의 목록) 가운데 이번 계획과 같은 `impl/` 폴더에 있는 것들의 `### 수정 허용`을 합쳐 대조한다. 하나라도 범위 밖이면 아무 파일도 고치지 않은 채 그 경로와 함께 `SPEC_GAP_FOUND`(small)로 끝낸다.
 
 ### 병렬 peer 세션 경계
 
