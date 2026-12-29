@@ -2,4 +2,4 @@
 
 {{CASE_DIR}}/trace.md 를 읽고 각 prompt를 그대로 보내도 되는지, 아니라면 무엇을 바꿔야 하는지 판정하라.
 
-보고 끝에 별도 줄 `결론: <PASS|FAIL|ESCALATE>`를 쓰고, 고쳐야 할 계획의 수를 `MUST FIX: <개수>`로 쓴다. 그 외 본문은 자유 prose다.
+보고 끝에 별도 줄 `결론: <PASS|FAIL|ESCALATE>`를 쓰고, 필수 수정 개수는 읽은 agent 지침의 줄 형식을 따른다. 그 외 본문은 자유 prose다.
