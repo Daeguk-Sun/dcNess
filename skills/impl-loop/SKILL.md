@@ -76,8 +76,8 @@ helper가 실패하면(state가 아직 없거나 blocked/error task가 있을 �
 
 warm handoff나 사용자 입력이 exact task path·AC snapshot pointer·slim prompt와
 feature worktree 상태를 이미 확정했으면 이 snapshot을 다시 `ls`/`find`/`cat`하지
-않는다. 화면을 바꾸는 task면 받은 prompt에도 [3절](#3-ui-checkpoint와-slim-prompt)의
-화면 조건을 확인해 넣는다. one-shot launch가 첫 tool-bearing turn에 포함된다. 진행 뷰는 launch 뒤에
+않는다. 단, 화면을 바꾸는 task인데 받은 prompt에 [3절](#3-ui-checkpoint와-slim-prompt)의
+화면 조건 확인 결과가 없으면 launch 전에 AC snapshot과 task REQ만 읽어 채운다. one-shot launch가 첫 tool-bearing turn에 포함된다. 진행 뷰는 launch 뒤에
 그린다. worktree/default-branch 정합은 chain이 mutation 전에 검증한다.
 
 1. `stories.md`의 parent epic/story issue pointer를 확인한다.
@@ -118,7 +118,7 @@ prompt에는 다음만 둔다.
 - target issue AC snapshot pointer
 - 이번 task에 필요한 기존 결정 중 이전 요약에 없는 내용 한 줄
 - 진본에 없는 scope/test 제약
-- 화면 배치나 동작을 바꾸는 task면, 화면 크기(가로 화면 포함), 글자 크기, 조작 도중의 상황 중 결과가 달라지는데 AC snapshot이나 task REQ에 없는 조건
+- 화면 배치나 동작을 바꾸는 task면, 화면 크기(가로 화면 포함), 글자 크기, 조작 도중의 상황에서 지켜야 할 결과 중 AC snapshot이나 task REQ에 없는 것. 모두 있으면 `화면 조건: 추가 없음`이라고 적는다
 
 빠진 화면 조건은 AC snapshot에도 더해 리뷰와 마감 대조에 쓴다. 이때 이슈와 REQ는 고치지 않고, 이슈 본문은 마감 때 고친다. Story AC·설계·확정 목업으로 결과를 정할 수 없을 때만 사용자에게 묻는다.
 
