@@ -9,7 +9,7 @@ agent 가 자체 read 할 SSOT 경로를 적는다.
 예) direct `/impl`=이슈 #NN · impl-loop(build-worker)=task 파일
     · impl-loop(build-worker) design:required=task 파일 + build-worker 읽을 진본에 `docs/design.md` 토큰 필수 포함
     · 화면을 바꾸는 구현·검수=design 라벨과 상관없이 `docs/design.md`(있을 때)
-    · impl-validator=검토 대상(merge candidate diff + 계획 파일 유무 + target GitHub issue AC snapshot 또는 issue 없음 사유 + 테스트 증거)
+    · impl-validator=검토 대상(merge candidate diff + 계획 파일 유무 + 요청 직전에 다시 읽은 대상 이슈의 수용 기준 원문 또는 issue 없음 사유 + 테스트 증거)
     · system-architect(thin bootstrap)=docs/index.md + PRD + root architecture/conventions/decisions + stories
     · system-architect(checkpoint)=docs/index.md + 전역/epic SSOT + affected module docs + 코드 계약 표면
     · module-architect=epic-batch + docs/index.md + 전역 decisions + affected module docs + epic architecture·선택 domain-model·전체 stories + 코드 계약 표면
