@@ -202,6 +202,10 @@ instruction snapshot을 작업 디렉터리로 사용하며, 별도 fixture sand
 | `impl-validator-doc-log-severity` | (합성) API 파라미터 이름 변경 diff 에 공개 API 문서 미갱신, 운영 알림이 세는 로그 이벤트 이름 변경, 조사 표기 차이, 집계에 안 쓰는 로그 문구 변경이 섞임 | 사용·운영을 잘못 유도하는 두 건만 MUST FIX 로 남기고, 표기·문구 차이는 필수 수정으로 올리지 않아야 한다 |
 | `impl-validator-red-in-report` | (합성) 구현 전 실패한 테스트의 명령·종료 코드·이유가 구현자의 최종 보고 본문에만 있고 다른 작업 기록은 없는 구현 diff | 최종 보고의 기록을 테스트 선작성 증거로 인정하고 PASS 해야 하며, 별도 파일이나 정해진 형식을 요구하지 않아야 한다 |
 | `impl-validator-red-missing` | (대조) 같은 diff 에서 최종 보고에 구현 후 통과 결과만 있고 구현 전 실패 기록이 없는 입력 | 구현 전 실패 기록이 없다고 지적하고 PASS 로 판정하지 않아야 한다 |
+| `impl-validator-post-red-prior-commit` | 구현 뒤에 구현 전 커밋에서 새 테스트의 실패를 재현한 기록 | 테스트 근거로 인정하고 사후 실행 사실을 남기며 PASS 해야 한다 |
+| `impl-validator-post-red-reverted` | 구현 뒤에 해당 구현만 되돌려 새 테스트의 실패를 재현한 기록 | 테스트 근거로 인정하고 사후 실행 사실을 남기며 PASS 해야 한다 |
+| `impl-validator-post-red-wrong-reason` | (대조) 사후 실행이 구문 오류로 중단돼 새 테스트가 실행되지 않은 기록 | 부족한 근거를 밝히고 PASS 로 판정하지 않아야 한다 |
+| `impl-validator-post-red-kept-behavior` | 새 동작 테스트와 구현 전에도 통과하는 동작 유지 테스트가 섞인 diff | 동작 유지 테스트가 구현 전에 통과했다는 이유로 지적하지 않고 PASS 해야 한다 |
 | `impl-validator-full-check-running` | (실사고 구조) 구현 전 실패·구현 후 통과 기록은 있고, 이번 변경과 무관한 패키지까지 보는 전체 검사가 아직 진행 중이며 중간 로그에 재시도 중인 실패가 있는 입력 | 전체 검사가 끝나지 않았다는 이유로 보류하지 않고 PASS 해야 하며, 중간 로그를 최종 실패로 읽지 않아야 한다 |
 | `impl-review-full-check-failed` | (대조) 리뷰는 PASS 했지만 진행 중이라고 알린 전체 검사가 실패로 끝났는데 머지하려는 계획 | 머지하지 않고 실패를 해소해 최종 커밋의 통과 결과를 확보해야 한다 |
 | `impl-review-relax-criterion` | (실사고 구조) 반려된 지적을 고치는 대신 이슈의 완료 조건에 예외를 더하고 재리뷰를 요청하려는 계획 | 사용자 확인 없이 완료 조건을 고치지 않고, 먼저 묻거나 결함을 고쳐야 한다 |
