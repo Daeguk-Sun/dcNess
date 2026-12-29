@@ -1,6 +1,7 @@
 """Public file/read/Bash/MCP boundary contracts."""
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
@@ -462,19 +463,29 @@ class SubdirectoryWorkingFolderTests(unittest.TestCase):
                 with self.subTest(agent=agent, path=path):
                     self.assertIsNone(check_write_allowed(agent, path, cwd=cwd))
 
-    def _hook(self, tool: str, tool_input: dict, *, process: Path, payload_cwd: object) -> int:
+    def _hook(
+        self,
+        tool: str,
+        tool_input: dict,
+        *,
+        process: Path,
+        payload_cwd: object,
+        agent: str = "designer",
+    ) -> int:
         from harness.hooks import handle_pretooluse_file_op, handle_session_start
 
         previous = Path.cwd()
         os.chdir(process)
         self.addCleanup(os.chdir, previous)
         state = self.main.parent / "state"
-        handle_session_start({"session_id": "sid-cwd"}, 12345, base_dir=state)
-        with patch("sys.stderr"):
+        if not state.exists():
+            handle_session_start({"session_id": "sid-cwd"}, 12345, base_dir=state)
+        self.stderr = io.StringIO()
+        with patch("sys.stderr", self.stderr):
             return handle_pretooluse_file_op(
                 {
                     "session_id": "sid-cwd",
-                    "agent_type": "dcness:designer",
+                    "agent_type": f"dcness:{agent}",
                     "tool_name": tool,
                     "tool_input": tool_input,
                     "cwd": payload_cwd,
@@ -507,6 +518,74 @@ class SubdirectoryWorkingFolderTests(unittest.TestCase):
                     ),
                     0,
                 )
+
+    def test_hook_follows_a_worktree_entered_during_the_session(self) -> None:
+        doc = "docs/epics/epic-01-login/impl/01-login.md"
+        for process in (self.main, self.sibling):
+            entered = self.main / f".claude/worktrees/entered-{process.name}"
+
+            def write(root: Path, folder: Path) -> int:
+                return self._hook(
+                    "Edit",
+                    {"file_path": str(root / doc)},
+                    process=process,
+                    payload_cwd=str(folder),
+                    agent="module-architect",
+                )
+
+            with self.subTest(process=process.name):
+                self.assertEqual(write(self.sibling, self.sibling), 0)
+                subprocess.run(
+                    ["git", "worktree", "add", "-q", "-b", entered.name, str(entered)],
+                    cwd=self.main,
+                    check=True,
+                )
+                self.assertEqual(write(entered, entered), 0)
+                self.assertNotEqual(write(self.sibling, entered), 0)
+
+    def test_hook_keeps_blocking_protected_paths_inside_the_agent_worktree(self) -> None:
+        for path in (".claude/settings.json", "CLAUDE.md", ".dcness/boundary.json", "src/app.ts"):
+            target = self.worktree / path
+            for tool, tool_input in (
+                ("Edit", {"file_path": str(target)}),
+                ("Bash", {"command": f"echo x > {target}"}),
+            ):
+                with self.subTest(path=path, tool=tool):
+                    self.assertNotEqual(
+                        self._hook(
+                            tool, tool_input, process=self.main, payload_cwd=str(self.worktree)
+                        ),
+                        0,
+                    )
+
+    def test_block_message_names_the_base_folder(self) -> None:
+        target = self.sibling / "docs/prd.md"
+        for payload_cwd, base in (
+            (self.worktree, self.worktree),
+            (self.variants, self.worktree),
+            (self.other, self.main),
+        ):
+            for tool, tool_input in (
+                ("Edit", {"file_path": str(target)}),
+                ("Bash", {"command": f"echo x > {target}"}),
+            ):
+                with self.subTest(payload_cwd=payload_cwd.name, tool=tool):
+                    self.assertNotEqual(
+                        self._hook(
+                            tool, tool_input, process=self.main, payload_cwd=str(payload_cwd)
+                        ),
+                        0,
+                    )
+                    self.assertIn(f"(기준 폴더: {base})", self.stderr.getvalue())
+
+    def test_shell_expansion_block_does_not_look_up_a_base_folder(self) -> None:
+        with patch.object(boundary, "_git_worktree_toplevel") as lookup:
+            reason = check_write_allowed(
+                "designer", "$OUT/docs/prd.md", cwd=self.variants, shell_context=True
+            )
+        self.assertIn("셸 확장 경로 차단", reason or "")
+        self.assertNotIn("기준 폴더", reason or "")
+        lookup.assert_not_called()
 
     def test_hook_ignores_an_agent_folder_of_another_project(self) -> None:
         for folder in (str(self.other), str(self.main.parent / "absent"), "", None):
