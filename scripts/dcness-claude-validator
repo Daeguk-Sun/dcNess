@@ -194,7 +194,7 @@ TMP_FAILURE_CAUSE="$(mktemp "${TMPDIR:-/tmp}/dcness-claude-validator-cause-${AGE
 RAW_LOG="$RAW_LOG_DIR/claude-headless-${AGENT}${MODE:+-$MODE}-$$.log"
 EVENTS_LOG="${RAW_LOG%.log}.events.jsonl"
 dcness_write_headless_context_header "dcness-claude-validator" "$RAW_LOG"
-trap 'rm -f "$TMP_PROSE" "$TMP_PROMPT" "$TMP_FAILURE_CAUSE"' EXIT
+trap 'dcness_redact_secrets "$RAW_LOG" "$EVENTS_LOG"; rm -f "$TMP_PROSE" "$TMP_PROMPT" "$TMP_FAILURE_CAUSE"' EXIT
 
 AGENT_DOC="$SCRIPT_DIR/../agents/$AGENT.md"
 AGENT_DETAIL="$SCRIPT_DIR/../docs/plugin/agents/$AGENT/$AGENT-agent.md"
@@ -410,6 +410,7 @@ with open(prompt, "rb") as stdin, os.fdopen(os.open(events, os.O_WRONLY | os.O_C
 CLAUDE_RC=0
 run_claude_once
 CLAUDE_RC=$?
+dcness_redact_secrets "$TMP_PROSE"
 
 {
   echo

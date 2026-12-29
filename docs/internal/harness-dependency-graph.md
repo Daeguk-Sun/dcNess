@@ -101,6 +101,7 @@ flowchart TD
 | `hooks/worktree-files.sh`, `hooks/session-start.sh`, `scripts/hooks/post-checkout` | `harness.worktree_files` |
 | `scripts/dcness-helper` | `harness.session_state` |
 | `scripts/dcness-implementation-chain` | `harness.agent_routing`, `harness.provider_failure_cache`, `harness.report_conclusion`, `harness.session_state`, `harness.story_runner` |
+| `scripts/lib/headless_context.sh` | `harness.secret_redaction` |
 | `scripts/dcness-story-runner` | `harness.story_runner` |
 | `scripts/dcness-product-journey` | `harness.product_journey` |
 | `scripts/dcness-review` | `harness.run_review` |
@@ -151,8 +152,9 @@ flowchart TD
 | `session_state_cli_wave.py` | 331 | 1 | `merge_lock`, `parallel_wave`, `session_state`, `wave_board` |
 | `story_runner.py` | 562 | 2 | `parallel_wave`, `prev_tasks`, `provider_failure_cache` |
 | `local_checks.py` | 161 | 0 | - |
+| `secret_redaction.py` | 292 | 1 | - |
 | `ci_workflows.py` | 266 | 1 | - |
-| `codex_sandbox_permission.py` | 675 | 0 | `report_conclusion`, `session_state` |
+| `codex_sandbox_permission.py` | 675 | 0 | `report_conclusion`, `secret_redaction`, `session_state` |
 | `hooks.py` | 2092 | 0 | `agent_boundary`, `agent_names`, `guard_core`, `guard_telemetry`, `ledger`, `local_check_guard`, `pr_precheck`, `prev_tasks`, `report_conclusion`, `session_state`, `session_state_activation`, `session_state_cli`, `session_state_fail_open`, `signal_io` |
 | `outcome_scorecard.py` | 721 | 0 | `agent_effectiveness`, `benchmark_aggregate`, `ledger`, `product_journey`, `run_review` |
 | `session_state_status.py` | 509 | 0 | `agent_routing`, `context_docs`, `session_state_activation`, `session_state_fail_open`, `worktree_files` |

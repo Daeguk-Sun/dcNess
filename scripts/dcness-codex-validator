@@ -202,7 +202,7 @@ TMP_PROMPT="$(mktemp "${TMPDIR:-/tmp}/dcness-codex-prompt-${AGENT}.XXXXXX")"
 TMP_FAILURE_CAUSE="$(mktemp "${TMPDIR:-/tmp}/dcness-codex-validator-cause-${AGENT}.XXXXXX")"
 RAW_LOG="$RAW_LOG_DIR/codex-headless-${AGENT}${MODE:+-$MODE}-$$.log"
 dcness_write_headless_context_header "dcness-codex-validator" "$RAW_LOG"
-trap 'rm -f "$TMP_PROSE" "$TMP_PROMPT" "$TMP_FAILURE_CAUSE"' EXIT
+trap 'dcness_redact_secrets "$RAW_LOG"; rm -f "$TMP_PROSE" "$TMP_PROMPT" "$TMP_FAILURE_CAUSE"' EXIT
 
 SKILL_NAME="dcness-${AGENT}"
 CODEX_HOME_DIR="${CODEX_HOME:-${HOME:-}/.codex}"
@@ -438,6 +438,8 @@ while [ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]; do
   CODEX_FAILED=1
   break
 done
+
+dcness_redact_secrets "$TMP_PROSE"
 
 # Report untracked changes on every exit path so a retry does not hide files
 # the failed attempt left behind.

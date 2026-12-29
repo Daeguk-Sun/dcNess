@@ -36,6 +36,7 @@
 - [story_runner.py](story_runner.py), [provider_failure_cache.py](provider_failure_cache.py),
   [prev_tasks.py](prev_tasks.py), [codex_sandbox_permission.py](codex_sandbox_permission.py):
   `/impl-loop` story 실행 순서, provider 실패 기억, 직전 task 맥락, Codex 권한 재시도.
+- [secret_redaction.py](secret_redaction.py): headless 로그와 보고에서 로컬 설정 파일의 비밀값 제거.
 - [worktree_files.py](worktree_files.py): 커밋하지 않은 하네스 파일을 새 linked worktree 에 main worktree
   원본 링크로 연결 (post-checkout, PostToolUse EnterWorktree, SessionStart, `dcness-helper worktree-files`).
 - [ci_workflows.py](ci_workflows.py), [session_state_activation.py](session_state_activation.py),
