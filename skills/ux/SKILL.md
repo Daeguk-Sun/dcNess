@@ -13,7 +13,7 @@ description: 구현 없이 목업과 흐름을 먼저 탐색하는 선행 디자
 
 - **loop**: `ux-design-stage` (UX_FLOW) / `ux-refine-stage` (UX_REFINE)
 - **entry_point**: `ux` (UX_REFINE 는 refine 발화 동반)
-- **task_list** (Step 1): ux-architect:UX_FLOW 또는 :UX_REFINE → 내부 canvas-design checkpoint → designer(필요 시) → 사용자 PICK
+- **task_list** (Step 1): ux-architect:UX_FLOW 또는 :UX_REFINE → 내부 canvas-design checkpoint(메인이 시안 작성) → 사용자 PICK → designer(프로토타입·보드, 필요 시)
 - **advance**: `UX_FLOW_READY` 또는 `UX_REFINE_READY` → `PASS`(canvas-design) → 종료
 - **expected_steps**: 2 + 조건부 designer step. `canvas-design` 은 main-owned checkpoint 이며 helper begin/end-step 비대상이다.
 - **분기 규칙**: [`ux-routing.md`](ux-routing.md)
@@ -54,15 +54,15 @@ PR merge 와 main sync 를 확인한 뒤에만 완료를 보고한다. 후속 `/
 
 UX_FLOW 산출 `docs/epics/<epic>/ux-flow.md` 의 화면 인벤토리는 `hi-fi 목업 필요` 열을 반드시 둔다. 값은 `필요/불필요` 중 하나로 쓴다.
 
-- `필요`: 제품 첫 인상, 핵심 변환, 복잡한 상태, 구현자가 레이아웃을 오해하기 쉬운 화면. `canvas-design` 이 designer draft 를 만들 수 있다.
+- `필요`: 제품 첫 인상, 핵심 변환, 복잡한 상태, 구현자가 레이아웃을 오해하기 쉬운 화면. `canvas-design` 에서 시안을 만들 수 있다.
 - `불필요`: 부수 화면, 단순 목록/설정/확인, 기존 패턴 반복. text wireframe 과 상태 설명으로 충분하다.
-- 전 화면 일괄 목업화 금지. designer 는 `hi-fi 목업 필요` 가 `필요로 표시된 화면` 만 목업화한다. 예외는 프로토타입 작성 전 확인에서 메인이 넘긴 목적지 화면이다.
+- 전 화면 일괄 목업화 금지. `hi-fi 목업 필요` 가 `필요로 표시된 화면` 만 목업화한다. 예외는 프로토타입 작성 전 확인에서 메인이 넘긴 목적지 화면이다.
 
 UX_REFINE 은 기존 화면 섹션을 갱신할 때도 같은 열을 유지하고, 실제 visual draft 가 필요한 화면만 `필요` 로 표시한다.
 
 ## designer 진입 공통 preflight
 
-designer 를 호출하는 모든 경로(UX_FLOW, UX_REFINE, 사용자 PICK NG 의 `designer-ROUND-<n>`, `/design` 의 `UX_REFINE_READY` 후속)는 designer 호출 직전에 메인이 `docs/design-variants/` seed 를 보장한다.
+시안을 그리거나 designer 를 호출하는 모든 경로(UX_FLOW, UX_REFINE, 사용자 PICK NG 뒤 시안 수정, designer 가 그린 시안을 고치는 `designer-ROUND-<n>`, `/design` 의 `UX_REFINE_READY` 후속)는 시작 직전에 메인이 `docs/design-variants/` seed 를 보장한다.
 
 - `/init-dcness` 기본 경로는 UI seed 를 설치하지 않을 수 있으므로 `screens/`, `boards/`, `_lib/`, `drafts/`를 만든다.
 - `templates/design-variants/.gitignore`, `templates/design-variants/boards/screen-states.html`, `templates/design-variants/_lib/show-ids.js`, `templates/design-variants/_lib/canvas.js`, `templates/design-variants/_lib/only-variant.js`, `templates/design-variants/_lib/report-size.js`, `templates/design-variants/drafts/.gitkeep`를 대응 경로로 복사한다.
@@ -74,9 +74,9 @@ designer 를 호출하는 모든 경로(UX_FLOW, UX_REFINE, 사용자 PICK NG �
 2. **Step 2 — ux-architect:UX_FLOW** → `UX_FLOW_READY`. 산출 = `docs/epics/epic-NN-<slug>/ux-flow.md` (+ 조건부 `docs/design.md` 시스템 토큰). 화면 인벤토리에 `hi-fi 목업 필요` 값을 표시한다.
    - `UX_REFINE_READY` → UX_REFINE 모드로 전환
    - `UX_FLOW_ESCALATE` → 사용자 위임
-3. **Step 3 — canvas-design wrapper** — `hi-fi 목업 필요` 가 `필요로 표시된 화면` 만 내부 `canvas-design` 에 넘긴다. canvas-design 은 seed 보장, 필요 시 mode 없는 foreground designer Agent의 lifecycle hook 호출, draft 생성, 사용자 PICK, `docs/design-variants/screens/<screen-id>.html` 확정본 승격, 보드·진입점·프로토타입 LLM 작성·검증까지 수행한다.
-   - draft 산출물은 `docs/design-variants/drafts/<screen-id>-draft<N>.html`, `data-node-id`, `:root` CSS custom property 토큰을 포함한다.
-   - 사용자 PICK NG → 공통 preflight 를 다시 확인한 뒤 `designer-ROUND-<n>` 으로 재생성한다. round 한도는 없다. 시안이 아니라 화면 흐름·와이어프레임 수정을 요청받으면 원래 모드(UX_FLOW 또는 UX_REFINE)의 ux-architect 로 되돌린다.
+3. **Step 3 — canvas-design wrapper** — `hi-fi 목업 필요` 가 `필요로 표시된 화면` 만 내부 `canvas-design` 에 넘긴다. canvas-design 은 seed 보장, 메인의 시안 작성, 사용자 PICK, 고른 안의 확정본 전환, `docs/design-variants/screens/<screen-id>.html` 확정본 승격, 보드·진입점·프로토타입 LLM 작성·검증까지 수행한다.
+   - 시안은 `docs/design-variants/drafts/<screen-id>-draft<N>.html` 에 [고르기 전 시안](../../docs/plugin/design-variants.md#고르기-전-시안) 기준으로 만든다. 확정본 규격은 사용자가 고른 안을 옮길 때 적용한다.
+   - 사용자 PICK NG → 공통 preflight 를 다시 확인한 뒤 메인이 같은 시안을 고친다. round 한도는 없다. 시안이 아니라 화면 흐름·와이어프레임 수정을 요청받으면 원래 모드(UX_FLOW 또는 UX_REFINE)의 ux-architect 로 되돌린다.
    - `PASS` → 확정 목업 경로와 핵심 node-id 매핑을 기록하고 종료
    - `ESCALATE` → 사용자 위임
 4. **Step 종료** — `end-run` 뒤 clean 이면 commit/PR → merge → main sync. 후속 구현은 `/impl`.
@@ -87,14 +87,14 @@ UX_FLOW 와 동일하되:
 
 - **Step 2 = ux-architect:UX_REFINE** (allowed_enums = `UX_REFINE_READY,UX_FLOW_ESCALATE`). 기존 화면 분석 → 개선 와이어프레임 → 대상 epic `ux-flow.md` 해당 화면 섹션만 update. `hi-fi 목업 필요` 열을 유지한다.
 - `UX_REFINE_READY` 뒤에는 진행 여부를 묻지 않는다. 메인이 개선 요점을 한 줄로 알리고 바로 다음 단계로 간다. 사용자는 이어지는 시안 PICK 에서 개선 방향을 판단한다. 시안을 제시할 때 PICK 대상이 아닌 화면·흐름의 변경 요약도 함께 보여 준다. 기존 확정본을 그대로 쓰거나 `hi-fi 목업 필요` 화면이 없어 PICK 없이 끝나는 경로는 PR 전에 바뀐 와이어프레임·흐름 요약을 보여 주고 확정본 승인을 1회 받는다.
-- 이후 공통 preflight → canvas-design wrapper → 필요 시 designer → 사용자 PICK → 확정본 승격 + 보드·진입점·프로토타입 LLM 작성·검증.
+- 이후 공통 preflight → canvas-design wrapper → 메인의 시안 작성 → 사용자 PICK → 고른 안의 확정본 전환·승격 + 보드·진입점·프로토타입 LLM 작성·검증.
 
 ## 절차 — 프로토타입 생성
 
 확정 목업이 이미 있는 프로젝트에서 사람용 프로토타입을 만든다. ux-architect 는 호출하지 않는다. 사용자 PICK 은 작성 전 확인에서 확정 목업 개정이 필요할 때만 받는다. 계약 진본은 [`design-variants.md`의 프로토타입](../../docs/plugin/design-variants.md#프로토타입)이다.
 
 1. **Step 0** — `begin-run ux` (entry_point=ux). 공통 preflight 로 seed 와 `_lib/` 엔진을 보장한다(엔진이 구버전이면 화면 안 클릭 이동·스크롤 표시·끌기 넘기기가 동작하지 않는다).
-2. **Step 1 — 입력 확인과 작성 전 확인** — 확정 목업과 ux-flow의 `### 프로토타입` 선언을 읽는다. 선언이 없거나 모호하면 시작·외부 상황을 사용자와 정한다. 이어서 메인이 [작성 전 확인](../../docs/plugin/design-variants.md#작성-전-확인)을 따른다. 확정 목업 개정이 필요하면 canvas-design 개정 경로(designer draft → 사용자 PICK → 승격)를 쓴다.
+2. **Step 1 — 입력 확인과 작성 전 확인** — 확정 목업과 ux-flow의 `### 프로토타입` 선언을 읽는다. 선언이 없거나 모호하면 시작·외부 상황을 사용자와 정한다. 이어서 메인이 [작성 전 확인](../../docs/plugin/design-variants.md#작성-전-확인)을 따른다. 확정 목업 개정이 필요하면 canvas-design 개정 경로(시안 → 사용자 PICK → 확정본 전환·승격)를 쓴다.
 3. **Step 2 — LLM 작성** — mode 없는 foreground designer가 `prototype.html`을 작성한다. 메인은 직접 고치지 않고 결과를 확인한다. 앱 화면은 확정 목업 iframe, 연결은 기존 node-id의 `proto-map` JSON, 직접 그린 OS 화면·연출은 `data-proto-drawn`으로 표시한다. [작성 규칙](../../docs/plugin/design-variants.md#작성-규칙)을 따른다. 작성 중에는 확정 목업을 수정하지 않는다. 사용자가 개정을 보류한 화면은 미연결 사유와 한계로 보고한다. 작성 중 새로 빠진 확정 목업을 찾으면 Step 1 개정 경로로 돌아간다.
 4. **Step 3 — 검증과 수정** — `node "$PLUGIN_ROOT/scripts/design/verify-prototype.mjs" --project-root .` 실행 → 실패 항목 수정 → 재검증까지 designer가 한다. 가능한 환경에서는 `--browser`로 핵심 여정 1회와 브라우저 뒤로를 실행 검사한다. ux-flow 전이와 연결 JSON을 대조한 미연결·도달 불가 화면, [작성 규칙](../../docs/plugin/design-variants.md#작성-규칙)의 작성자 확인 결과, 목업 한계, 미실행 이유를 보고한다.
 5. **Step 4 — 입구 갱신** — designer가 확정 목업·ux-flow를 읽어 보드·입구를 LLM으로 작성 → `verify-boards.mjs --project-root .` 검증 → 실패 수정한다. 화면 그림은 확정 목업 iframe만 쓴다.
