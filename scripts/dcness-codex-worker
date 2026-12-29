@@ -268,7 +268,7 @@ TMP_PROMPT="$(mktemp "${TMPDIR:-/tmp}/dcness-codex-worker-prompt-${AGENT}.XXXXXX
 TMP_FAILURE_CAUSE="$(mktemp "${TMPDIR:-/tmp}/dcness-codex-worker-failure-${AGENT}.XXXXXX")"
 RAW_LOG="$RAW_LOG_DIR/codex-headless-${AGENT}${MODE:+-$MODE}-$$.log"
 dcness_write_headless_context_header "dcness-codex-worker" "$RAW_LOG"
-trap 'rm -f "$TMP_PROSE" "$TMP_PROMPT" "$TMP_FAILURE_CAUSE"' EXIT
+trap 'dcness_redact_secrets "$RAW_LOG"; rm -f "$TMP_PROSE" "$TMP_PROMPT" "$TMP_FAILURE_CAUSE"' EXIT
 DETECTED_PERMISSION_RECEIPT=""
 
 emit_provider_failure() {
@@ -561,6 +561,7 @@ PY
 CODEX_RC=0
 run_codex_once
 CODEX_RC=$?
+dcness_redact_secrets "$TMP_PROSE"
 
 if [ "$CODEX_RC" -ne 0 ]; then
   FAILURE_CAUSE="$(cat "$TMP_FAILURE_CAUSE" 2>/dev/null || true)"

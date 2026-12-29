@@ -118,6 +118,9 @@
 - Write 허용: 코드와 테스트 경로, impl task `### 수정 허용`에 파일 경로로 명시된 문서.
 - git 허용: task-local `status`/`diff`/`add`/`commit`/`rev-parse HEAD`
 - 금지: 그 밖의 `docs/**` 수정, push, PR 생성/머지, issue mutation, impl-validator 호출, 다른 sub-agent 호출. Cartography impact가 있어도 private/local-only docs를 code PR에 강제 포함하지 않고 마감 final mutation owner에게 보고만 인계한다.
+- `local.properties`, `gradle.properties`, `.env`처럼 비밀값이 들 수 있는 설정 파일의 내용은 출력하지 않는다. 파일 전체를 여는 명령뿐 아니라 검색과 diff 출력도 같다. 빌드 도구가 그 파일을 읽는 것은 막지 않는다.
+  - SDK 위치는 `ANDROID_HOME`을 쓰거나 `sed -n 's/^sdk\.dir=//p' local.properties`처럼 필요한 항목 하나만 출력해 확인한다.
+  - 값이 출력됐으면 최종 보고에 파일과 항목 이름만 적고 값은 옮기지 않는다.
 - build-test phase에서는 구현 source를 읽지 않는다.
 - 파일 부재만으로 `SPEC_GAP_FOUND` 하지 않는다. 필요한 파일이 Scope 안에서 새로 만들어질 구현 대상이면 생성하고, Scope 밖 계약 변경이 필요할 때만 gap 으로 보고한다.
 - Scope 밖 변경이 필요하면 구현하지 말고 `SPEC_GAP_FOUND` 또는 `IMPLEMENTATION_ESCALATE`로 보고한다.

@@ -183,7 +183,7 @@ TMP_FAILURE_CAUSE="$(mktemp "${TMPDIR:-/tmp}/dcness-claude-worker-failure-${AGEN
 RAW_LOG="$RAW_LOG_DIR/claude-headless-${AGENT}${MODE:+-$MODE}-$$.log"
 EVENTS_LOG="${RAW_LOG%.log}.events.jsonl"
 dcness_write_headless_context_header "dcness-claude-worker" "$RAW_LOG"
-trap 'rm -f "$TMP_PROSE" "$TMP_PROMPT" "$TMP_FAILURE_CAUSE"' EXIT
+trap 'dcness_redact_secrets "$RAW_LOG" "$EVENTS_LOG"; rm -f "$TMP_PROSE" "$TMP_PROMPT" "$TMP_FAILURE_CAUSE"' EXIT
 
 emit_provider_failure() {
   local rc="$1"
@@ -520,6 +520,7 @@ PY
 CLAUDE_RC=0
 run_claude_once
 CLAUDE_RC=$?
+dcness_redact_secrets "$TMP_PROSE"
 
 {
   echo
