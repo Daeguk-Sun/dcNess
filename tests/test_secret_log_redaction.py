@@ -45,7 +45,9 @@ CLAUDE = """\
 if [ "$1" = "--help" ]; then echo "Usage: claude"; exit 0; fi
 cat > "$PROMPT_CAPTURE"
 cat "$EVENTS_SOURCE"
+{
 __BODY__
+} >&2
 """
 
 HELPER = """\
@@ -80,7 +82,13 @@ def _claude_events() -> str:
 
 class SecretLogRedactionTests(unittest.TestCase):
     def _run(
-        self, wrapper: str, *, body: str = "cat local.properties", linked: bool = False
+        self,
+        wrapper: str,
+        *,
+        body: str = "cat local.properties",
+        linked: bool = False,
+        conclusion: str = "PASS",
+        timeout: str = "50",
     ) -> dict:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -114,7 +122,10 @@ class SecretLogRedactionTests(unittest.TestCase):
             for name, text in (("codex", CODEX), ("claude", CLAUDE)):
                 stub = bin_dir / name
                 stub.write_text(
-                    text.replace("__BODY__", body).replace("__KEY__", FAKE_KEY), encoding="utf-8"
+                    text.replace("__BODY__", body)
+                    .replace("__KEY__", FAKE_KEY)
+                    .replace("결론: PASS", f"결론: {conclusion}"),
+                    encoding="utf-8",
                 )
                 stub.chmod(0o755)
             helper = tmp / "dcness-helper"
@@ -137,6 +148,8 @@ class SecretLogRedactionTests(unittest.TestCase):
                 PROMPT_CAPTURE=str(tmp / "prompt-capture.md"),
                 EVENTS_SOURCE=str(events),
                 MAIN_ROOT=str(main),
+                DCNESS_CODEX_TIMEOUT=timeout,
+                DCNESS_CLAUDE_TIMEOUT=timeout,
             )
             env.pop("GRADLE_USER_HOME", None)
             agent = "build-worker" if wrapper.endswith("worker") else "impl-validator"
@@ -166,6 +179,12 @@ class SecretLogRedactionTests(unittest.TestCase):
             }
 
     def _assert_no_secret(self, run: dict) -> None:
+        for name, text in run["logs"].items():
+            if name.endswith(".jsonl"):
+                for line in text.splitlines():
+                    json.loads(line)
+            elif name.endswith(".json"):
+                json.loads(text)
         saved = "\n".join([*run["logs"].values(), run["prose"], run["output"]])
         for secret in (FAKE_KEY, FAKE_TOKEN, json.dumps(FAKE_TOKEN)[1:-1]):
             self.assertNotIn(secret, saved)
@@ -190,12 +209,32 @@ class SecretLogRedactionTests(unittest.TestCase):
                     self.assertIn(kept, logs)
                 self.assertIn("결론: PASS", run["prose"])
 
-    def test_failed_worker_log_is_redacted_too(self) -> None:
-        for wrapper in ("dcness-codex-worker", "dcness-claude-worker"):
-            with self.subTest(wrapper=wrapper):
-                run = self._run(wrapper, body="cat local.properties\nexit 3")
-                self.assertNotEqual(run["rc"], 0)
-                self._assert_no_secret(run)
+    def test_log_is_redacted_when_the_run_fails_or_times_out(self) -> None:
+        for wrapper in (
+            "dcness-codex-worker",
+            "dcness-claude-worker",
+            "dcness-codex-validator",
+            "dcness-claude-validator",
+        ):
+            for ending, timeout in (("exit 3", "50"), ("exec sleep 60", "4")):
+                with self.subTest(wrapper=wrapper, ending=ending):
+                    run = self._run(
+                        wrapper, body=f"cat local.properties\n{ending}", timeout=timeout
+                    )
+                    self.assertNotEqual(run["rc"], 0)
+                    self.assertIn("GEMINI_API_KEY=", "\n".join(run["logs"].values()))
+                    self._assert_no_secret(run)
+
+    def test_permission_receipt_written_by_the_worker_has_no_secret(self) -> None:
+        run = self._run(
+            "dcness-codex-worker",
+            body=f'echo "GET http://x/?k={FAKE_KEY} socket: Operation not permitted"',
+            conclusion="VALIDATION_BLOCKED",
+        )
+        receipts = [text for name, text in run["logs"].items() if name.endswith(".json")]
+        self.assertEqual(len(receipts), 1, run["output"])
+        self.assertIn("<redacted:GEMINI_API_KEY>", receipts[0])
+        self._assert_no_secret(run)
 
     def test_secret_read_from_the_main_checkout_is_redacted(self) -> None:
         run = self._run(
@@ -263,6 +302,11 @@ class SecretLogRedactionTests(unittest.TestCase):
             (".env", "API_KEY=`tick-123456789`", "tick-123456789"),
             (".env", "API_KEY='tail-123456789\\'", "tail-123456789\\"),
             (".env", r'API_KEY="line-1234\nnext-5678"', "line-1234\nnext-5678"),
+            (".env", "# API_KEY=plain-123456789", "plain-123456789"),
+            (".env", "\ufeffAPI_KEY=plain-123456789", "plain-123456789"),
+            ("a.properties", "#api.key=plain-123456789", "plain-123456789"),
+            ("a.xcconfig", "API_KEY[config=Debug] = plain-123456789", "plain-123456789"),
+            ("a.xcconfig", "// API_KEY = plain-123456789", "plain-123456789"),
             ("a.properties", "api.key=plain-123456789", "plain-123456789"),
             ("a.properties", "api.key : plain-123456789", "plain-123456789"),
             ("a.properties", "api.key plain-123456789", "plain-123456789"),

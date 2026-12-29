@@ -26,7 +26,10 @@ _CONFIG_PATHSPECS = ("*.properties", "*.xcconfig", "*.env", ":(glob)**/.env*")
 _OUTPUT_DIRS = frozenset(
     {"node_modules", "build", "dist", "target", ".gradle", ".venv", "venv", "Pods", "DerivedData"}
 )
-_ENTRY = re.compile(r"^\s*(?:export\s+)?([\w.-]+)\s*[=:]\s*(.*?)\s*$")
+# 주석 처리한 항목에도 쓰던 값이 남는다. xcconfig 는 항목 이름 뒤에 [조건] 을 붙인다.
+_ENTRY = re.compile(
+    r"^\s*(?:(?:#|!|//)[#!/\s]*)?(?:export\s+)?([\w.-]+)(?:\[[^\]]*\])*\s*[=:]\s*(.*?)\s*$"
+)
 # Java Properties 는 공백만으로도 항목 이름과 값을 나눈다. '#' 과 '!' 로 시작하면 주석이다.
 _PROPERTY = re.compile(r"^\s*(?![#!])((?:\\.|[^\s=:\\])+)(?:\s*[=:]\s*|\s+)(.*?)\s*$")
 _QUOTED = re.compile(r"([\"'`])((?:\\.|(?!\1)[^\\])*)\1")
@@ -72,13 +75,12 @@ def _values(raw: str) -> set[str]:
 
 def _read_entries(path: Path) -> set[Entry]:
     try:
-        text = path.read_text(encoding="utf-8", errors="surrogateescape")
+        text = path.read_text(encoding="utf-8-sig", errors="surrogateescape")
     except OSError:
         return set()
-    pattern = _PROPERTY if path.suffix == ".properties" else _ENTRY
     entries = set()
     for line in text.splitlines():
-        match = pattern.match(line)
+        match = (path.suffix == ".properties" and _PROPERTY.match(line)) or _ENTRY.match(line)
         if match:
             name = _unescape(match[1])
             entries |= {(name, value) for value in _values(match[2]) if _is_secret(name, value)}
