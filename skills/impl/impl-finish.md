@@ -7,7 +7,7 @@
 - 테스트 가능한 변경은 구현 전 실패와 구현 후 통과 기록을 impl-validator에 전달한다. docs-only·단순 설정은 TDD skip 사유를 남긴다.
 - 핵심 AC는 성격에 맞는 compile, 통합테스트, API/CLI smoke, 실제 앱 진입점 또는 UI 증거로 확인한다. mock-only green만으로 닫지 않는다.
 - 변경 파일이 scope와 hard boundary 안인지 확인한다.
-- 일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 대조할 때는 runtime entrypoint, capability/state owner, dependency edge, public surface, 상태 before/after, 관련 epic/decision 변화 여부를 Cartography impact 자유 prose로 정리한다. 대조한 결과 변경이 필요 없으면 해당 위치와 이유를 남깁니다.
+- 일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 제품 동작, 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 동작만 바뀌고 구조가 그대로여도 구조도에서 그 동작을 설명하는 문장을 찾아 끝까지 읽고 구현과 비교합니다. 그 동작을 설명하는 문장이 없으면 확인한 항목과 설명이 없다는 사실만 남기고 새 설명을 더하지 않습니다. 대조할 때는 runtime entrypoint, capability/state owner, dependency edge, public surface, 상태 before/after, 관련 epic/decision 변화 여부를 Cartography impact 자유 prose로 정리한다. 대조한 결과 변경이 필요 없으면 확인한 설명의 위치와 그 설명이 구현과 일치하는 근거를 남깁니다. 구조가 바뀌지 않았다는 말만으로는 근거가 되지 않습니다.
 - 대상 GitHub issue가 있으면 진입 때 보관한 typed AC snapshot을 구현·명령·agent-read 증거와 대응시킨다.
 - `(JOURNEY)` 검증이 있으면 REQ 에 적힌 매니페스트를 그대로 전부 실행하지 않는다. [공통 준비 단계가 바뀌면 진입 조건별로 대표 경로에서 확인하고](../../docs/plugin/agents/_shared/rerun-judgment.md#변경이-닿는지-읽는-법) 결과가 달라질 수 있는 시나리오를 골라 `--scenario` 로 실행하고, 닿지 않아 실행하지 않은 시나리오는 이유를 남긴다. 영향이 넓거나 판단할 수 없으면 전체로 올린다.
 
@@ -16,11 +16,13 @@
 구조도 대조가 필요하면 GREEN 뒤 final mutation owner인 메인 오케스트레이터가 merge candidate diff, Cartography impact, affected Root Cartography, 관련 epic/decision을 먼저 대조한다.
 
 - 영향 없음 또는 Root와 일치: no-op을 기록한다.
-- system boundary는 유지되지만 route/state/as-built edge가 stale: final mutation owner가 affected Root만 한 번 bounded sync한다. tracked 문서면 같은 branch에 commit한다.
+- system boundary는 유지되지만 route/state/as-built edge나 동작 설명이 stale: final mutation owner가 affected Root만 한 번 bounded sync한다. tracked 문서면 같은 branch에 commit한다.
 - system boundary/global decision 변경: route-only patch로 흡수하지 않고 `/design --revise` 또는 system checkpoint를 사용자에게 제시한다.
 
 `planned/stub → landed`는 실제 코드 경로와 제품 동작·검증 증거가 모두 있을 때만 반영한다.
 읽기 전용 validator와 headless build worker는 Cartography 문서를 직접 수정하지 않는다. 별도 module-architect 회귀 없이 final mutation owner가 정상 마감 sync를 소유한다. local-only/ignored Root는 code PR에 강제 포함하지 않되 canonical local Root를 갱신한다. durable impact handoff만으로 freshness가 해소되지는 않는다.
+
+구조도나 결정 문서를 고쳤으면 새로 쓴 조건도 구현 코드와 대조한 뒤 candidate를 freeze합니다. 리뷰 지적으로 문서를 고쳤을 때도 재리뷰를 요청하기 전에 똑같이 대조합니다.
 
 필요한 Cartography sync/no-op과 의미 단위 commit이 끝나고 tracked tree가 clean할 때 HEAD와 `HEAD^{tree}`를 candidate identity로 freeze한다.
 

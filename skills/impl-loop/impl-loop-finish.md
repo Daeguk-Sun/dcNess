@@ -122,15 +122,16 @@ Epic close의 dead code, stale registration, duplicate/example/scaffold, suppres
 
 ## Cartography freshness
 
-일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 최종 변경분을 기준으로 판단하며, 대조가 필요할 때만 다음 절차를 적용합니다.
+일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 제품 동작, 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 동작만 바뀌고 구조가 그대로여도 구조도에서 그 동작을 설명하는 문장을 찾아 끝까지 읽고 구현과 비교합니다. 그 동작을 설명하는 문장이 없으면 확인한 항목과 설명이 없다는 사실만 남기고 새 설명을 더하지 않습니다. 최종 변경분을 기준으로 판단하며, 대조가 필요할 때만 다음 절차를 적용합니다.
 
 `JOURNEY_CONVERGENCE`가 끝난 뒤 final mutation owner인 메인 오케스트레이터가 build-worker Cartography impact와 affected Root Cartography를 merge candidate 및 관련 epic/decision과 대조한다. 이 단계는 별도 agent 호출이 아니라 마감 mutation을 소유한 메인의 bounded sync다.
 
-- 영향 없음/일치: 계속한다.
-- system boundary가 유지되는 capability 상태 drift 또는 route/state/as-built edge stale: final mutation owner가 affected Root 좌표만 한 번 갱신하고 tracked 문서면 같은 branch에 commit한다.
+- 영향 없음/일치: 확인한 설명의 위치와 그 설명이 구현과 일치하는 근거를 남기고 계속한다. 구조가 바뀌지 않았다는 말만으로는 근거가 되지 않는다.
+- system boundary가 유지되는 capability 상태 drift 또는 route/state/as-built edge나 동작 설명 stale: final mutation owner가 affected Root 좌표만 한 번 갱신하고 tracked 문서면 같은 branch에 commit한다.
 - system boundary/global decision 변경: `/design --revise` 또는 system checkpoint로 보낸다.
 
 `planned/stub → landed`는 실제 코드 경로와 제품 동작·검증 증거가 모두 있을 때만 반영한다.
+구조도나 결정 문서를 고쳤으면 새로 쓴 조건도 구현 코드와 대조한 뒤 candidate를 freeze합니다. 리뷰 지적으로 문서를 고쳤을 때도 재리뷰를 요청하기 전에 똑같이 대조합니다.
 durable impact handoff만으로 freshness가 해소되지는 않는다. 대조가 필요한 경우 canonical Root sync/no-op 확인 뒤에만 candidate를 freeze한다.
 local-only/ignored Root는 code PR에 강제 포함하지 않고 canonical local Root에서 갱신한다.
 
