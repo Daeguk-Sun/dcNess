@@ -223,6 +223,28 @@ class BashPipelineSmokeTests(unittest.TestCase):
         self.assertIn("선호도, 제품 정책 결정, 운영 승인", ctx)
         self.assertIn("실행하지 못한 검증을 통과로 기록하지 않는다", ctx)
 
+    def test_session_start_limits_coordinator_notes(self) -> None:
+        """코디네이터 세션이 쓴 작업 방법보다 dcNess 절차를 우선하고, 이어받은 작업도 skill 로 시작하게 안내한다."""
+        result = _run_bash_hook(
+            "session-start.sh",
+            {"sessionId": "smoke-ses-coordinator"},
+            cwd=self.cwd,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ctx = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+
+        self.assertIn("## 코디네이터 세션이 보낸 지시", ctx)
+        for rule in (
+            "dcNess 절차와 다르면 dcNess 절차를 따른다",
+            "다른 세션의 작업을 이어받을 때도",
+            "`/impl-loop`",
+            "시안을 만들고 고치는 동안에는 skill 을 열지 않는다",
+            "시안을 고른 뒤",
+            "하지 말라고 한 범위",
+            "사용자 메시지 원문",
+        ):
+            self.assertIn(rule, ctx, f"코디네이터 지시 기준 누락: {rule}")
+
     def test_session_start_injects_merged_design_correction(self) -> None:
         """머지된 설계의 제품 동작을 정정할 때 영향 문서 목록 → 수정 뒤 점검 → 범위가 크면
         설계 검증 재실행 선택지 순서를 안내한다. 재실행은 강제하지 않는다 (#1328)."""

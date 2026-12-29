@@ -584,6 +584,18 @@ def check_write_allowed(
             f"셸 확장돼 위치 미확정 (프로젝트 밖 write 우회 방지)."
         )
 
+    reason = _check_write_from_root(agent, file_path, cwd=cwd, task_scope_paths=task_scope_paths)
+    return f"{reason} (기준 폴더: {_boundary_root(cwd or Path.cwd())})" if reason else None
+
+
+def _check_write_from_root(
+    agent: str,
+    file_path: str,
+    *,
+    cwd: Optional[Path],
+    task_scope_paths: Iterable[str],
+) -> Optional[str]:
+    """`_boundary_root` 기준 상대경로로 판단하는 Write 검사 — block reason str / None=allow."""
     norm = _normalize(file_path, cwd)
 
     # 루트 밖 경로 차단 (#694 codex P2) — _normalize 가 루트 상대화에 성공하면 항상 루트 안

@@ -9,14 +9,14 @@
 
 `/impl`의 공개 경로는 그대로 direct/design-doc 두 개다. 구현 엔진은 공개 축이 아니라 첫 source edit 전에 이미 보이는 task shape로 한 번 선택하는 내부 소유권이다. 단순·애매한 작업은 main-direct, 명확한 복잡 작업은 headless one-shot이다. 선택을 위해 추가 scan이나 질문을 하지 않으며 중간 handoff를 금지한다. deep task 파일 목록을 story/epic runner로 돌리는 흐름은 계속 [`/impl-loop`](../impl-loop/SKILL.md)의 영역이다.
 
-일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 대조가 필요한 경우 메인의 자유 prose Cartography impact와 merge candidate diff, affected Root Cartography 좌표, 관련 epic/decision을 읽기 전용 `impl-validator`에 함께 전달한다. 이 freshness boundary는 direct와 design-doc 모두 동일하다.
+일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 제품 동작, 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 대조가 필요한 경우 메인의 자유 prose Cartography impact와 merge candidate diff, affected Root Cartography 좌표, 관련 epic/decision을 읽기 전용 `impl-validator`에 함께 전달한다. 이 freshness boundary는 direct와 design-doc 모두 동일하다.
 
 ## 구현 경로 판정 그래프
 
-UI 작업이면 구현 route echo 와 별도로 **UI 기준 확보 분기**를 먼저 본다. 기준 있음(사용자 제공 이미지·스케치·HTML 또는 기존 확정본), 신규 시각 구조 + 기준 없음, 시각 구조 불변의 3분기다. 신규 시각 구조면 목업 선행을 권장하고, 사용자가 동의하면 내부 `canvas-design` 으로 확정 목업을 만든다. 사용자가 "목업 없이" 또는 "그냥 가"라고 하면 `ux-flow` 정도만 참고해 구현한다. 세 경우 모두, 목업이 없어도 `docs/design.md` 가 있으면 읽고 기존 [공통 컴포넌트](../../docs/plugin/design.md#역할별-규칙과-공통-컴포넌트)를 먼저 쓴다. 목업과 다르면 [design.md 와 목업이 다를 때](../../docs/plugin/design.md#designmd-와-목업이-다를-때)를 따르고, 공통 규칙이 바뀌면 [영향받는 화면과 목업](../../docs/plugin/design.md#공통-규칙을-바꿀-때)을 함께 고친다.
+UI 작업이면 구현 route echo 와 별도로 **UI 기준 확보 분기**를 먼저 본다. 기준 있음(사용자 제공 이미지·스케치·HTML, 대화 중 사용자가 고른 시안 또는 기존 확정본), 신규 시각 구조 + 기준 없음, 시각 구조 불변의 3분기다. 신규 시각 구조면 목업 선행을 권장하고, 사용자가 동의하면 내부 `canvas-design` 으로 확정 목업을 만든다. 사용자가 "목업 없이" 또는 "그냥 가"라고 하면 `ux-flow` 정도만 참고해 구현한다. 세 경우 모두, 목업이 없어도 `docs/design.md` 가 있으면 읽고 기존 [공통 컴포넌트](../../docs/plugin/design.md#역할별-규칙과-공통-컴포넌트)를 먼저 쓴다. 목업과 다르면 [design.md 와 목업이 다를 때](../../docs/plugin/design.md#designmd-와-목업이-다를-때)를 따르고, 공통 규칙이 바뀌면 [영향받는 화면과 목업](../../docs/plugin/design.md#공통-규칙을-바꿀-때)을 함께 고친다.
 
 ```text
-UI 기준: 기준 있음 — 사용자 제공 이미지 또는 기존 확정본 사용
+UI 기준: 기준 있음 — 사용자 제공 이미지, 대화 중 고른 시안 또는 기존 확정본 사용
 UI 기준: 신규 시각 구조 + 기준 없음 — 목업 선행 권장
 UI 기준: 시각 구조 불변 — 목업 없이 구현
 ```

@@ -107,6 +107,14 @@ dcness_write_headless_context_header() {
   fi
 }
 
+# 로컬 설정 파일의 비밀값을 저장할 로그와 보고에서 지운다. 실패해도 provider 결과는 유지한다.
+# 호출 전 SCRIPT_DIR·PROJECT_ROOT 가 있어야 한다.
+dcness_redact_secrets() {
+  PYTHONPATH="$SCRIPT_DIR/..${PYTHONPATH:+:$PYTHONPATH}" \
+    python3 -m harness.secret_redaction --project-root "$PROJECT_ROOT" "$@" >&2 \
+    || echo "[dcness] WARN: secret values may remain in: $*" >&2
+}
+
 dcness_append_final_prose_to_raw_log() {
   local label="$1"
   local prose_file="$2"

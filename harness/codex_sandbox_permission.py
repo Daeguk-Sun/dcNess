@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Sequence
 
+from harness.secret_redaction import project_secrets, redact_text
+
 
 RECEIPT_TYPE = "dcness.codex-sandbox-permission"
 RECEIPT_VERSION = 1
@@ -369,11 +371,13 @@ def record_permission_required(
         return None
     raw_log = _read_text(raw_log_path)
     provider_log = _provider_log_evidence(raw_log)
+    # 근거로 고른 줄은 잘려서 receipt 에 저장되므로, 고르기 전에 비밀값을 지운다.
+    secrets = project_secrets(project_root)
     classified = _classify(
         prose=prose,
-        raw_log=provider_log,
+        raw_log=redact_text(provider_log, secrets),
         project_root=project_root,
-        tool_output=_rollout_tool_evidence(provider_log),
+        tool_output=redact_text(_rollout_tool_evidence(provider_log), secrets),
     )
     if classified is None:
         if retry_receipt_path is not None and _conclusion_is_validation_blocked(prose):

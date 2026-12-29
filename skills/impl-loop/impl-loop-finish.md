@@ -99,7 +99,7 @@ HELPER="$PLUGIN_ROOT/scripts/dcness-helper"
 
 ### 격리 review
 
-리뷰 지적을 고칠 때는 [수정 중간 단계의 테스트 범위](../../docs/plugin/agents/_shared/rerun-judgment.md#수정-중간-단계의-테스트-범위)에 따라 검사합니다. 첫 리뷰와 재리뷰 모두 [요청하기 전에 근거를 갖춥니다](../../docs/plugin/agents/_shared/rerun-judgment.md#리뷰를-요청하기-전에-갖출-근거). 재리뷰를 요청할 때는 이번 수정의 판단 맥락으로 검사 범위와 근거, 실행한 명령과 종료 코드를 함께 넘깁니다. 같은 변경분과 검사 조건에서 구현 담당자가 이미 실행한 검사는 그 결과를 넘깁니다. 완료 조건을 완화하거나 예외를 더해야 지적이 풀리면 [고치기 전에 사용자에게 확인합니다](../../docs/plugin/agents/_shared/rerun-judgment.md#완료-조건을-바꿔야-지적이-풀릴-때).
+리뷰 지적을 고칠 때는 [수정 중간 단계의 테스트 범위](../../docs/plugin/agents/_shared/rerun-judgment.md#수정-중간-단계의-테스트-범위)에 따라 검사합니다. 구현 작업자에게 맡기기 전에는 [지시할 파일이 작업자의 수정 범위 안인지 대조하고, 밖이면 계획이나 담당을 먼저 바로잡습니다](../../docs/plugin/agents/_shared/rerun-judgment.md#재작업을-맡기기-전에-확인할-수정-범위). 첫 리뷰와 재리뷰 모두 [요청하기 전에 근거를 갖춥니다](../../docs/plugin/agents/_shared/rerun-judgment.md#리뷰를-요청하기-전에-갖출-근거). 재리뷰를 요청할 때는 이번 수정의 판단 맥락으로 검사 범위와 근거, 실행한 명령과 종료 코드를 함께 넘깁니다. 같은 변경분과 검사 조건에서 구현 담당자가 이미 실행한 검사는 그 결과를 넘깁니다. 완료 조건을 완화하거나 예외를 더해야 지적이 풀리면 [고치기 전에 사용자에게 확인합니다](../../docs/plugin/agents/_shared/rerun-judgment.md#완료-조건을-바꿔야-지적이-풀릴-때).
 
 설정된 chain이 아니라 terminal receipt의 실제 구현 성공 provider의 반대 진영을 기본 review provider로 resolve한다. Codex 구현이면 Claude review, Claude 구현이면 Codex review다. Codex reviewer가 불가하면 Claude로 폴백하고 이유를 기록한다. validator는 read-only다. headless validator 출력에 `UNTRACKED_REMAINING`·`UNTRACKED_REMOVED` 목록이 있으면 결과를 쓰기 전에 파일마다 판단한다. 검증 명령이 만든 빌드 도구 산출물이면 경로·근거·`.gitignore` 보강 권고를 보고하고 진행하며, 그 밖의 파일은 사용자에게 넘긴다(기준: [`loop-procedure.md`](../../docs/plugin/loop-procedure.md) 의 "headless validator 의 작업 공간 검사" 단락). MUST FIX가 있으면 실제 구현 provider와 동일한 build-worker가 root-cause 수정하고 그 수정이 닿는 gate를 재실행한다. 수정 build-worker는 task loop와 같은 state로, mode 없이 `--rework`로 시작한다. chain은 모든 task가 completed(`action=done`)일 때만 마지막 task run에 새 build-worker step을 열고, 그 step의 쓰기 범위는 chain task 전체 `### 수정 허용` 합집합이다. 마감 run에는 candidate·`acceptance_required`·`journey_deferred` 같은 마감 상태가 있으므로 `end-run`으로 닫고 새 run을 열지 않는다. 마지막 task run은 chain 출력의 `DCNESS_RUN_ID=<rid>`를 앞에 붙여 지정한다. 지정하지 않으면 chain은 run을 추측하지 않고 새 run도 만들지 않으며 열린 run 후보를 보여 주고 멈춘다. 같은 run의 validator·acceptance step, `journey-deferred`, `end-run`에도 같은 값을 붙인다. validator wrapper 출력 끝에 `NOT RECORDED`가 있으면 결과가 run에 기록되지 않아 마감 근거가 아니므로 같은 값을 붙여 다시 실행한다. `begin-step`을 먼저 부르거나 `--chain-state`를 빼지 않는다.
 
@@ -122,15 +122,16 @@ Epic close의 dead code, stale registration, duplicate/example/scaffold, suppres
 
 ## Cartography freshness
 
-일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 최종 변경분을 기준으로 판단하며, 대조가 필요할 때만 다음 절차를 적용합니다.
+일반 문서의 오탈자처럼 변경분만으로 제품 동작과 설계에 영향이 없다고 확신할 수 있으면 구조도 위치를 찾거나 대조 결과를 따로 기록하지 않습니다. 제품 동작, 진입점, 상태 관리 책임, 의존성, 공개 API, 설계 계약이 달라지거나 영향이 불분명하면 구조도와 대조합니다. 동작만 바뀌고 구조가 그대로여도 구조도에서 그 동작을 설명하는 문장을 찾아 끝까지 읽고 구현과 비교합니다. 그 동작을 설명하는 문장이 없으면 확인한 항목과 설명이 없다는 사실만 남기고 새 설명을 더하지 않습니다. 최종 변경분을 기준으로 판단하며, 대조가 필요할 때만 다음 절차를 적용합니다.
 
 `JOURNEY_CONVERGENCE`가 끝난 뒤 final mutation owner인 메인 오케스트레이터가 build-worker Cartography impact와 affected Root Cartography를 merge candidate 및 관련 epic/decision과 대조한다. 이 단계는 별도 agent 호출이 아니라 마감 mutation을 소유한 메인의 bounded sync다.
 
-- 영향 없음/일치: 계속한다.
-- system boundary가 유지되는 capability 상태 drift 또는 route/state/as-built edge stale: final mutation owner가 affected Root 좌표만 한 번 갱신하고 tracked 문서면 같은 branch에 commit한다.
+- 영향 없음/일치: 확인한 설명의 위치와 그 설명이 구현과 일치하는 근거를 남기고 계속한다. 구조가 바뀌지 않았다는 말만으로는 근거가 되지 않는다.
+- system boundary가 유지되는 capability 상태 drift 또는 route/state/as-built edge나 동작 설명 stale: final mutation owner가 affected Root 좌표만 한 번 갱신하고 tracked 문서면 같은 branch에 commit한다.
 - system boundary/global decision 변경: `/design --revise` 또는 system checkpoint로 보낸다.
 
 `planned/stub → landed`는 실제 코드 경로와 제품 동작·검증 증거가 모두 있을 때만 반영한다.
+구조도나 결정 문서를 고쳤으면 새로 쓴 조건도 구현 코드와 대조한 뒤 candidate를 freeze합니다. 리뷰 지적으로 문서를 고쳤을 때도 재리뷰를 요청하기 전에 똑같이 대조합니다.
 durable impact handoff만으로 freshness가 해소되지는 않는다. 대조가 필요한 경우 canonical Root sync/no-op 확인 뒤에만 candidate를 freeze한다.
 local-only/ignored Root는 code PR에 강제 포함하지 않고 canonical local Root에서 갱신한다.
 
@@ -143,7 +144,7 @@ local-only/ignored Root는 code PR에 강제 포함하지 않고 canonical local
 - 검증자가 push 전에 결과를 읽어야 하면 프로젝트 루트에서 `python3 "$PLUGIN_ROOT/harness/local_checks.py" finish`를 실행합니다. 실패하면 마감을 중단합니다. 성공하면 해당 명령과 결과를 검증자에게 전달합니다.
   - 마감 담당자가 프로젝트 소스와 설정, Gradle 사용자 설정(`GRADLE_USER_HOME` 또는 기본 `~/.gradle`)만으로 검사하는지 확인합니다. 이 조건을 충족하고 `.gradle`, `build`, `app/build`와 하네스 기록이 출력 전용일 때만 명령 끝에 `--project-inputs`를 붙여 성공 기록을 남깁니다.
   - Gradle 사용자 설정 경로를 별도로 지정하거나 저장소 밖의 스크립트를 불러오는 경우, 출력 디렉터리에서 설정을 읽는 경우, 입력을 확정할 수 없는 경우에는 옵션 없이 실행합니다. 훅이 다시 검사합니다.
-- 결과가 push 전에 필요하지 않은 중복 검사는 pre-push 훅에서 한 번 실행합니다. 훅이 설치되지 않았으면 마감 때 직접 실행합니다.
+- 결과가 push 전에 필요하지 않은 중복 검사는 pre-push 훅에서 한 번 실행합니다. 훅이 설치되지 않았으면 마감 때 직접 실행합니다. `docs/` 아래 문서만 바뀌어 훅이 검사를 건너뛰었으면 통과가 아니라 건너뛴 것으로 보고합니다.
 - 훅은 같은 커밋, 작업 파일, 설정, 명령과 환경에서 성공한 기록을 한 번만 사용합니다. 동일한 조건인지 확인할 수 없으면 다시 실행합니다. CI와 검토한 커밋의 일치 확인은 그대로 수행합니다.
 
 ## fail-fast validation sequence와 product acceptance
@@ -205,7 +206,7 @@ Epic 종료 가능이 아니면 close를 보류하고, 막은 이유마다 어�
 - validator provider/tool transient에서 tracked HEAD/tree가 그대로면 acceptance PASS를 유지하고 validator만 재실행한다.
 - validator PASS 뒤 tracked tree가 바뀌거나 두 receipt의 candidate identity가 다르면 acceptance 결과와 close를 거부한다.
 
-재리뷰와 재검수는 횟수로 멈추지 않는다. `impl-validator FAIL → root-cause 수정 → 재리뷰`와 `product-acceptance auto-fixable gap → rework → 재검수`를 다시 돌리기 전에 메인은 [`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md#검증-지적이-반복될-때) 기준으로 수렴 여부를 읽고, 멈추면 [멈출 때의 보고](../../docs/plugin/agents/_shared/rerun-judgment.md#멈출-때의-보고)대로 알린다. 재검수 지시에 판정 항목(이전에 대조하지 않은 화면의 목업 대조 등)을 추가해야 하면 그 항목과 이유만 명시하고, 증거를 얻는 방법은 product-acceptance 가 [판정 항목 선택 기준](../../docs/plugin/agents/_shared/rerun-judgment.md#다시-볼-판정-항목을-고른다)으로 정하게 둔다.
+재리뷰와 재검수는 횟수로 멈추지 않는다. `impl-validator FAIL → root-cause 수정 → 재리뷰`와 `product-acceptance auto-fixable gap → rework → 재검수`를 다시 돌리기 전에 메인은 [`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md#검증-지적이-반복될-때) 기준으로 수렴 여부를 읽고, 멈추면 [멈출 때의 보고](../../docs/plugin/agents/_shared/rerun-judgment.md#멈출-때의-보고)대로 알린다. 검수 gap을 구현 작업자에게 맡길 때도 [수정 범위](../../docs/plugin/agents/_shared/rerun-judgment.md#재작업을-맡기기-전에-확인할-수정-범위)를 먼저 대조한다. 재검수 지시에 판정 항목(이전에 대조하지 않은 화면의 목업 대조 등)을 추가해야 하면 그 항목과 이유만 명시하고, 증거를 얻는 방법은 product-acceptance 가 [판정 항목 선택 기준](../../docs/plugin/agents/_shared/rerun-judgment.md#다시-볼-판정-항목을-고른다)으로 정하게 둔다.
 
 설계·AC 충돌이나 `ESCALATE`도 [메인이 근거를 대조해 판단한다](impl-loop-routing.md#메인의-판단). 마감 PR 밖의 별도 작업으로 넘기는 gap 은 [`acceptance-routing.md` Gap 처리](../acceptance/acceptance-routing.md#gap-처리)의 등록 규칙(묻지 않고 `/to-issue` 등록, 공개 위험 gap 예외, 사용자 거부 시 보고만)을 따른다.
 
