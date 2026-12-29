@@ -120,7 +120,7 @@ prompt에는 다음만 둔다.
 - 진본에 없는 scope/test 제약
 - 화면 배치나 동작을 바꾸는 task면, 화면 크기(가로 화면 포함), 글자 크기, 조작 도중의 상황에서 지켜야 할 결과 중 AC snapshot이나 task REQ에 없는 것. 모두 있으면 `화면 조건: 추가 없음`이라고 적는다
 
-빠진 화면 조건은 AC snapshot에도 더해 재작업·리뷰·제품 검수 prompt와 마감 대조에 쓴다. 이때 이슈와 REQ는 고치지 않고, 이슈 본문은 마감 때 고친다. Story AC·설계·확정 목업으로 결과를 정할 수 없을 때만 사용자에게 묻는다.
+빠진 화면 조건은 AC snapshot에도 더해 재작업·리뷰·제품 검수 prompt와 마감 대조에 쓴다. 이어받은 세션에 더한 조건의 기록이 없으면 이미 끝난 화면 task의 조건도 같은 기준으로 다시 확인한다. 이때 이슈와 REQ는 고치지 않고, 이슈 본문은 마감 때 고친다. Story AC·설계·확정 목업으로 결과를 정할 수 없을 때만 사용자에게 묻는다.
 
 과거 transcript, review/close 절차, provider 설명, worktree 경로, `[PREVIOUS_TASKS]`를 복사하지 않는다. wrapper가 worktree와 이전 task 요약을 동적으로 합성한다. chain이 `FALLBACK_TO_CLAUDE_MAIN`으로 끝났을 때만 chain이 출력한 `CHAIN CONTEXT` 블록을 build-worker prompt에 그대로 넣는다. 구현 방법·assert 방식·알고리즘을 처방하지 않는다.
 

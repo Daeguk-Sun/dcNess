@@ -7,7 +7,7 @@
 - 단일 story는 story branch vs main, 다중 story는 최종 stack tip vs main을 merge candidate로 고정한다.
 - task별 commit, 검증 명령, build-worker 최종 보고(구현 전 실패 기록 포함, 보고에 없으면 해당 run 폴더의 다른 기록에서 찾는다), target GitHub issue AC snapshot을 수집한다. 구조도 대조가 필요하면 build-worker Cartography impact, affected Root Cartography, 관련 epic/decision도 수집한다.
 - review 대상이 commit이면 commit id와 변경 파일 목록을 선행한다. uncommitted diff일 때만 diff 파일을 쓴다.
-- 첫 라운드는 base..candidate 전체 holistic 입력을 준다. 재리뷰(`FAIL` 뒤 root-cause 수정이든 직전 `PASS` 뒤 추가 커밋이든)에서는 validator 실행 도구가 같은 작업 폴더에서 이어진 커밋의 직전 receipt를 run이 달라도 `[PREVIOUS_RECEIPT]`로 붙인다. 여기에 `prose_file` + `sha256`, 직전 candidate HEAD/tree/workspace root, 현재 candidate HEAD/tree/workspace root가 들어가므로 메인 prompt에는 이번 finding과 판단 맥락만 쓴다.
+- 첫 라운드는 base..candidate 전체 holistic 입력을 준다. 재리뷰(`FAIL` 뒤 root-cause 수정이든 직전 `PASS` 뒤 추가 커밋이든)에서는 validator 실행 도구가 같은 작업 폴더에서 이어진 커밋의 직전 receipt를 run이 달라도 `[PREVIOUS_RECEIPT]`로 붙인다. 여기에 `prose_file` + `sha256`, 직전 candidate HEAD/tree/workspace root, 현재 candidate HEAD/tree/workspace root가 들어가므로 메인 prompt에 다시 쓰지 않는다. 메인 prompt에는 이번 finding, 판단 맥락, 이슈에 아직 없는 완료 조건을 쓴다.
 - [`agent-prompt-slots.md`](../../docs/plugin/templates/agent-prompt-slots.md)는 validator/acceptance 호출 직전에만 읽는다.
 
 ## Epic 마지막 Story 판정
