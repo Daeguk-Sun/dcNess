@@ -467,6 +467,61 @@ class DocsOnlyPushTests(PrePushFixture):
                 self._assert_checked(self._update(second))
                 self._git("update-ref", "-d", name)
 
+    def test_only_the_exact_origin_main_ref_is_the_base(self) -> None:
+        name = "refs/remotes/origin/main"
+        base = self._git("rev-parse", "HEAD")
+        self._write("app/Main.kt")
+        code = self._commit("code")
+        self._write("docs/prd.md")
+        refs = self._update(self._commit())
+        self._git("update-ref", "-d", name)
+
+        def update(ref: str, sha: str) -> None:
+            self._git("update-ref", ref, sha)
+
+        # code 를 가리키는 ref 를 비교 기준으로 쓰면 앞선 코드 변경을 놓친다.
+        # 대소문자만 다른 loose ref 는 macOS 처럼 대소문자를 구분하지 않는 곳에서 섞인다.
+        # main/sub 은 어느 파일 시스템에서나 이름을 접두어로만 비교하면 섞인다.
+        others = (
+            "refs/remotes/origin/Main", "refs/remotes/Origin/main", f"{name}/sub", f"{name}2",
+            f"refs/tags/{name}", f"refs/heads/{name}", "refs/heads/origin/main",
+        )
+        for other in others:
+            for packed in (False, True):
+                with self.subTest(other=other, packed=packed):
+                    update(other, code)
+                    if packed:
+                        self._git("pack-refs", "--all")
+                    self._assert_checked(refs)
+                    self._git("update-ref", "-d", other)
+        with self.subTest("main 과 Main 이 함께 있음"):
+            update(name, base)
+            self._git("pack-refs", "--all")
+            update("refs/remotes/origin/Main", code)
+            self._assert_checked(refs)
+            self._git("update-ref", "-d", "refs/remotes/origin/Main")
+        with self.subTest("심볼릭 ref 의 대상 없음"):
+            self._git("symbolic-ref", name, "refs/remotes/origin/gone")
+            self._assert_checked(refs)
+
+    def test_origin_main_is_found_in_every_storage_form(self) -> None:
+        name = "refs/remotes/origin/main"
+        self._write("app/Main.kt")
+        code = self._commit("code")
+        self._write("docs/prd.md")
+        refs = self._update(self._commit())
+        self._git("pack-refs", "--all")
+        with self.subTest("packed 뒤 loose 갱신"):
+            self._git("update-ref", name, code)
+            self._assert_skipped(refs)
+        with self.subTest("packed"):
+            self._git("pack-refs", "--all")
+            self._assert_skipped(refs)
+        with self.subTest("심볼릭 ref"):
+            self._git("update-ref", "refs/remotes/origin/trunk", code)
+            self._git("symbolic-ref", name, "refs/remotes/origin/trunk")
+            self._assert_skipped(refs)
+
     def test_shallow_history_runs_checks(self) -> None:
         # main 의 코드 변경을 되돌린 커밋의 부모가 잘리면 더 오래된 공통 조상만 보인다.
         base = self._git("rev-parse", "HEAD")

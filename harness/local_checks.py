@@ -129,8 +129,10 @@ def only_documents_changed(head: str) -> bool:
         # A shallow history can also hide the real common ancestor.
         if read("rev-parse", "--is-shallow-repository").strip() != b"false":
             return False
-        # merge-base also accepts tags or branches with the same full name.
-        main = read("show-ref", "--verify", "--hash", "refs/remotes/origin/main").decode().strip()
+        # Looking a ref up by name can return a different ref. Compare listed names.
+        name = "refs/remotes/origin/main"
+        listed = read("for-each-ref", "--format=%(refname) %(objectname)", name)
+        main = dict(line.split() for line in listed.splitlines())[name.encode()].decode()
         bases = read("merge-base", "--all", main, head).decode().split()
         if len(bases) != 1:
             return False
@@ -139,7 +141,7 @@ def only_documents_changed(head: str) -> bool:
             "diff-tree", "-r", "-z", "--name-only", "--no-renames",
             "--ignore-submodules=none", bases[0], head,
         ).split(b"\0")[:-1]
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, subprocess.CalledProcessError, KeyError):
         return False
     # Tests can read mockups, so docs/design-variants counts as code.
     return bool(changed) and all(
