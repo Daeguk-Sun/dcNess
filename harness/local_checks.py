@@ -115,6 +115,38 @@ def run_suite(env: dict[str, str] | None) -> int:
     )
 
 
+def only_documents_changed(head: str) -> bool:
+    """Compare with origin/main. Treat any uncertainty as a code change."""
+    # Local replace refs and grafts can make Git report a different ancestor.
+    env = {**os.environ, "GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull}
+
+    def read(*args: str) -> bytes:
+        return subprocess.check_output(  # nosec B603 B607
+            ["git", *args], env=env, stderr=subprocess.DEVNULL
+        )
+
+    try:
+        # A shallow history can also hide the real common ancestor.
+        if read("rev-parse", "--is-shallow-repository").strip() != b"false":
+            return False
+        # merge-base also accepts tags or branches with the same full name.
+        main = read("show-ref", "--verify", "--hash", "refs/remotes/origin/main").decode().strip()
+        bases = read("merge-base", "--all", main, head).decode().split()
+        if len(bases) != 1:
+            return False
+        # Without rename detection, a move also lists the original path.
+        changed = read(
+            "diff-tree", "-r", "-z", "--name-only", "--no-renames",
+            "--ignore-submodules=none", bases[0], head,
+        ).split(b"\0")[:-1]
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    # Tests can read mockups, so docs/design-variants counts as code.
+    return bool(changed) and all(
+        path.startswith(b"docs/") and path.split(b"/")[1] != b"design-variants" for path in changed
+    )
+
+
 def run(finish: bool, head: str) -> int:
     env = check_environment()
     try:
@@ -158,4 +190,10 @@ if __name__ == "__main__":
             except subprocess.CalledProcessError:
                 candidate = ""
         sys.exit(run(True, candidate))
+    if sys.argv[2] and only_documents_changed(sys.argv[2]):
+        print(
+            "[pre-push] origin/main과 비교해 docs/ 아래 문서만 바뀌어 로컬 lint·빌드·테스트를 건너뜁니다.",
+            file=sys.stderr,
+        )
+        sys.exit(0)
     sys.exit(run(False, sys.argv[2]))
