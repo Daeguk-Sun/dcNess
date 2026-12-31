@@ -118,13 +118,14 @@ UI 라이브러리는 앱 테마에서 지정하지 않은 색을 자기 기본�
 [`design-variants.md`](design-variants.md)가 소유한다. 본 문서는 디자인 토큰 규격만
 소유하며 산출물 폴더 계약을 반복하지 않는다.
 
-designer 산출물은 `docs/design-variants/drafts/<screen-id>-draft<N>.html` 형태의 static
-HTML 단일 파일이다. 별도 build, dev server, 프레임워크 런타임을 요구하지 않는다.
-사용자 PICK 뒤 내부 `canvas-design` 절차가 확정본 이동과 파생 산출물 재생성을 수행한다.
+시안과 확정본은 static HTML 단일 파일이다. 별도 build, dev server, 프레임워크 런타임을
+요구하지 않는다. 사용자가 고르기 전에는 [고르기 전 시안](design-variants.md#고르기-전-시안)
+기준으로 만들고, 고른 뒤에는 내부 `canvas-design` 절차가 고른 안을 확정본 규격으로 옮기고
+파생 산출물을 다시 만든다.
 
-`/ux` 는 구현 없이 목업과 흐름을 먼저 탐색하는 utility 이며, 같은 `canvas-design` 절차를 따른다. `ux-flow.md` 화면 인벤토리는 `hi-fi 목업 필요` 열에 `필요/불필요` 를 표시하고, designer 는 `필요` 화면만 draft 로 만든다. 부수 화면은 text wireframe 으로 충분하며 전 화면 일괄 목업화하지 않는다.
+`/ux` 는 구현 없이 목업과 흐름을 먼저 탐색하는 utility 이며, 같은 `canvas-design` 절차를 따른다. `ux-flow.md` 화면 인벤토리는 `hi-fi 목업 필요` 열에 `필요/불필요` 를 표시하고, `필요` 화면만 시안을 만든다. 부수 화면은 text wireframe 으로 충분하며 전 화면 일괄 목업화하지 않는다.
 
-HTML 시안은 다음을 포함한다:
+확정본 규격으로 옮긴 HTML은 다음을 포함한다:
 
 - `:root` CSS custom property 토큰
 - 주요 화면/컴포넌트의 `data-node-id`

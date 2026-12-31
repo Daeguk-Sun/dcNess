@@ -27,7 +27,7 @@ escalate 계열 수신 시 **메인이 즉시 사용자 보고 후 대기** (자
 
 - **기존 PRD 변경** → 본 skill 재진입. `Edit` 도구 *섹션 단위 patch* 의무 (Write 통째 X — 기존 PRD 의 모르는 부분 silent 변경 위험).
 - **PRD 위반 / 범위 escalate** → 설계·구현 단계의 agent (system-architect / module-architect / ux-architect / build-worker) 가 PRD 불일치·범위 모호를 발견하면 작업 중단 + `/spec` 재진입 권고로 본 skill 로 되돌아온다 (해당 agent 가 정해지지 않은 제품 내용을 PRD 에 직접 쓰지 않는다. 이미 정한 내용을 PRD 문구에 맞추는 수정은 ux-architect·designer 가 할 수 있다).
-- **`UX_REFINE_READY` 후속** — ux-architect 가 REFINE 분기로 끝나면 designer 호출 (그 분기 규칙은 [`../design/design-routing.md`](../design/design-routing.md) 영역 — 본 skill 은 PRD 단계라 여기서 끝).
+- **`UX_REFINE_READY` 후속** — ux-architect 가 REFINE 분기로 끝나면 `canvas-design` 진행 (그 분기 규칙은 [`../design/design-routing.md`](../design/design-routing.md) 영역 — 본 skill 은 PRD 단계라 여기서 끝).
 
 ### 단방향 관례 — `/design` 진입 후 `/tech-review` 재호출 비권장
 
@@ -37,7 +37,7 @@ escalate 계열 수신 시 **메인이 즉시 사용자 보고 후 대기** (자
 
 - 버그 수정 / 한 줄 수정 → `/impl`
 - GitHub issue 초안/등록 → `/to-issue`
-- 디자인만 → `docs/design-variants/` seed 보장 후 designer 직접 (`docs/design-variants/drafts/*.html` static HTML draft)
+- 디자인만 → `docs/design-variants/` seed 보장 후 `canvas-design` (`docs/design-variants/drafts/*.html` static HTML 시안)
 - 이미 PRD/stories.md 머지 완료 → PRD 의 **기술 검토 필요 영역**과 `docs/tech-review.md` 존재 여부를 먼저 확인. 미검증 검토 항목이 남았으면 `/design` 으로 가지 말고 `/spec` 재진입 또는 `/tech-review` preflight 로 회수한다.
 
 ## 후속 (skill 종료 후)

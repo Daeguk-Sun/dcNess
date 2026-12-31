@@ -292,6 +292,43 @@ class CanvasDesignWorkflowTests(unittest.TestCase):
         self.assertIn("docs/design-variants/drafts/", self.designer)
         self.assertNotIn("design-variants/<screen>-v<N>.html", self.designer)
 
+    def test_draft_before_pick_has_no_confirmed_format(self) -> None:
+        """고르기 전 시안은 무엇을 정하는지에 따라 만들고, 고른 안만 확정본 규격으로 옮긴다 (#1604)."""
+        contract = (ROOT / "docs" / "plugin" / "design-variants.md").read_text(encoding="utf-8")
+        draft = contract.split("## 고르기 전 시안\n", 1)[1].split("\n## ", 1)[0]
+        before, convert = draft.split("### 고른 안을 확정본으로 옮기기\n", 1)
+        for needle in ("모양이나 배치", "2~3개", "지금 화면", "동작", "눌러 볼 수 있는 목업 하나",
+                       "다른 앱 사례", "상황을 3개 이상", "추천", "요구하지 않는다"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, before)
+        self.assertIn("[화면 확정본](#화면-확정본) 규격", convert)
+        self.assertIn("모양과 문구", convert)
+
+        work = self.designer.split("## 작업 흐름\n", 1)[1].split("### 고른 안 옮기기\n", 1)
+        for spec in ("data-node-id", "data-variant", "data-device-frame"):
+            with self.subTest(spec=spec):
+                self.assertNotIn(spec, work[0])
+        self.assertIn("화면 확정본 규격", work[1].split("\n### ", 1)[0])
+        for text in (self.ux, (ROOT / "docs" / "plugin" / "design.md").read_text(encoding="utf-8")):
+            self.assertNotIn("draft 산출물은 `docs/design-variants/drafts/<screen-id>-draft<N>.html`, `data-node-id`", text)
+            self.assertNotIn("HTML 시안은 다음을 포함한다", text)
+
+    def test_picked_draft_becomes_confirmed_before_worker(self) -> None:
+        """대화에서 고른 시안은 확정본으로 옮기고 커밋한 뒤 구현 작업자를 부른다 (#1604)."""
+        canvas = (ROOT / "skills" / "canvas-design" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("`picked-draft`", canvas)
+        self.assertIn("구현 작업자를 부르기 전에", canvas)
+        self.assertIn("메인이 직접 그리고 고친다", canvas)
+        self.assertIn("여러 화면을 한꺼번에", canvas)
+        self.assertIn("프로토타입과 보드가 이미 있으면", canvas)
+        self.assertIn("화면 인벤토리의 `확정 목업 경로`", canvas)
+        self.assertIn("고른 동작", canvas)
+        self.assertLess(canvas.index("고른 동작"), canvas.index("고르기 전 시안을 지운다"))
+        self.assertLess(canvas.index("verify-boards.mjs"), canvas.index("고르기 전 시안을 지운다"))
+        self.assertIn("원인, 참고한 앱 사례와 출처, 확인하지 못한 것", canvas)
+        self.assertLess(self.impl.index("`picked-draft`"), self.impl.index("headless one-shot이면 worktree 진입 직후"))
+        self.assertIn("`picked-draft`", self.impl_loop)
+
     def test_init_dcness_deploys_canonical_docs_design_variants_seed(
         self,
     ) -> None:
@@ -336,9 +373,9 @@ class CanvasDesignWorkflowTests(unittest.TestCase):
 
         self.assertIn("design-variants seed 보장", self.ux_routing)
         self.assertIn("designer-ROUND", self.ux_routing)
-        self.assertIn("UX_REFINE_READY` → design-variants seed 보장 후 designer", self.design_routing)
-        self.assertIn("`docs/design-variants/` seed 보장 후 designer", self.design)
-        self.assertIn("docs/design-variants/` seed 보장 후 designer", self.spec_routing)
+        self.assertIn("UX_REFINE_READY` → design-variants seed 보장 후 canvas-design", self.design_routing)
+        self.assertIn("`docs/design-variants/` seed 보장 후 `canvas-design`", self.design)
+        self.assertIn("docs/design-variants/` seed 보장 후 `canvas-design`", self.spec_routing)
 
     def test_design_seed_template_keeps_drafts_directory_materialized(self) -> None:
         gitignore = (ROOT / "templates" / "design-variants" / ".gitignore").read_text(

@@ -47,7 +47,7 @@ flowchart TB
   UX -->|UX_FLOW_READY| UXPR[stage 1 PR]
   UXPR -->|DESIGN_UX_PR_MERGED| START
   UX -->|UX_REFINE_READY| SEED[design-variants seed 보장]
-  SEED --> DS[designer]
+  SEED --> DS[canvas-design / 사용자 PICK]
   BOOT -->|yes| SA_BOOT[system-architect thin bootstrap]
   BOOT -->|no + system boundary/storage policy/global decision 영향| SA_CHECK
   BOOT -->|no + boundary 변화 없음| MA_BATCH[module-architect epic-batch]
@@ -89,12 +89,12 @@ flowchart TB
 | **design-ux stage** | `DESIGN_UX_PR_MERGED` → `/design` dispatcher 재판정. 신규 UX stage 는 durable `ux-flow.md` 존재 + full design pack 부재이면 design-system stage, UX revision mode 는 메인이 변경 크기로 2단계가 필요하다고 판단했을 때만 stage 1 revision PR 뒤 design-system revision mode, 아니면 stage 1 에서 종료 · `ESCALATE` → 사용자 |
 | **design-system stage** | `DESIGN_SYSTEM_PR_MERGED` → `/impl <epic-path>` 안내 · `ESCALATE` → 사용자 |
 | **impl-validator:CODEBASE_SANITY** | stale/missing receipt의 affected scope `PASS` → 메인이 현재 tree identity receipt를 local 경로에 보존하고 Cartography freshness preflight · `FAIL` → 설계 진입을 막지 않는다. 메인이 finding과 이번 설계의 관련성을 판단해 계속(finding을 설계 agent 입력으로 전달하고 Cartography freshness preflight) 또는 중단하고, 그 이유를 사용자에게 보고 · `ESCALATE` → 사용자 |
-| **ux-architect** | `UX_FLOW_READY` → stage 1 PR 생성(stage 1 로 끝나는 revision 만 사용자 최종 설계 승인 후, stage 2 로 이어지면 승인 없이) → `/design` dispatcher 재판정 · `UX_REFINE_READY` → design-variants seed 보장 후 designer · `UX_FLOW_ESCALATE` → 사용자. (UI-less epic 이면 메인이 호출 안 함 — [`SKILL.md`](SKILL.md) UI-less 분기) |
+| **ux-architect** | `UX_FLOW_READY` → stage 1 PR 생성(stage 1 로 끝나는 revision 만 사용자 최종 설계 승인 후, stage 2 로 이어지면 승인 없이) → `/design` dispatcher 재판정 · `UX_REFINE_READY` → design-variants seed 보장 후 canvas-design · `UX_FLOW_ESCALATE` → 사용자. (UI-less epic 이면 메인이 호출 안 함 — [`SKILL.md`](SKILL.md) UI-less 분기) |
 | **module-architect** | `PASS` → architecture-validator(final epic 검증) · `SYSTEM_CHECKPOINT_REQUIRED` → system-architect opt-in checkpoint · `SPEC_GAP_FOUND` → module-architect(epic-batch) 보강([재시도 판단](#재시도-판단)) · `ESCALATE` → 사용자 · `NEW_DEP_ESCALATE` → 4안([escalate 처리](#escalate-처리)) |
 | **system-architect(thin bootstrap)** | `PASS` → module-architect(epic-batch) · `ESCALATE` → `/spec` 재진입 또는 사용자 위임 · `NEW_DEP_ESCALATE` → 4안([escalate 처리](#escalate-처리)) |
 | **system-architect(opt-in checkpoint)** | `PASS` → module-architect(epic-batch) · `ESCALATE` → `/spec` 재진입 또는 사용자 위임 · `NEW_DEP_ESCALATE` → 4안([escalate 처리](#escalate-처리)) |
 | **architecture-validator** | `PASS`(final epic 검증) → SKILL.md Step 5 end-run/metrics freeze 후 사용자 최종 설계 승인 + commit/PR · `FAIL` → finding 분류별 재진입([finding 분류 분기](#finding-분류-분기)) · `ESCALATE` → 사용자 |
-| **designer** | `PASS` → 사용자 PICK · `ESCALATE` → 사용자. (UX_REFINE 분기 진입 시) |
+| **designer** | canvas-design 이 맡긴 작업의 결론: 시안 `PASS` → 사용자 PICK · 고른 안 옮기기 `PASS` → 메인이 고른 안과 대조한 뒤 확정본 승격 · `ESCALATE` → 사용자 |
 
 표만으로 안 풀리는 맥락:
 
