@@ -127,7 +127,7 @@ Project 미러까지 원하면 `--owner` / `--project` 를 명시하거나 repo 
 
 ### PR merge 후처리 — close + label cleanup
 
-close 를 발동하는 PR 의 CI와 최종 review 증거가 확정된 뒤, merge 전 메인은 진입 preflight 에서 읽어 보관한 target GitHub issue AC snapshot 과 구현·검증 증거를 완료 후보 issue 별로 전수 대조한다. task/story 진행 중 issue 를 수정하지 않는다. 다시 조회하는 것은 [리뷰를 요청할 때](agents/_shared/rerun-judgment.md#리뷰를-요청하기-전에-갖출-근거)뿐이다. story-close acceptance verdict에서 자동 판정 및 `(JOURNEY)`로 충족된 typed AC만 메인이 체크하고 `사람 확인 안내`는 미체크로 둔다. 이 체크박스 write는 issue별 close 경계에서 한 번 수행한다. 갱신 body 는 각각 다음 명령으로 감사한다.
+close 를 발동하는 PR 의 CI와 최종 review 증거가 확정된 뒤, merge 전 메인은 진입 preflight 에서 읽어 보관한 target GitHub issue AC snapshot 과 구현·검증 증거를 완료 후보 issue 별로 전수 대조한다. 착수 때 빠진 화면 조건을 완료 조건에 더하는 경우가 아니면 task/story 진행 중 issue 를 수정하지 않는다. 다시 조회하는 것은 [리뷰를 요청할 때](agents/_shared/rerun-judgment.md#리뷰를-요청하기-전에-갖출-근거)뿐이다. story-close acceptance verdict에서 자동 판정 및 `(JOURNEY)`로 충족된 typed AC만 메인이 체크하고 `사람 확인 안내`는 미체크로 둔다. 이 체크박스 write는 issue별 close 경계에서 한 번 수행한다. 갱신 body 는 각각 다음 명령으로 감사한다.
 
 ```bash
 node "$PLUGIN_ROOT/scripts/check_issue_body.mjs" \

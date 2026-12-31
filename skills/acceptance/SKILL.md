@@ -82,6 +82,7 @@ mode: STORY_ACCEPTANCE
 - <docs/index.md>
 - <docs/prd.md>
 - <docs/epics/<epic>/stories.md>
+- <story issue 본문>
 - <관련 docs/decisions/ decision, impl/architecture 문서가 있으면>
 구현 증거:
 - <구현 PR 목록>
@@ -116,6 +117,7 @@ mode: EPIC_ACCEPTANCE
 기준 문서:
 - <docs/prd.md>
 - <docs/epics/<epic>/stories.md>
+- <이번에 닫을 story issue 본문>
 - <관련 docs/decisions/ decision, architecture/impl 문서>
 구현 증거:
 - <story별 구현 PR 목록>

@@ -76,7 +76,8 @@ helper가 실패하면(state가 아직 없거나 blocked/error task가 있을 �
 
 warm handoff나 사용자 입력이 exact task path·AC snapshot pointer·slim prompt와
 feature worktree 상태를 이미 확정했으면 이 snapshot을 다시 `ls`/`find`/`cat`하지
-않는다. one-shot launch가 첫 tool-bearing turn에 포함된다. 진행 뷰는 launch 뒤에
+않는다. 단, 화면을 바꾸는 story인데 화면 조건을 확인한 결과가 없으면 launch 전에 [2절](#2-worktree가-첫-mutation보다-먼저)대로
+확인한다. one-shot launch가 첫 tool-bearing turn에 포함된다. 진행 뷰는 launch 뒤에
 그린다. worktree/default-branch 정합은 chain이 mutation 전에 검증한다.
 
 1. `stories.md`의 parent epic/story issue pointer를 확인한다.
@@ -93,6 +94,7 @@ feature worktree 상태를 이미 확정했으면 이 snapshot을 다시 `ls`/`f
 - worktree 진입 뒤 task pointer와 test seam만 다시 잡는다.
 - `.dcness-work` state, `begin-run`, issue lifecycle mutation은 worktree 진입 전 실행하지 않는다.
 - worktree 진입 뒤, 그리고 다음 story 를 시작할 때마다 그 story issue 를 [작업 시작](../../docs/plugin/issue-lifecycle.md#작업-시작과-pr-생성) 대로 `start-work --apply` 로 `In progress` 로 바꾼다.
+- 화면을 바꾸는 story면 이때 화면 크기(가로 포함)·글자 크기·조작 도중에 지켜야 할 결과가 story issue의 완료 조건에 있는지 확인한다. 빠진 것은 메인이 이슈에 typed AC로 적고, 고친 본문을 AC snapshot으로 쓴다.
 - canvas-design의 seed·draft·확정본 mutation도 worktree 안에서만 수행한다.
 
 첫 메시지는 다음 한 줄이면 충분하다.
