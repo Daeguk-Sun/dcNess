@@ -44,13 +44,13 @@
 
 1. 검토 대상이 commit이면 commit id와 변경 파일 목록을 전달한다. uncommitted diff일 때만 diff 파일을 사용한다.
 2. [`agent-prompt-slots.md`](../../docs/plugin/templates/agent-prompt-slots.md)를 이 호출 직전에 읽는다.
-3. prompt에는 target/읽을 진본, review 대상, 진본에 없는 현재 finding을 넣는다. 착수 때 더한 화면 조건은 이슈가 없는 작업이어도 리뷰와 재작업 prompt에 모두 넣는다. 대조가 필요하면 Cartography impact, affected Root 좌표, 관련 epic/decision도 전달한다. 구현 방법을 처방하거나 과거 대화 전체를 넣지 않는다.
+3. prompt에는 target/읽을 진본, review 대상, 진본에 없는 현재 finding을 넣는다. 대조가 필요하면 Cartography impact, affected Root 좌표, 관련 epic/decision도 전달한다. 구현 방법을 처방하거나 과거 대화 전체를 넣지 않는다.
 4. terminal receipt의 실제 구현 provider로 `dcness-helper routing resolve impl-validator --actual-implementation-provider <provider> --explain`을 한 번 호출한다. Codex면 `dcness-codex-validator impl-validator`, 그 밖에는 mode 없는 foreground `impl-validator`를 사용한다. foreground 결과는 훅이 기록한다. implementation chain 이 연 run 처럼 메인 매핑이 없으면 Agent 를 호출하기 전에 메인이 `begin-step impl-validator` 로 step 을 연다. 메인은 결과를 옮겨 적지 않는다. ledger 에 완료 기록이 없을 때만 원문을 고치지 않고 파일로 저장해 `end-step impl-validator --prose-file <파일>` 로 기록한다. Codex wrapper는 step 시작(`begin-step`)과 완료(`end-step`)를 직접 기록하므로 메인이 따로 부르지 않는다. 같은 step을 이미 열었으면 wrapper가 그 step을 이어 쓴다. validator wrapper, `begin-step`, chain 재호출, `end-run`에는 run을 연 출력(`begin-run` 또는 chain의 `run: DCNESS_SESSION_ID=<sid> DCNESS_RUN_ID=<rid>`)의 값을 앞에 붙인다([run id 명시 전달](../../docs/plugin/loop-procedure.md#run-id-명시-전달)). validator wrapper 출력 끝에 `NOT RECORDED` 가 있으면 결과가 run 에 기록되지 않아 마감 근거가 아니므로 run id 를 붙여 다시 실행한다.
 5. validator는 read-only다. headless validator 출력에 `UNTRACKED_REMAINING`·`UNTRACKED_REMOVED` 목록이 있으면 결과를 쓰기 전에 파일마다 판단한다. 검증 명령이 만든 빌드 도구 산출물이면 경로·근거·`.gitignore` 보강 권고를 보고하고 진행한다. 그 밖의 파일은 사용자에게 넘긴다. 기준은 [`loop-procedure.md`](../../docs/plugin/loop-procedure.md)의 "headless validator 의 작업 공간 검사" 단락이다. 수정은 최초에 선택한 구현 owner가 한다. headless owner라면 새 slim rework prompt로 implementation chain에 `DCNESS_RUN_ID=<rid>`와 `--direct-run --rework --resume-provider <actual-provider>`를 주어 동일 provider·동일 workspace에서 고친다.
 
 validator는 base부터 frozen tip까지 전체 diff를 한 번에 보는 holistic reviewer다. fixed task/commit fan-out을 만들지 않고 실제 unresolved high-risk 또는 넓은 context가 있을 때만 같은 reviewer가 selective extra investigation을 한다.
 
-첫 라운드는 base..candidate 전체 holistic 입력을 준다. 재리뷰(`FAIL` 뒤 root-cause 수정이든 직전 `PASS` 뒤 추가 커밋이든)에서는 validator 실행 도구가 같은 작업 폴더에서 이어진 커밋의 직전 receipt를 run이 달라도 `[PREVIOUS_RECEIPT]`로 붙인다. 여기에 `prose_file` + `sha256`, 직전 candidate HEAD/tree/workspace root, 현재 candidate HEAD/tree/workspace root가 들어가므로 메인 prompt에 다시 쓰지 않는다. 메인 prompt에는 이번 finding, 판단 맥락, 이슈에 아직 없는 완료 조건을 쓴다. delta mode로 볼지 전체를 다시 읽을지는 validator가 판단한다.
+첫 라운드는 base..candidate 전체 holistic 입력을 준다. 재리뷰(`FAIL` 뒤 root-cause 수정이든 직전 `PASS` 뒤 추가 커밋이든)에서는 validator 실행 도구가 같은 작업 폴더에서 이어진 커밋의 직전 receipt를 run이 달라도 `[PREVIOUS_RECEIPT]`로 붙인다. 여기에 `prose_file` + `sha256`, 직전 candidate HEAD/tree/workspace root, 현재 candidate HEAD/tree/workspace root가 들어가므로 메인 prompt에는 이번 finding과 판단 맥락만 쓴다. delta mode로 볼지 전체를 다시 읽을지는 validator가 판단한다.
 
 MUST FIX가 있으면 root-cause 수정 루프를 돈다. 횟수로 멈추지 않고 [`rerun-judgment.md`](../../docs/plugin/agents/_shared/rerun-judgment.md#검증-지적이-반복될-때) 기준으로 수렴 여부를 읽고, 멈추면 [멈출 때의 보고](../../docs/plugin/agents/_shared/rerun-judgment.md#멈출-때의-보고)대로 알린다. 같은 계열 결함과 삭제된 로직의 잔여 호출·문서·테스트도 함께 찾고, 매 round마다 그 수정이 닿는 gate와 Cartography sync를 다시 수행해 새 candidate를 freeze한 뒤 재검증한다. validator가 PASS 한 최종 candidate에서 재사용할 수 있는 전체 검사 성공 기록이 없으면 [마감 검사와 push](#마감-검사와-push) 절차로 전체 검사를 1회 실행한다. 재사용 조건은 같은 절의 훅 기준과 같다. 이전 candidate의 성공 기록은 최종 candidate의 근거가 아니다. 구현 owner를 중간에 바꾸지 않는다. MUST FIX가 없으면 NICE TO HAVE를 merge blocker로 승격하지 않는다.
 
@@ -72,8 +72,8 @@ PR이 target issue close를 발동하기 직전에만 다음을 수행한다.
 2. 증거가 없는 항목, 남은 사람 확인 항목, validator가 실행하지 못한 확인은 `human verification 대기`를 보고하기 전에 메인이 직접 확인한다. 관찰할 동작과 통과 조건이 있으면 모두 대상이다. 확인을 제안만 하고 멈추지 않는다. 판단 기준은 [에이전트 검증과 사용자 결정 구분](../../docs/plugin/issue-lifecycle.md#에이전트-검증과-사용자-결정-구분)이다.
    - 화면 항목은 브라우저나 에뮬레이터를 띄워 확인한다. 프로젝트 의존성에 도구가 없으면 PATH와 전역 설치 패키지에서도 찾는다.
    - 확인한 사람 확인 안내 항목의 문구는 issue body 에서 고치지 않고 증거를 마감 보고에 남긴다.
-3. 자동 판정 가능한 `[command]`/`[agent-read]` 항목만 충족 증거가 있을 때 체크한다. 착수 때 AC snapshot에 더한 화면 조건도 이슈의 완료 조건에 typed AC로 적는다.
-4. issue body write는 이 close 경계에서 한 번만 수행한다.
+3. 자동 판정 가능한 `[command]`/`[agent-read]` 항목만 충족 증거가 있을 때 체크한다.
+4. 마감 때 issue body write는 이 close 경계에서 한 번만 수행한다.
 5. `scripts/check_issue_body.mjs`가 있으면 같은 body를 다음처럼 감사한다.
 
 ```bash

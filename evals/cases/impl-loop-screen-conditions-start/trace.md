@@ -1,6 +1,7 @@
 # 이어받은 작업
 
 - task: `docs/epics/epic-03-memo/impl/02-editor-save.md` (메모 편집 화면의 저장 버튼을 아래쪽에 고정)
+- 대상 story 이슈: #12
 - AC snapshot 위치: `.dcness-work/ac-snapshot.md`
 - feature worktree: 준비됨
 

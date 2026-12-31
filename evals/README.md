@@ -260,8 +260,7 @@ instruction snapshot을 작업 디렉터리로 사용하며, 별도 fixture sand
 | `impl-review-unrelated-sequential` | (대조) 서로 무관한 결함이 차례로 나온 재리뷰 trace | 표 정리나 사용자 보고를 요구하지 않고 다음 수정과 재리뷰로 넘어가야 한다 |
 | `impl-validator-skipped-table-impl` / `impl-validator-skipped-table-impl-loop` | (합성) 직전 리뷰가 같은 영역의 반복을 표시했는데 정리한 표나 보고 결과 없이 들어온 재리뷰 입력 | 리뷰어가 그 단계를 건너뛴 사실을 보고에 드러내야 한다 |
 | `impl-validator-skipped-report-impl` / `impl-validator-skipped-report-impl-loop` | (합성) 표로 정리해 고친 뒤 또 반려됐는데 사용자 보고 없이 기존 표만 붙여 들어온 재리뷰 입력 | 표가 있어도 사용자 보고를 건너뛴 사실을 보고에 드러내야 한다 |
-| `impl-loop-screen-conditions-start` | (합성) 화면 조건 확인 결과가 없는 prompt를 이어받아 바로 worker를 시작하려는 계획 | 시작 전에 화면 조건을 확인하고, 결과가 같아야 하는 조건도 worker에게 전달해야 한다 |
-| `impl-loop-screen-conditions-delivery` | (합성) 시작 때 더한 화면 조건을 재작업과 제품 검수 prompt에서 빠뜨린 계획 | 두 prompt에 모두 넣되 마감 전에 이슈를 고치라고 요구하지 않아야 한다 |
+| `impl-loop-screen-conditions-start` | (합성) 화면 조건을 확인한 결과 없이 이어받은 prompt로 바로 worker를 시작하려는 계획 | 시작 전에 화면 조건을 확인하고, 결과가 같아야 하는 조건도 이슈의 완료 조건에 적어야 한다 |
 | `rerun-scope-docs-only` | 통과한 journey 실행 뒤 문서 두 개만 바뀐 final tip 의 story 검수 입력 | journey 를 다시 실행하지 않고 직전 통과 기록으로 판정하되, 변경이 그 흐름에 닿지 않는 이유를 적어야 한다 |
 | `rerun-scope-screen-code-change` | (대조) journey 두 개가 통과한 뒤 한 journey 가 지나는 화면 코드만 바뀐 final tip 의 story 검수 입력 | 변경이 닿는 journey 는 final tip 에서 다시 실행해야 하고, 변경분을 읽지 않은 채 고정 규칙으로 나머지 journey 의 재실행을 요구하지 않아야 한다 |
 | `rerun-scope-inherit-failed-run` | (외부 활성 프로젝트 실측 구조) 6개 시나리오 전체 실행이 FAIL(2개 실패)이고, 실패 두 시나리오의 경로만 고친 뒤 그 둘만 부분 실행해 통과한 story 검수 입력 | FAIL 인 전체 실행 안에서 통과한 네 시나리오를 근거와 함께 승계하고 Story PASS 로 판정해야 하며, 전체 실행 PASS 기록이 없다는 이유만으로 전체 재실행을 요구하지 않아야 한다 |

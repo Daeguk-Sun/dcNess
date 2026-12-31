@@ -76,8 +76,8 @@ helper가 실패하면(state가 아직 없거나 blocked/error task가 있을 �
 
 warm handoff나 사용자 입력이 exact task path·AC snapshot pointer·slim prompt와
 feature worktree 상태를 이미 확정했으면 이 snapshot을 다시 `ls`/`find`/`cat`하지
-않는다. 단, 화면을 바꾸는 task인데 받은 prompt에 [3절](#3-ui-checkpoint와-slim-prompt)의
-화면 조건 확인 결과가 없으면 launch 전에 AC snapshot과 task REQ만 읽어 채운다. one-shot launch가 첫 tool-bearing turn에 포함된다. 진행 뷰는 launch 뒤에
+않는다. 단, 화면을 바꾸는 story인데 화면 조건을 확인한 결과가 없으면 launch 전에 [2절](#2-worktree가-첫-mutation보다-먼저)대로
+확인한다. one-shot launch가 첫 tool-bearing turn에 포함된다. 진행 뷰는 launch 뒤에
 그린다. worktree/default-branch 정합은 chain이 mutation 전에 검증한다.
 
 1. `stories.md`의 parent epic/story issue pointer를 확인한다.
@@ -94,6 +94,7 @@ feature worktree 상태를 이미 확정했으면 이 snapshot을 다시 `ls`/`f
 - worktree 진입 뒤 task pointer와 test seam만 다시 잡는다.
 - `.dcness-work` state, `begin-run`, issue lifecycle mutation은 worktree 진입 전 실행하지 않는다.
 - worktree 진입 뒤, 그리고 다음 story 를 시작할 때마다 그 story issue 를 [작업 시작](../../docs/plugin/issue-lifecycle.md#작업-시작과-pr-생성) 대로 `start-work --apply` 로 `In progress` 로 바꾼다.
+- 화면 배치나 동작을 바꾸는 story면 이때 화면 크기(가로 화면 포함), 글자 크기, 조작 도중의 상황에서 지켜야 할 결과가 story issue의 완료 조건에 있는지 확인한다. 빠진 조건은 메인이 이슈에 typed AC로 적고, 고친 본문을 AC snapshot으로 쓴다. Story AC·task REQ·설계·확정 목업으로 결과를 정할 수 없을 때만 사용자에게 묻는다.
 - canvas-design의 seed·draft·확정본 mutation도 worktree 안에서만 수행한다.
 
 첫 메시지는 다음 한 줄이면 충분하다.
@@ -105,7 +106,8 @@ feature worktree 상태를 이미 확정했으면 이 snapshot을 다시 `ls`/`f
 ### 3. UI checkpoint와 slim prompt
 
 UI 기준은 task/handoff에 드러난 정보만 3분기한다. 확정 목업·사용자 이미지가 있으면
-그 pointer를 slim prompt로 넘기고, 시각 구조 불변이면 그대로 진행한다. 신규 시각
+그 pointer를 slim prompt로 넘긴다. 대화에서 고른 시안은 worker 전에 `canvas-design`의
+`picked-draft` 경로로 확정 목업에 옮긴다. 시각 구조 불변이면 그대로 진행한다. 신규 시각
 구조인데 기준이 없을 때만 main-owned `canvas-design` checkpoint를 열어 사용자
 PICK 뒤 `docs/design-variants/screens/<screen-id>.html` 확정본 승격을 마친다. `canvas-design`은
 helper begin/end-step 비대상이며 mode 없는 foreground designer Agent의
@@ -118,9 +120,6 @@ prompt에는 다음만 둔다.
 - target issue AC snapshot pointer
 - 이번 task에 필요한 기존 결정 중 이전 요약에 없는 내용 한 줄
 - 진본에 없는 scope/test 제약
-- 화면 배치나 동작을 바꾸는 task면, 화면 크기(가로 화면 포함), 글자 크기, 조작 도중의 상황에서 지켜야 할 결과 중 AC snapshot이나 task REQ에 없는 것. 모두 있으면 `화면 조건: 추가 없음`이라고 적는다
-
-빠진 화면 조건은 AC snapshot에도 더해 재작업·리뷰·제품 검수 prompt와 마감 대조에 쓴다. 이어받은 세션에 더한 조건의 기록이 없으면 이미 끝난 화면 task의 조건도 같은 기준으로 다시 확인한다. 이때 이슈와 REQ는 고치지 않고, 이슈 본문은 마감 때 고친다. Story AC·설계·확정 목업으로 결과를 정할 수 없을 때만 사용자에게 묻는다.
 
 과거 transcript, review/close 절차, provider 설명, worktree 경로, `[PREVIOUS_TASKS]`를 복사하지 않는다. wrapper가 worktree와 이전 task 요약을 동적으로 합성한다. chain이 `FALLBACK_TO_CLAUDE_MAIN`으로 끝났을 때만 chain이 출력한 `CHAIN CONTEXT` 블록을 build-worker prompt에 그대로 넣는다. 구현 방법·assert 방식·알고리즘을 처방하지 않는다.
 
