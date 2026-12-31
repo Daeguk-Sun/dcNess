@@ -90,6 +90,7 @@ Task tool이 없거나 호출이 실패하면 같은 3줄 완료/현재/예정 A
 - 사용자가 “워크트리 없이”라고 하지 않았으면 즉시 `EnterWorktree`를 사용한다.
 - worktree 진입 뒤 모든 read/edit/test 경로를 새 cwd 기준으로 다시 잡는다.
 - main-direct면 그 worktree에서 `dcness-helper begin-run impl --lane lite` 또는 design-doc 입력이면 `begin-run impl --design-doc <path>`를 한 번 실행한다.
+- 대화에서 사용자가 고른 시안이 있으면 구현하거나 worker를 부르기 전에 [`canvas-design`](../canvas-design/SKILL.md)의 `picked-draft` 경로로 확정 목업에 옮긴다. 구현 기준은 시안이 아니라 이 확정 목업이며, headless면 그 경로를 slim prompt에 적는다. 사용자가 목업 없이 진행하라고 하면 옮기지 않는다.
 - 브랜치·커밋 네이밍은 commit 경계의 기존 hook을 우선한다. RED 전에 naming SSOT를 읽지 않는다.
 
 headless one-shot이면 worktree 진입 직후 target, 보존할 결정, AC snapshot, exact pointer 또는 허용 scope, 검증 명령만 담은 slim prompt를 만들고 기존 chain을 첫 실행으로 호출한다. provider resolve, `begin-run`, `begin-step`, prompt-slot 문서 확인을 따로 하지 않는다. AC 원문은 모델 출력으로 다시 쓰지 않고 `gh issue view <N> --json body --jq .body >> <slim-prompt>`처럼 명령 출력으로 붙인다(저장소의 `gh` token 규칙 적용).
