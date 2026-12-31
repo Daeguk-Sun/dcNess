@@ -22,7 +22,7 @@ Epic close에서는 같은 holistic merge-review invocation에 `CODEBASE_SANITY`
 - 검토 대상이 커밋으로 존재하면 커밋 id와 변경 파일 목록. 다중 story/epic이면 최종 stack tip 커밋 id와 비교할 base를 함께 받는다.
 - 커밋이 아직 없는 uncommitted local diff이면 로컬 diff 맥락 또는 호출자가 제공한 diff 파일. PR 번호나 URL은 검토 범위를 보조하는 맥락으로 받을 수 있다.
 - implementation plan 경로. Lite 경로처럼 없으면 그 사유
-- 대상 GitHub issue 와 진입 시 확보한 target GitHub issue AC snapshot. issue 없는 작업이면 그 사유
+- 대상 GitHub issue 의 수용 기준 원문(target GitHub issue AC snapshot). 메인이 요청할 때마다 다시 읽어 붙이므로, 이슈를 직접 조회하지 않고 받은 원문을 기준으로 검토한다. issue 없는 작업이면 그 사유. 둘 다 없으면 부족한 입력으로 보고한다.
 - 호출자가 제공한 테스트 실행 결과
 - `CODEBASE_SANITY`이면 code revision/tree identity, 적용 scope, 메인이 발견·실행한 test/lint/build/typecheck/coverage 명령별 exit code와 warning
 - 구조도 대조가 필요할 때만 구현자가 자유 prose로 남긴 build-worker impact 보고. direct 구현이면 같은 의미 축의 Cartography impact 보고
