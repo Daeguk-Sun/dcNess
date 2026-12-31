@@ -94,7 +94,7 @@ feature worktree 상태를 이미 확정했으면 이 snapshot을 다시 `ls`/`f
 - worktree 진입 뒤 task pointer와 test seam만 다시 잡는다.
 - `.dcness-work` state, `begin-run`, issue lifecycle mutation은 worktree 진입 전 실행하지 않는다.
 - worktree 진입 뒤, 그리고 다음 story 를 시작할 때마다 그 story issue 를 [작업 시작](../../docs/plugin/issue-lifecycle.md#작업-시작과-pr-생성) 대로 `start-work --apply` 로 `In progress` 로 바꾼다.
-- 화면 배치나 동작을 바꾸는 story면 이때 화면 크기(가로 화면 포함), 글자 크기, 조작 도중의 상황에서 지켜야 할 결과가 story issue의 완료 조건에 있는지 확인한다. 빠진 조건은 메인이 이슈에 typed AC로 적고, 고친 본문을 AC snapshot으로 쓴다. Story AC·task REQ·설계·확정 목업으로 결과를 정할 수 없을 때만 사용자에게 묻는다.
+- 화면을 바꾸는 story면 이때 화면 크기(가로 포함)·글자 크기·조작 도중에 지켜야 할 결과가 story issue의 완료 조건에 있는지 확인한다. 빠진 것은 메인이 이슈에 typed AC로 적고, 고친 본문을 AC snapshot으로 쓴다.
 - canvas-design의 seed·draft·확정본 mutation도 worktree 안에서만 수행한다.
 
 첫 메시지는 다음 한 줄이면 충분하다.
