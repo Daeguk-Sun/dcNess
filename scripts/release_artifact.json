@@ -6,6 +6,7 @@
     "README.md",
     "agents",
     "codex/skills/dcness-architecture-validator",
+    "codex/skills/dcness-herdr",
     "codex/skills/dcness-impl-validator",
     "commands",
     "docs/plugin",
@@ -90,6 +91,7 @@
     "templates/local-checks"
   ],
   "product_python": {
+    "codex/skills/dcness-herdr/check.py": "optional read-only Herdr session check for Codex",
     "harness/agent_boundary.py": "installed file/agent/Bash guards and public validator boundary checks",
     "harness/agent_names.py": "installed hook and run helper agent-name normalization",
     "harness/agent_routing.py": "advanced /impl-loop provider routing",
@@ -144,6 +146,7 @@
     "README.md",
     "agents",
     "codex/skills/dcness-architecture-validator/SKILL.md",
+    "codex/skills/dcness-herdr/SKILL.md",
     "codex/skills/dcness-impl-validator/SKILL.md",
     "commands/init-dcness.md",
     "docs/plugin",

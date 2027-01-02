@@ -165,6 +165,18 @@ def _legacy_remote_ci_workflows(project_root: Path) -> list[str]:
     return legacy
 
 
+def _codex_file_status(source: Path, target: Path) -> str:
+    try:
+        content = source.read_bytes()
+    except OSError:
+        return "missing-source"
+    try:
+        installed = target.read_bytes()
+    except OSError:
+        return "missing"
+    return "ok" if installed == content else "stale"
+
+
 def _check_codex_validator_skills(plugin_root: Path, codex_home: Path) -> Dict[str, str]:
     """Codex validator skill 배포 상태.
 
@@ -177,18 +189,11 @@ def _check_codex_validator_skills(plugin_root: Path, codex_home: Path) -> Dict[s
         target = codex_home / "skills" / name
         result[name] = "ok"
         for path in (source / "SKILL.md", *sorted((source / "references").glob("*.md"))):
-            try:
-                content = path.read_bytes()
-            except OSError:
-                result[name] = "missing-source"
+            status = _codex_file_status(path, target / path.relative_to(source))
+            if status != "ok":
+                result[name] = status
+            if status in ("missing-source", "missing"):
                 break
-            try:
-                installed = (target / path.relative_to(source)).read_bytes()
-            except OSError:
-                result[name] = "missing"
-                break
-            if installed != content:
-                result[name] = "stale"
     return result
 
 
@@ -358,6 +363,21 @@ def collect_status_diagnostics(
             if codex_all_ok
             else "/init-dcness Core Step 5 로 $CODEX_HOME/skills 의 Codex validator skills 재배포",
         )
+
+        herdr = codex_home / "skills" / "dcness-herdr"
+        if os.environ.get("DCNESS_HERDR") == "1" or herdr.is_dir():
+            source = plugin_root / "codex" / "skills" / "dcness-herdr"
+            files = {name: _codex_file_status(source / name, herdr / name)
+                     for name in ("SKILL.md", "check.py")}
+            current = all(value == "ok" for value in files.values())
+            add(
+                "codex_herdr",
+                "Herdr Codex 과제 위임",
+                "PASS" if current else "WARN",
+                ", ".join(f"{name}={value}" for name, value in files.items()),
+                None if current else "DCNESS_HERDR=1 설정 후 /init-dcness Core Step 5 재실행",
+            )
+
         try:
             from harness.context_docs import audit_claude_md_file
 

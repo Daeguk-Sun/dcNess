@@ -124,6 +124,8 @@ grep -qxF '.claude/harness-state/' "$PROJECT_ROOT/.gitignore" || { printf '%s\n'
 
 결론 줄 계약이 갱신된 기존 활성 프로젝트는 plug-in 업데이트 후 이 단계를 재실행해 Codex skill 사본도 갱신한다. 런타임 공통 파서는 plug-in 본체에서 로드되므로 프로젝트에 따로 복사하지 않는다. `impl-validator` / `architecture-validator` 는 Codex read-only 또는 Claude 검증 실행으로 보낼 수 있다. `build-worker` 는 Claude 또는 headless-chain implementation 실행으로 보낼 수 있다. 사용자 repo 에 provider config 를 만들지 않는다. Validator wrapper 는 wrapper parent 의 `codex/skills/dcness-*` 원본을 먼저 prompt 에 주입하고, 필요하면 `CLAUDE_PLUGIN_ROOT` 를 plugin root fallback 으로 확인한다. `$CODEX_HOME/skills` 배포본이 원본과 다르면 stale copy 로 보고 무시하며, plugin 원본을 찾을 수 없을 때만 배포본으로 fallback 한다.
 
+Herdr에서 기존 Codex 메인에 과제를 맡기는 경우에만 이 단계에서 `DCNESS_HERDR=1`을 지정합니다. 기존 사용자는 플러그인 업데이트 후 같은 방법으로 이 단계만 다시 실행하면 됩니다. 기본 설치에서는 Herdr 스킬을 추가하거나 삭제하지 않습니다.
+
 ```bash
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 for DIR in dcness-impl-validator dcness-architecture-validator; do
@@ -135,6 +137,10 @@ for DIR in dcness-impl-validator dcness-architecture-validator; do
   fi
   echo "[dcness] Codex skill 갱신: $CODEX_HOME/skills/$DIR/SKILL.md"
 done
+if [ "${DCNESS_HERDR:-0}" = 1 ]; then
+  mkdir -p "$CODEX_HOME/skills/dcness-herdr"
+  cp "$PLUGIN_ROOT/codex/skills/dcness-herdr/"{SKILL.md,check.py} "$CODEX_HOME/skills/dcness-herdr/"
+fi
 "$HELPER" routing status
 ```
 

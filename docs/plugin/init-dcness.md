@@ -2,7 +2,7 @@
 
 > **Status**: ACTIVE
 > **Scope**: `/init-dcness` 가 사용자 프로젝트에 무엇을 쓰는지, 어떤 항목이 자동 적용되는지, 재실행 시 어떤 기준으로 skip/overwrite 되는지 설명한다.
-> **Public surface**: 새 command 나 skill 을 추가하지 않는다. 사용자-facing 진입점은 `/init-dcness` 하나다.
+> **Public surface**: 설치 진입점은 `/init-dcness`입니다.
 
 `/init-dcness` 본문은 실행 런북이고, 이 문서는 상세 reference 다. hook 정책 자체의 SSOT 는 [`hooks.md`](hooks.md) 이며, 본 문서는 hook skip 룰을 재정의하지 않는다.
 
@@ -34,6 +34,8 @@ core activation 완료 기준이다. 아래 항목이 끝나고 `dcness-helper s
 | Codex validator skills | `$CODEX_HOME/skills/dcness-*` | `codex/skills/dcness-*` | 항상 | always-overwrite. Validator wrapper 는 활성 plugin 원본을 우선 주입하고 이 복사본은 native Codex skill 등록과 fallback 용도 | X |
 | Codex provider routing 상태 확인 | `~/.claude/plugins/data/dcness-dcness/routing.json` | `dcness-helper routing status` | 항상 확인 | read-only | X |
 | CC hooks | Claude Code plugin hook registry | `hooks/hooks.json` | 활성 프로젝트 새 세션 | 사용자 repo 쓰기 없음 | X |
+
+Herdr에서 Codex를 사용할 때는 Core Step 5에서만 `DCNESS_HERDR=1`을 지정하면 [과제 위임 절차](../../codex/skills/dcness-herdr/SKILL.md)와 세션 검사기 `check.py`를 `$CODEX_HOME/skills/dcness-herdr/`에 설치합니다. 플러그인을 업데이트한 뒤에도 같은 단계에서 두 파일을 갱신합니다. 기본 설치와 provider 설정에는 영향이 없습니다. `DCNESS_HERDR=1`이거나 설치 폴더가 있으면 `dcness-helper status`가 두 파일을 플러그인 원본과 비교합니다. 파일이 없거나 내용이 다르면 WARN, 모두 일치하면 PASS로 표시합니다.
 
 ### Optional
 

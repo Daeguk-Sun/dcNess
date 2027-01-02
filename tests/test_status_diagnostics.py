@@ -23,6 +23,7 @@ import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import subprocess
 
@@ -353,6 +354,46 @@ class CollectExternalRepoTests(unittest.TestCase):
             by_key = {c["key"]: c for c in diag["checks"]}
             self.assertEqual(by_key["whitelist"]["status"], "FAIL")
             self.assertIn("enable", (by_key["whitelist"]["fix"] or ""))
+
+    def test_optional_herdr_status(self) -> None:
+        with TemporaryDirectory() as td, patch.dict(os.environ, DCNESS_HERDR="0"):
+            root = Path(td)
+            plugin = root / "plugin"
+            home = root / "codex-home"
+            source = plugin / "codex/skills/dcness-herdr"
+            target = home / "skills/dcness-herdr"
+            for name in ("SKILL.md", "check.py"):
+                _write(source / name, name)
+
+            def checks():
+                diag = collect_status_diagnostics(
+                    cwd=root, plugin_root=plugin, codex_home=home,
+                    check_gh=False, check_routing=False,
+                )
+                return {item["key"]: item for item in diag["checks"]}
+
+            self.assertNotIn("codex_herdr", checks())
+            with patch.dict(os.environ, DCNESS_HERDR="1"):
+                missing = checks()["codex_herdr"]
+                self.assertEqual(missing["status"], "WARN")
+                self.assertIn("DCNESS_HERDR=1", missing["fix"])
+                self.assertIn("SKILL.md=missing", missing["detail"])
+                self.assertIn("check.py=missing", missing["detail"])
+
+            _write(target / "SKILL.md", "old")
+            partial = checks()["codex_herdr"]
+            self.assertEqual(partial["status"], "WARN")
+            self.assertIn("SKILL.md=stale", partial["detail"])
+            self.assertIn("check.py=missing", partial["detail"])
+            _write(target / "SKILL.md", "SKILL.md")
+            _write(target / "check.py", "old")
+            stale = checks()["codex_herdr"]
+            self.assertEqual(stale["status"], "WARN")
+            self.assertIn("check.py=stale", stale["detail"])
+            _write(target / "check.py", "check.py")
+            current = checks()["codex_herdr"]
+            self.assertEqual(current["status"], "PASS")
+            self.assertIsNone(current["fix"])
 
     def test_codex_skill_mismatch_is_core_fail(self) -> None:
         with TemporaryDirectory() as td:
