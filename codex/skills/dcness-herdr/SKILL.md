@@ -5,7 +5,7 @@ description: 사용자가 Herdr의 기존 Codex 메인 세션에 dcNess 과제 �
 
 # 기존 Codex 메인에 과제 맡기기
 
-로컬 Herdr에서 먼저 `hc --skill`을 읽습니다. `CHECK`는 이 스킬과 같은 폴더에 있는 `check.py`의 절대 경로입니다. 검사기는 `hc get`만 실행합니다. 검사에 실패하면 전송과 작업을 중단합니다.
+로컬 Herdr에서 먼저 `hc --skill`을 읽습니다. `CHECK`는 이 스킬과 같은 폴더에 있는 `check.py`의 절대 경로입니다. 검사기는 `hc get`과 읽기 전용 Git 명령으로 세션과 작업 폴더를 확인합니다. 작업 폴더는 프로젝트와 같은 폴더이거나 같은 저장소에 등록된 Git 워크트리 루트여야 합니다. 별도 워크트리를 사용할 때는 프로젝트도 워크트리 루트여야 합니다. 검사에 실패하면 전송과 작업을 중단합니다.
 
 ## 앱에서 처음 전달할 때
 
@@ -30,7 +30,7 @@ main_check=(python3 "$CHECK" "$MAIN" "$PROJECT" --main-created-ms "$MAIN_MS")
 2. 새 과제만 아래처럼 대화형 Codex로 시작합니다. 조사는 항상 `read-only`로 실행합니다. 구현은 `workspace-write`를 사용합니다. 사용자가 해당 구현 세션에 Full Access를 명시적으로 요청한 경우에만 그 호출의 `--sandbox` 값을 `danger-full-access`로 지정합니다. 전역 설정과 다른 세션의 권한은 변경하지 않습니다.
 
 ```bash
-"${main_check[@]}" --current-main &&
+"${main_check[@]}" --current-main --check-worktree "$WORKTREE" &&
   hc run --bg --name "$TASK" --cwd "$WORKTREE" -- codex --no-daemon --sandbox read-only \
     "메인 $MAIN 의 과제 $TASK 입니다. 재위임 금지. 지금은 '과제 $TASK 시작 대기'만 출력하고 다음 지시까지 기다리십시오."
 ```
@@ -57,7 +57,7 @@ hc read "$CHILD"
 
 메인이 실제 diff와 테스트 결과를 완료 기준에 대조합니다. 조사 과제는 근거와 미확인 사항을 확인합니다. 세션 확인과 작업 종료만으로 구현 검증을 통과할 수 없습니다.
 
-- **활성 dcNess 실행이 있으면** 플러그인의 `skills/impl/impl-finish.md`를 따릅니다. 기존 실행의 순서와 Claude 및 headless provider 설정을 유지합니다. 실제 구현 완료 기록에 있는 provider로 `dcness-helper routing resolve impl-validator --actual-implementation-provider <provider> --explain`을 실행합니다. 선택된 검증자에게 기존 실행 ID, 변경 범위, 수용 기준, 테스트 근거를 넘깁니다. 대화형 Codex 작업을 headless 실행으로 기록하지 않습니다.
+- **활성 dcNess 실행이 있으면** 플러그인의 `skills/impl/impl-finish.md`를 따릅니다. 기존 실행의 순서와 Claude 및 headless provider 설정을 유지합니다. 실제 구현 완료 기록이 없으면 provider를 추측하거나 검증자를 임의로 지정하지 않습니다. 라우팅을 중단하고 메인이 누락된 기록을 보고합니다. 기록이 있을 때만 해당 provider로 `dcness-helper routing resolve impl-validator --actual-implementation-provider <provider> --explain`을 실행합니다. 선택된 검증자에게 기존 실행 ID, 변경 범위, 수용 기준, 테스트 근거를 넘깁니다. 대화형 Codex 작업을 headless 실행으로 기록하지 않습니다.
 - **활성 실행이 없으면** 프로젝트의 테스트와 독립 리뷰 절차를 따릅니다. Codex가 구현한 변경은 독립적인 Claude 검토를 요청합니다. 실행 ID를 만들거나 Herdr 주소로 대신하지 않습니다. dcNess 검증 기록이 없는 경우에는 실제 수행한 검사와 남은 검토를 구분해 보고합니다.
 
 dcNess 검증자는 보고 끝에 별도 줄 `결론: <ENUM>`을 쓴다. `impl-validator`의 결론은 PASS, FAIL, ESCALATE 중 하나이며 `MUST FIX: <정수>`도 필요합니다. 활성 실행에서는 PASS와 MUST FIX 0, 해당 실행의 검증 기록을 모두 확인합니다. 검토나 기록이 누락되면 메인이 미완료 사유를 앱에 보고합니다.

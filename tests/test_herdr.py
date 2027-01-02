@@ -17,9 +17,8 @@ class HerdrTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         home = Path(temp.name).resolve()
         self.project = home / "external project"
-        self.task = home / "task"
+        self.task = self.project
         self.project.mkdir()
-        self.task.mkdir()
         self.skill = home / "skills/dcness-herdr"
         self.env = dict(os.environ, CODEX_HOME=str(home), PLUGIN_ROOT=str(ROOT),
                         HC_TERMINAL_ID="tfa0", HELPER="true", PATH=f"{home}:{os.environ['PATH']}")
@@ -76,8 +75,8 @@ esac
 
     def test_rejects_wrong_or_incomplete_sessions(self):
         self.deploy()
-        for key, value in (("parent", "t2"), ("address", None), ("cwd", str(self.project)),
-                           ("foreground", {"cwd": str(self.project)}), ("foreground", None),
+        for key, value in (("parent", "t2"), ("address", None), ("cwd", str(self.project.parent)),
+                           ("foreground", {"cwd": str(self.project.parent)}), ("foreground", None),
                            ("state", "finished"),
                            ("status", {"app": "claude"})):
             with self.subTest(key=key):
@@ -85,7 +84,7 @@ esac
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(key, result.stderr)
         self.assertNotEqual(self.check(None).returncode, 0)
-        self.assertNotEqual(self.check(self.child, dict(self.main, cwd=str(self.task))).returncode, 0)
+        self.assertNotEqual(self.check(self.child, dict(self.main, cwd=str(self.project.parent))).returncode, 0)
 
     def test_status_and_send_target(self):
         self.deploy()
@@ -121,3 +120,43 @@ esac
         self.assertNotEqual(self.check(dict(self.child, created_ms=203), None, *options).returncode, 0)
         self.env["HC_TERMINAL_ID"] = "tfa1"
         self.assertNotEqual(self.check(self.child, None, *options).returncode, 0)
+
+    def test_worktree_before_launch_and_with_child(self):
+        self.deploy()
+        home = self.project.parent
+        linked = self.project / "linked tree"
+        other = home / "other"
+        unrelated = home / "unrelated"
+        unrelated.mkdir()
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        for args in (["clone", "--shared", "--no-checkout", str(ROOT), str(self.project)],
+                     ["-C", str(self.project), "worktree", "add", "--detach", "--no-checkout", str(linked)],
+                     ["init", str(other)]):
+            subprocess.run(["git", *args], env=clean, cwd=home, check=True, capture_output=True, timeout=15)
+        nested = linked / "subdirectory"
+        nested.mkdir()
+        copied = home / "copied"
+        copied.mkdir()
+        (copied / ".git").write_bytes((linked / ".git").read_bytes())
+        self.env.update(GIT_DIR=str(self.project / ".git"), GIT_WORK_TREE=str(self.project),
+                        GIT_COMMON_DIR=str(self.project / ".git"))
+        for folder in (self.project, linked, nested, unrelated, other, copied):
+            self.task = folder
+            child = dict(self.child, cwd=str(folder), foreground={"cwd": str(folder)})
+            expected = folder in (self.project, linked)
+            with self.subTest(folder=folder, phase="pair"):
+                result = self.check(child)
+                self.assertEqual(result.returncode == 0, expected, result.stderr)
+            with self.subTest(folder=folder, phase="launch"):
+                result = subprocess.run(
+                    [sys.executable, str(self.skill / "check.py"), "tfa0", str(self.project),
+                     "--current-main", "--check-worktree", str(folder)],
+                    cwd=home, env=dict(self.env, MAIN=json.dumps(self.main)),
+                    capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode == 0, expected, result.stderr)
+
+        # Git can still list a stale registration while discovery falls back to the parent.
+        (linked / ".git").rename(linked / "stale")
+        self.task = linked
+        child = dict(self.child, cwd=str(linked), foreground={"cwd": str(linked)})
+        self.assertNotEqual(self.check(child).returncode, 0)

@@ -8,6 +8,32 @@ import subprocess
 import sys
 
 
+def check_worktree(project, worktree):
+    if not worktree.is_absolute() or not worktree.is_dir():
+        raise ValueError("작업 폴더의 절대 경로를 확인하십시오.")
+    project, worktree = project.resolve(strict=True), worktree.resolve(strict=True)
+    if project == worktree:
+        return
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+    def git(root, *args):
+        return subprocess.run(["git", "-C", str(root), *args], env=env, capture_output=True,
+                              check=True, timeout=10, stdin=subprocess.DEVNULL).stdout
+
+    # Check registration as well as discovery. A copied .git file can point to a real tree.
+    registered = git(project, "worktree", "list", "--porcelain", "-z").split(b"\0")
+    common_dirs = set()
+    for root in (project, worktree):
+        if b"worktree " + os.fsencode(root) not in registered:
+            raise ValueError(f"프로젝트에 등록된 Git 워크트리 루트가 아닙니다: {root}")
+        if git(root, "rev-parse", "--show-toplevel") != os.fsencode(root) + b"\n":
+            raise ValueError(f"실제 Git 워크트리 루트가 아닙니다: {root}")
+        common_dirs.add(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    if len(common_dirs) != 1:
+        raise ValueError("프로젝트와 작업 폴더의 Git 저장소가 다릅니다.")
+
+
 def check(address, cwd, parent, created_ms, sending):
     if not re.fullmatch(r"t[0-9a-z]+", address):
         raise ValueError("로컬 세션의 address를 입력하십시오.")
@@ -47,12 +73,15 @@ def main():
     parser.add_argument("project", type=Path)
     parser.add_argument("child", nargs="?")
     parser.add_argument("worktree", type=Path, nargs="?")
+    parser.add_argument("--check-worktree", type=Path, help="하위 세션 생성 전 작업 폴더 검사")
     parser.add_argument("--main-parent", help="등록된 메인의 부모 주소 (기본값은 부모 없음)")
     parser.add_argument("--main-created-ms", type=int)
     parser.add_argument("--child-created-ms", type=int)
     parser.add_argument("--current-main", action="store_true", help="현재 터미널과 메인 주소 대조")
     parser.add_argument("--send-to", choices=("main", "child"), help="전송 대상은 idle 또는 done만 허용")
     args = parser.parse_intermixed_args()
+    if args.check_worktree is not None and args.child is not None:
+        parser.error("--check-worktree는 하위 세션을 만들기 전에만 사용하십시오.")
     if args.current_main and os.environ.get("HC_TERMINAL_ID") != args.main:
         parser.error("현재 HC_TERMINAL_ID가 등록된 메인과 다릅니다.")
     if args.main_parent is not None and (
@@ -67,7 +96,10 @@ def main():
     try:
         check(args.main, args.project, args.main_parent, args.main_created_ms,
               args.send_to == "main")
+        if args.check_worktree is not None:
+            check_worktree(args.project, args.check_worktree)
         if args.child is not None:
+            check_worktree(args.project, args.worktree)
             check(args.child, args.worktree, args.main, args.child_created_ms,
                   args.send_to == "child")
     except (OSError, ValueError, subprocess.SubprocessError) as error:
